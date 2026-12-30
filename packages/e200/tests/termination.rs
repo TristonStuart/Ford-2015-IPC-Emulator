@@ -138,3 +138,34 @@ fn double_fault_latches_checkstop_without_retiring_or_overwriting_critical_save(
         );
     }
 }
+
+#[test]
+fn functional_core_reset_releases_checkstop_but_retains_unaffected_registers() {
+    let (mut cpu, mut bus) = problem(Access::Read, 0);
+    assert!(matches!(
+        cpu.step_event(&mut bus),
+        Err(e200::StepError::Checkstop(_))
+    ));
+    cpu.regs.gpr[9] = 0x12345678;
+    cpu.regs.lr = 0x2222;
+    cpu.regs.ctr = 83;
+    cpu.regs.cr = 0x9910;
+    cpu.regs.csrr0 = 0x8836;
+    cpu.regs.csrr1 = 0x8813;
+    cpu.regs.srr0 = 0x8862;
+    cpu.regs.srr1 = 0x9123;
+    cpu.regs.dear = 0x80000004;
+    cpu.regs.xer = u32::MAX;
+    cpu.regs.mcsr = u32::MAX;
+    cpu.regs.esr = u32::MAX;
+    cpu.regs.msr = u32::MAX;
+    let mut expected = cpu.regs.clone();
+    expected.pc = 0x100;
+    expected.xer = 0;
+    expected.msr = 0;
+    expected.esr = 0;
+    expected.mcsr = 0;
+    cpu.functional_reset(0x100);
+    assert_eq!(cpu.regs, expected);
+    assert!(cpu.checkstop().is_none());
+}

@@ -237,7 +237,18 @@ impl Machine {
         if let Some(timing) = &mut self.estimate {
             timing.reset()
         }
-        self.processor = Processor::new(self.entry);
+        // [ASSUMPTION RESET-04] The three functional paths assert
+        // core reset with power maintained. A destructive reset or
+        // standby exit reconstructs the powered-down core. No boot
+        // ROM register initialization sequence has been supplied.
+        match cause {
+            ResetCause::Software | ResetCause::Checkstop | ResetCause::Host => {
+                self.processor.functional_reset(self.entry)
+            }
+            ResetCause::WatchdogAccess | ResetCause::WatchdogExpired | ResetCause::StandbyWake => {
+                self.processor = Processor::new(self.entry)
+            }
+        }
     }
     /// Advance a halted board to its next device event or a finite
     /// reference-time deadline. This cannot consume a processor slot.

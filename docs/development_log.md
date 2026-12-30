@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Functional processor reset
+
+[Core reset](processor.md#reset-classes) now preserves the unaffected groups listed in e200z0RM Table 2-14. Two synthetic checks retain general and saved exception state through software reset and checkstop release. The earlier test expected GPR3 to clear. That was a cold-start assumption. All 313 tests passed. The strict eMIOS discrepancy persisted at the same write and the five open-bus firmware comparisons still matched.
+
 ## 2026-12-30 · Firmware-controlled instrument lighting
 
 Added a standalone [I²C bus and 16-channel driver](lighting.md) without external dependencies. The optional pair acknowledges real master transfers on I²C1. The dimmer is an external BCM input. The dial renderer observes the resulting group and channel values and the separate white timers. The exact devices and optical mapping still need board evidence.

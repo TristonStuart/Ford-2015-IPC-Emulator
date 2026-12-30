@@ -32,6 +32,19 @@ impl Processor {
         }
     }
 
+    /// Assert the core reset input without removing power. e200z0RM
+    /// Table 2-14 distinguishes retained state from power-on values.
+    /// The board is responsible for selecting the reset entry.
+    pub fn functional_reset(&mut self, entry: u32) {
+        self.regs.pc = entry;
+        self.regs.msr = 0;
+        self.regs.xer = 0;
+        self.regs.esr = 0;
+        self.regs.mcsr = 0;
+        self.checkstop = None;
+        self.retired = 0;
+    }
+
     /// Hardware-vectored interrupt entry for the modeled interrupt controller.
     pub fn external_interrupt(&mut self, vector: u16) {
         self.enter_external(0x800 + u32::from(vector) * 4)

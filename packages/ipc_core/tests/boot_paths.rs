@@ -60,7 +60,7 @@ fn strict_stops_while_compatibility_counts_storage_fallback() {
     assert_eq!(compat.retired(), 6);
 }
 #[test]
-fn guest_requested_reset_reenters_vector_and_preserves_only_standby_ram() {
+fn guest_requested_reset_reenters_vector_and_retains_gprs_and_standby_ram() {
     let mut ops = literal(3, 0x40000000).to_vec();
     ops.extend(literal(4, 123));
     ops.extend([0x54830000, 0x54832000]);
@@ -71,7 +71,11 @@ fn guest_requested_reset_reenters_vector_and_preserves_only_standby_ram() {
     ops.push(0x54830004);
     let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
     m.run(ops.len() as u64).unwrap();
-    assert_eq!((m.resets(), m.regs().pc, m.regs().gpr[3]), (1, 8, 0));
+    assert_eq!(
+        (m.resets(), m.regs().pc, m.regs().gpr[3]),
+        (1, 8, 0xc3fdc000)
+    );
+    assert_eq!(m.regs().gpr[4], 0xa50f);
     assert_eq!(m.board().peek(0x40000000, Width::Word), Some(123));
     assert_eq!(m.board().peek(0x40002000, Width::Word), Some(0));
     m.run(ops.len() as u64).unwrap();
