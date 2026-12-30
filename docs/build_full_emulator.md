@@ -2,6 +2,8 @@
 
 On macOS, run `./build-mac.command` to compile and open the [desktop app](desktop.md) or `./build-mac.command --build-only` to create just the bundle. It uses the system Swift compiler and native frameworks. The remaining commands apply to the standalone Rust bench.
 
+The Mac builder uses the system ImageIO framework to create a multi-resolution icon. It needs no image assets or icon conversion app. The bundle is locally ad-hoc signed. The project does not distribute an Apple-notarized installer.
+
 Use stable Rust 1.88+ with Cargo. [Rustup](https://rust-lang.org/tools/install/) installs the toolchain. A native linker is required. Apple Silicon macOS is the primary development host. The source contains no browser runtime, JavaScript, or third-party Cargo packages.
 
 From the workspace root, `cargo run --release` builds the application and runs the synthetic test. Once Rust is installed, the project builds offline. The command below is also the reproducibility check.

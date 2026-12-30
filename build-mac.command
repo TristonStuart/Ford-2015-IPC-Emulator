@@ -15,7 +15,7 @@ root="$PWD"
 src="$root/full_emulator/macos"
 build="$root/target/mac"
 export MACOSX_DEPLOYMENT_TARGET=14.0
-mkdir -p "$build/modules" "$build/Instrument.iconset"
+mkdir -p "$build/modules"
 cargo build --release --locked --offline -p full_emulator
 name="Ford 2015 IPC Emulator"
 # The test harness is compiled only for explicit window checks.
@@ -37,8 +37,7 @@ xcrun swiftc "${swift_args[@]}" "${sources[@]}" -o "$dest/MacOS/FordIPC"
 if [[ "$name" != "Window Test" ]]; then
     if [[ ! -f "$build/Instrument.icns" || "$src/Tools/Icon.swift" -nt "$build/Instrument.icns" ]]; then
         xcrun swiftc -module-cache-path "$build/modules" "$src/Tools/Icon.swift" -o "$build/DrawIcon"
-        "$build/DrawIcon" "$build/Instrument.iconset"
-        iconutil -c icns -o "$build/Instrument.icns" "$build/Instrument.iconset"
+        "$build/DrawIcon" "$build/Instrument.icns"
     fi
     cp "$build/Instrument.icns" "$dest/Resources/Instrument.icns"
 fi

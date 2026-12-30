@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Fresh Mac build
+
+An empty build directory exposed a dependency on the macOS icon converter. It rejected the generated icon set in a restricted session and accepted the same files in an ordinary process. The builder now calls ImageIO directly to create and reopen all ten standard and Retina representations. A new Mac build from source with an empty Cargo home passed in the same restricted session, including the signature check and synthetic run. No package download or GUI launch was needed.
+
 ## 2026-12-30 · Processor debugger
 
 [Host stop conditions](debugger.md) cover entry, hex PC, accepted interrupt, delivered exception, guest reset and scan. The CPU, board and vehicle receive no debugging state. The Mac panel, CLI and session expose registers, optional bounded history and a one-shot pause. The CLI reports an unmet target as inconclusive. Checkpoints retain debugger state.

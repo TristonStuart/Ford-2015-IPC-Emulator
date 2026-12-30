@@ -53,12 +53,27 @@ func icon(_ size: Int) -> CGImage {
     c.fillEllipse(in: CGRect(x: -51, y: -51, width: 102, height: 102))
     return c.makeImage()!
 }
-let folder = URL(fileURLWithPath: CommandLine.arguments[1])
-for size in [16, 32, 128, 256, 512] {
+// Write the ten standard and Retina representations together. Specifying
+// density distinguishes e.g. 32 points at 2x from 64 points at 1x.
+let file = URL(fileURLWithPath: CommandLine.arguments[1])
+let sizes = [16, 32, 128, 256, 512]
+let count = sizes.count * 2
+guard let dest = CGImageDestinationCreateWithURL(
+    file as CFURL, "com.apple.icns" as CFString, count, nil)
+else {
+    fputs("ImageIO could not create the application icon.\n", stderr)
+    exit(1)
+}
+for size in sizes {
     for scale in [1, 2] {
-        let file = folder.appendingPathComponent("icon_\(size)x\(size)" + (scale == 2 ? "@2x" : "") + ".png")
-        let dest = CGImageDestinationCreateWithURL(file as CFURL, "public.png" as CFString, 1, nil)!
-        CGImageDestinationAddImage(dest, icon(size * scale), nil)
-        precondition(CGImageDestinationFinalize(dest))
+        let density = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale]
+        CGImageDestinationAddImage(dest, icon(size * scale), density as CFDictionary)
     }
+}
+guard CGImageDestinationFinalize(dest),
+    let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+    CGImageSourceGetCount(source) == count
+else {
+    fputs("ImageIO could not verify the ten application icon sizes.\n", stderr)
+    exit(1)
 }
