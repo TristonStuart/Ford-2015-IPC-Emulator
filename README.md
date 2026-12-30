@@ -33,7 +33,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 
 **Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
 
-**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used 174 unmodeled addresses and continued past 206 transfer errors. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
+**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used provisional register models and continued past 206 disputed writes. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
 
 - Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).
 - `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
@@ -53,6 +53,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
+| Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |
 | Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |

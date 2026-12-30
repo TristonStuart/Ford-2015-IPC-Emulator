@@ -34,7 +34,7 @@ impl Interrupts {
             self.pending.push(Line { vector, held: true });
         }
     }
-    /// [MODEL INTC-01] DMA, display and CAN still issue discrete pulses.
+    /// [MODEL INTC-01] Display requests still issue discrete pulses.
     /// Other sources remain asserted through acknowledge until deasserted.
     pub(crate) fn pulse(&mut self, vector: u16) {
         if !self.pending.iter().any(|line| line.vector == vector) {

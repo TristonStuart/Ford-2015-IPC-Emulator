@@ -35,6 +35,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --can-report PATH.csv    Save timed classic CAN traffic on both virtual buses
   --can0-rate N            CAN0 wire rate in bit/s (default 500000)
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
+  --i2c-device N:HH        Attach a test register file at bus N, hex address HH
   --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 
 Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
@@ -47,6 +48,7 @@ fn run() -> Result<(), String> {
     let mut session = false;
     let mut pwm = None;
     let mut can_log = None;
+    let mut peers = std::collections::BTreeSet::new();
     let mut rates = [500_000; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
@@ -83,6 +85,23 @@ fn run() -> Result<(), String> {
             }
             "--session" => {
                 session = true;
+                continue;
+            }
+            "--i2c-device" => {
+                let config = number()?;
+                let (port, id) = config.split_once(':').ok_or("expected bus:hex_address")?;
+                let index = port
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|i| *i < 4)
+                    .ok_or("expected I2C port 0 to 3")?;
+                let address = u8::from_str_radix(id.trim_start_matches("0x"), 16)
+                    .ok()
+                    .filter(|v| *v < 128)
+                    .ok_or("expected a 7-bit I2C address in hex")?;
+                if !peers.insert((index, address)) {
+                    return Err(format!("duplicate device at I2C{index}/{address:#04x}"));
+                }
                 continue;
             }
             "--compat" => {
@@ -203,6 +222,10 @@ fn run() -> Result<(), String> {
     let mut bench = Bench::new(
         Machine::with_clocks(&images, mode, coverage, clocks).map_err(|e| e.to_string())?,
     );
+    for (index, address) in peers {
+        bench.machine.attach_i2c(index, address, [0; 256]);
+        eprintln!("Model  [I2C-01] Synthetic register device on I2C{index} at {address:#04x}");
+    }
     if session && trace_clocks {
         return Err("use session metadata for clock observations".into());
     }

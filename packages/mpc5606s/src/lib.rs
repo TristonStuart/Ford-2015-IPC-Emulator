@@ -8,6 +8,8 @@ mod emios;
 mod flash;
 mod flexcan;
 mod gpio;
+mod i2c;
+pub use i2c::Activity as I2cActivity;
 mod interrupts;
 mod mode_entry;
 mod motor;
@@ -23,7 +25,7 @@ mod watchdog;
 
 use can::{Channel, Frame, Node, Outcome, Traffic};
 pub use clocks::{ClockConfig, REFERENCE_HZ};
-pub use dma::Transfer;
+pub use dma::Beat;
 use e200::{Access, BusFault, FaultKind, Width};
 pub use emios::ChannelState as EmiosChannel;
 pub use flexcan::Statistics as CanStatistics;
@@ -82,6 +84,8 @@ pub struct Peripherals {
     /// Bus errors from the selected device map, separate from unknown MMIO.
     pub transfer_errors: BTreeMap<u32, Hits>,
     pub reset_requested: Option<ResetCause>,
+    i2c: [i2c::Port; 4],
+    dma: dma::Engine,
     pub dma_count: u64,
 }
 impl Peripherals {
@@ -109,6 +113,8 @@ impl Peripherals {
             transfer_errors: Default::default(),
             reset_requested: None,
             dma_count: 0,
+            i2c: Default::default(),
+            dma: Default::default(),
         }
     }
     pub fn coverage_mode(&self) -> Coverage {
@@ -116,6 +122,24 @@ impl Peripherals {
     }
     pub fn motors(&self) -> &[Motor; 6] {
         &self.motors.motors
+    }
+    pub fn attach_i2c(&mut self, port: usize, address: u8, data: [u8; 256]) -> bool {
+        self.i2c
+            .get_mut(port)
+            .is_some_and(|p| p.attach(address, data))
+    }
+    pub fn i2c_memory(&self, port: usize, address: u8) -> Option<&[u8; 256]> {
+        self.i2c.get(port)?.contents(address)
+    }
+    pub fn i2c_activity(&self, port: usize) -> Option<I2cActivity> {
+        Some(self.i2c.get(port)?.stats)
+    }
+    fn sync_i2c(&mut self, index: usize, now: u64) {
+        let levels = self.i2c[index].sync(&self.r, &mut self.irq, index);
+        for (i, high) in levels.into_iter().enumerate() {
+            self.dma
+                .request_line(&mut self.r, (7 + index * 2 + i) as u8, high, now);
+        }
     }
     pub fn system_hz(&self) -> u32 {
         self.clocks.domain.hz()
@@ -146,18 +170,24 @@ impl Peripherals {
         let errors = std::mem::take(&mut self.transfer_errors);
         let dma = self.dma_count;
         let rates = self.can.each_ref().map(|port| port.stats().wire_rate);
+        let mut i2c = std::mem::take(&mut self.i2c);
+        for port in &mut i2c {
+            port.reset();
+        }
         let analog = self.adc.inputs;
         let disable = self.disable;
         *self = Self::new(self.mode);
         for (port, rate) in self.can.iter_mut().zip(rates) {
             port.set_rate(rate);
         }
+        self.i2c = i2c;
         self.adc.inputs = analog;
         self.disable = disable;
         disable.restore(&mut self.r);
         self.unmodeled = counts;
         self.transfer_errors = errors;
         self.dma_count = dma;
+        self.dma.completed = dma;
         self.clocks = mode_entry::ModeEntry::new(profile, now);
         self.clocks.transitions = transitions;
         self.r.set(reset::FES, Width::Half, functional);
@@ -254,13 +284,7 @@ impl Peripherals {
         // Access elsewhere either stops or is counted as a compatibility fallback.
         let known = matches!(
             a,
-            0xffe7c000..=0xffe7ffff
-                | 0xfff4401c..=0xfff4401f
-                | 0xfff44024
-                | 0xfff45000..=0xfff453ff
-                | 0xfffa8104
-                | 0xfffa815c
-                | 0xfffa8160
+            0xffe7c000..=0xffe7ffff | 0xfffa8104 | 0xfffa815c | 0xfffa8160
         );
         if !known {
             self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
@@ -399,16 +423,22 @@ impl Peripherals {
         if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
             return Ok(self.r.read(a, w));
         }
+        if dma::handles(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        if let Some(i) = i2c::index(a, w) {
+            let value = self.r.read(a, w);
+            if a & 0x3fff == 4 {
+                let at = self.clocks.domain.at(now);
+                self.i2c[i].receive(&mut self.r, i, at);
+                self.sync_i2c(i, at);
+            }
+            return Ok(value);
+        }
         self.coverage(a, w, Access::Read, now)?;
         Ok(self.r.read(a, w))
     }
-    pub fn write(
-        &mut self,
-        a: u32,
-        w: Width,
-        v: u32,
-        now: u64,
-    ) -> Result<Option<Transfer>, BusFault> {
+    pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
         if watchdog::Watchdog::contains(a) {
             if self.watchdog.write(a, w, v, now)? {
                 self.reset_requested = Some(ResetCause::WatchdogAccess)
@@ -416,14 +446,14 @@ impl Peripherals {
             if !self.watchdog.irq() {
                 self.irq.clear(28)
             }
-            return Ok(None);
+            return Ok(());
         }
         if (a & 3) + w as u32 <= 4 {
             if matches!(a, flash::FLASH0 | flash::FLASH1)
                 && w == Width::Word
                 && flash::write(&mut self.r, a, v)
             {
-                return Ok(None);
+                return Ok(());
             }
             if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
                 && gpio::write(&mut self.r, &mut self.irq, a, w, v)
@@ -431,22 +461,22 @@ impl Peripherals {
                 if matches!(a-gpio::SIUL,0x40..=0x149|0x500..=0x52b) {
                     self.emios.refresh_inputs(&self.r, &mut self.irq);
                 }
-                return Ok(None);
+                return Ok(());
             }
             if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
                 && wakeup::write(&mut self.r, &mut self.irq, a, w, v)
             {
-                return Ok(None);
+                return Ok(());
             }
             if (ME..ME + 0x4000).contains(&a) {
                 match self.clocks.write(&mut self.r, a, w, v, now) {
                     mode_entry::Write::Accepted => {
                         self.sync_clock_irqs();
-                        return Ok(None);
+                        return Ok(());
                     }
                     mode_entry::Write::Reset => {
                         self.reset_requested = Some(ResetCause::Software);
-                        return Ok(None);
+                        return Ok(());
                     }
                     mode_entry::Write::Unsupported => {}
                 }
@@ -461,28 +491,28 @@ impl Peripherals {
                 ) {
                     self.sync_clock_irqs();
                     self.sync_aux_clocks(now);
-                    return Ok(None);
+                    return Ok(());
                 }
             }
             if (reset::FERD..reset::FERD + 2).contains(&a)
                 && w != Width::Word
                 && self.disable.write(&mut self.r, a, w, v)
             {
-                return Ok(None);
+                return Ok(());
             }
             if (reset::FES..reset::FES + 4).contains(&a) {
                 reset::clear(&mut self.r, a, w, v);
-                return Ok(None);
+                return Ok(());
             }
         }
         if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
             self.irq.write(&mut self.r, a, w, v);
-            return Ok(None);
+            return Ok(());
         }
         if stm::handles(a, w) {
             self.stm
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(None);
+            return Ok(());
         }
         if (adc::BASE..adc::BASE + 0x4000).contains(&a)
             && adc::handles(a, w)
@@ -490,25 +520,25 @@ impl Peripherals {
                 .adc
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
         {
-            return Ok(None);
+            return Ok(());
         }
         if timers::handles(a, w) {
             self.timers
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(None);
+            return Ok(());
         }
         if (emios::BASE..emios::END).contains(&a) {
             if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
                 self.register_fault(a, w, Access::Write, kind, now)?;
             }
             self.sound.sample(&self.emios, now);
-            return Ok(None);
+            return Ok(());
         }
         if sgl::handles(a, w) {
             self.sound
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
             self.sound.sample(&self.emios, now);
-            return Ok(None);
+            return Ok(());
         }
         if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
             if !self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now) {
@@ -517,12 +547,12 @@ impl Peripherals {
             if a & 0x3fff < 8 {
                 self.sync_can_clocks(now)
             }
-            return Ok(None);
+            return Ok(());
         }
         if stepper::handles(a, w) {
             self.stepper
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(None);
+            return Ok(());
         }
         if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
             self.motors.write(
@@ -533,7 +563,27 @@ impl Peripherals {
                 v,
                 self.clocks.domain.at(now),
             );
-            return Ok(None);
+            return Ok(());
+        }
+        if dma::handles(a, w) {
+            if !self.dma.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                w,
+                v,
+                self.clocks.domain.at(now),
+            ) {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            return Ok(());
+        }
+        if let Some(i) = i2c::index(a, w) {
+            let at = self.clocks.domain.at(now);
+            if self.i2c[i].write(&mut self.r, i, a & 0x3fff, v, at) {
+                self.sync_i2c(i, at);
+                return Ok(());
+            }
         }
         self.coverage(a, w, Access::Write, now)?;
         let r = &mut self.r;
@@ -551,39 +601,32 @@ impl Peripherals {
             r.put(0xfffa815c, r.word(0xfffa815c) & !0x10000)
         }
 
-        if (TCD..TCD + 0x400).contains(&a) && (a + w as u32 - TCD) % 32 == 0 && v & 1 != 0 {
-            return Transfer::start(r, ((a - TCD) >> 5) as u8).map(Some);
-        }
-        if a == DMA + 30 && w == Width::Byte {
-            return Transfer::start(r, (v & 31) as u8).map(Some);
-        }
-        if a == DMA + 28 && w == Width::Byte {
-            r.put(DMA + 0x24, r.word(DMA + 0x24) & !(1 << (v & 31)));
-            self.irq.clear(11 + (v & 31) as u16);
-        }
-        if a == DMA + 31 && w == Width::Byte {
-            let p = TCD + 32 * (v & 31) + 30;
-            r.set(p, Width::Half, r.half(p) & !128)
-        }
         if a == DCU + 0x1d0 {
             self.display.mode(v, now)
         }
-        Ok(None)
+        Ok(())
     }
-    pub fn finish_dma(&mut self, transfer: &Transfer) {
-        let ch = transfer.channel;
-        let a = TCD + 32 * u32::from(ch);
-        let r = &mut self.r;
-        let csr = r.half(a + 30);
-        r.put(a, transfer.source.wrapping_add(r.word(a + 12)));
-        r.put(a + 16, transfer.destination.wrapping_add(r.word(a + 24)));
-        r.set(a + 20, Width::Half, r.half(a + 28));
-        r.set(a + 30, Width::Half, (csr & !65) | 128);
-        if csr & 2 != 0 {
-            r.put(DMA + 0x24, r.word(DMA + 0x24) | (1 << ch));
-            self.irq.pulse(11 + u16::from(ch))
+    /// Return the next outstanding bus operation, updating descriptor
+    /// arbitration and completion state as necessary. Complete each returned
+    /// operation exactly once before polling again.
+    pub fn poll_dma(&mut self, now: u64) -> Option<Beat> {
+        let beat = self
+            .dma
+            .poll(&mut self.r, &mut self.irq, self.clocks.domain.at(now));
+        self.dma_count = self.dma.completed;
+        beat
+    }
+    pub fn complete_dma(&mut self, result: Result<u32, BusFault>) -> Result<(), BusFault> {
+        self.dma.complete(&mut self.r, &mut self.irq, result)
+    }
+    /// Level-sensitive peripheral request into DMAMUX, source 1 through 55.
+    pub fn dma_request(&mut self, source: u8, on: bool, now: u64) -> bool {
+        if !(1..=55).contains(&source) {
+            return false;
         }
-        self.dma_count += 1;
+        self.dma
+            .request_line(&mut self.r, source, on, self.clocks.domain.at(now));
+        true
     }
     pub fn receive(&mut self, f: Frame, now: u64) -> bool {
         self.receive_on(Channel::Can1, f, now)
@@ -611,6 +654,8 @@ impl Peripherals {
                     .min(self.stm.next())
                     .min(self.adc.due)
                     .min(self.stepper.deadline())
+                    .min(self.dma.next)
+                    .min(self.i2c.iter().map(|s| s.due).min().unwrap())
                     .min(self.motors.deadline()),
             )
             .min(self.clocks.domain.time_of(self.sound.deadline()))
@@ -667,6 +712,13 @@ impl Peripherals {
             .map(|e| e.transfer.frame)
             .collect();
         let sysclk = self.clocks.domain.at(time);
+        for i in 0..4 {
+            let at = self.i2c[i].due;
+            if at <= sysclk && at != u64::MAX {
+                self.i2c[i].advance(&mut self.r, i);
+                self.sync_i2c(i, at);
+            }
+        }
         self.timers.advance(&mut self.r, &mut self.irq, sysclk);
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
         self.adc.advance(&mut self.r, &mut self.irq, sysclk);

@@ -18,6 +18,8 @@ impl Registers {
         crate::mode_entry::initialize(&mut r);
         crate::flash::initialize(&mut r);
         crate::adc::initialize(&mut r);
+        crate::dma::initialize(&mut r);
+        crate::i2c::initialize(&mut r);
         crate::flexcan::initialize(&mut r);
         r.put(crate::timers::CONTROL, 2);
         r.put(INTC + 8, 15);

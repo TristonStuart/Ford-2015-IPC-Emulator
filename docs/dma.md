@@ -1,0 +1,32 @@
+# DMA and I²C timing
+
+The controller owns 16 channel descriptors. The board supplies memory through the same big-endian bus used by the CPU. Opening a request starts arbitration. It does not copy the whole region. Each data beat can become visible independently before the next firmware instruction. A software start services one minor loop. CITER requests further work via linking or a new hardware request. The major loop ends when CITER reaches zero.
+
+## Follow one operation
+
+1. [The engine](../packages/mpc5606s/src/dma.rs) checks software starts, ERQ and the channel multiplexer. It chooses a fixed priority or round-robin winner at a minor-loop boundary. A masked hardware request cannot block a software start.
+2. [The descriptor](../packages/mpc5606s/src/dma/descriptor.rs) validates counts, widths and alignment. A bounded operand staging array assembles mixed-width reads and writes. Counts determine virtual runtime, not host allocation. The previous synchronous copy's 16 MiB host limit and nested-start rejection have been removed.
+3. [Board::tick](../packages/ipc_core/src/fr33/mod.rs) drains the beats due at an instruction boundary. An unsupported register operation still reports a model gap. Mapped transfer errors and unmapped DMA transactions set DMA error state separately from CPU faults.
+4. At minor-loop completion, update the live addresses, iteration count and optional links. Apply final address adjustments and restore BITER on major completion. Hold each enabled channel interrupt until its CINT command. A reset abandons in-flight data. A checkpoint preserves the operand staging array and all pending deadlines.
+
+When embedding only `mpc5606s`, call `advance(now)` at the published deadline and poll `poll_dma(now)` until empty. Execute each returned `Beat` once, then call `complete_dma(result)` before polling again. The return type of `Peripherals::write` is now `Result<(), BusFault>`. Previous callers that performed the returned transfer synchronously need to move this work into their clock loop. The integrated `Machine` handles it for you.
+
+## I²C experiment
+
+Four master ports use prescaled nine-pulse byte intervals, interrupt status and separate DMA request lines. A transaction with an absent address gets a negative acknowledgement on the ninth clock. No external I²C chips have been identified on the physical board. The serial Microwire EEPROM is on its own GPIO connection.
+
+Add `--i2c-device 1:60` to attach a **synthetic test fixture**. Repeat with `--i2c-device 1:61` to attach a second one. The port number is decimal and the seven-bit address hexadecimal. The fixture is a zero-filled 256-byte register file. Its first write byte selects an index and subsequent bytes advance it. Use `Machine::attach_i2c` with an explicit initial array for targeted tests. Never infer a slave part number from an address alone.
+
+The reference AJ/RH compatibility run produced the following counts through the first populated LCD. Both device experiments preserved the same first BMP as the default.
+
+| I²C1 fixtures | Starts | Bytes | NACKs |
+| --- | ---: | ---: | ---: |
+| None | 1,132 | 1,132 | 1,132 |
+| 0x60 only | 1,128 | 9,769 | 563 |
+| 0x60 and 0x61 | 1,126 | 18,372 | 0 |
+
+These observations show how much additional firmware activity a second endpoint can cause. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
+
+## Verification
+
+The [ordered tests](../packages/mpc5606s/tests/dma.rs) cover arbitration, copy state, odd-width staging, minor links, error routing, reset, I²C acknowledgements and transfer handoff. The control path follows [PXD10RM chapter 13](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=454), [chapter 15](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=471) and [chapter 20](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=731). The [manual's timing examples](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=514) inform the model. See the [ledger](restrictions.md) for unmodeled contention and incomplete modes.

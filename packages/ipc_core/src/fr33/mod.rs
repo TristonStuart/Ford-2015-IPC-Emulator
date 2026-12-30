@@ -7,7 +7,7 @@ use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
 use images::{Encoding, ImageSet, Slot};
 use memory_map::Memory;
-use mpc5606s::{Coverage, Peripherals, Transfer};
+use mpc5606s::{Beat, Coverage, Peripherals};
 
 #[derive(Clone)]
 pub struct Board {
@@ -16,7 +16,6 @@ pub struct Board {
     pub(crate) chip: Eeprom,
     pub(crate) now: u64,
     next: u64,
-    dma_busy: bool,
     pub(crate) data_reads: u64,
 }
 impl Board {
@@ -31,7 +30,6 @@ impl Board {
             ),
             now: 0,
             next: u64::MAX,
-            dma_busy: false,
             data_reads: 0,
         };
         b.initialize_pins();
@@ -93,18 +91,31 @@ impl Board {
             .deadline()
             .min(self.chip.busy_until().unwrap_or(u64::MAX))
     }
-    pub(crate) fn tick(&mut self, cycles: u32) -> Option<mpc5606s::Tick> {
+    pub(crate) fn tick(&mut self, cycles: u32) -> Result<Option<mpc5606s::Tick>, BusFault> {
         self.now += self.mcu.ticks_for_cpu(cycles);
         if self.now < self.next {
-            return None;
+            return Ok(None);
         }
         if self.chip.busy_until().is_some_and(|end| self.now >= end) {
             self.chip.advance(self.now);
             self.mcu.drive_pin(0x2c, self.chip.data_out());
         }
         let tick = self.mcu.advance(self.now);
+        // [MODEL DMA-04] Settle due beats on the instruction boundary.
+        // A single master serializes memory traffic without CPU wait states.
+        while let Some(beat) = self.mcu.poll_dma(self.now) {
+            let result = match beat {
+                Beat::Read { address, width } => self.read(address, width),
+                Beat::Write {
+                    address,
+                    width,
+                    value,
+                } => self.write(address, width, value).map(|_| 0),
+            };
+            self.mcu.complete_dma(result)?;
+        }
         self.schedule();
-        Some(tick)
+        Ok(Some(tick))
     }
     // Sample pin levels after any SIUL write. Parallel port writes and pin
     // mux changes must reach exactly the same chip as individual byte writes.
@@ -117,40 +128,6 @@ impl Board {
         );
         self.mcu.drive_pin(0x2c, self.chip.data_out());
     }
-    fn transfer(&mut self, mut t: Transfer) -> Result<(), BusFault> {
-        // [MODEL DMA-02] Instantaneous transfer. Preserve order, strides and
-        // completion IRQ. Interleaving of DMA and instruction fetches is pending.
-        for _ in 0..t.repeat {
-            if t.source_width == t.dest_width && t.source_width <= 4 {
-                let w = match t.source_width {
-                    1 => Width::Byte,
-                    2 => Width::Half,
-                    _ => Width::Word,
-                };
-                for _ in 0..t.count / t.source_width {
-                    let v = self.read(t.source, w)?;
-                    self.write(t.destination, w, v)?;
-                    t.source = t.source.wrapping_add_signed(t.source_stride);
-                    t.destination = t.destination.wrapping_add_signed(t.dest_stride);
-                }
-            } else {
-                for j in 0..t.count {
-                    let v = self.read(t.source.wrapping_add(j % t.source_width), Width::Byte)?;
-                    self.write(t.destination.wrapping_add(j % t.dest_width), Width::Byte, v)?;
-                    if j % t.source_width == t.source_width - 1 {
-                        t.source = t.source.wrapping_add_signed(t.source_stride)
-                    }
-                    if j % t.dest_width == t.dest_width - 1 {
-                        t.destination = t.destination.wrapping_add_signed(t.dest_stride)
-                    }
-                }
-            }
-            t.source = t.source.wrapping_add_signed(t.source_adjust);
-            t.destination = t.destination.wrapping_add_signed(t.dest_adjust);
-        }
-        self.mcu.finish_dma(&t);
-        Ok(())
-    }
 }
 impl Bus for Board {
     fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
@@ -158,7 +135,11 @@ impl Bus for Board {
     }
     fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
         if Peripherals::mapped(a) {
-            return self.mcu.read(a, w, self.now);
+            let result = self.mcu.read(a, w, self.now);
+            if (0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4 {
+                self.schedule();
+            }
+            return result;
         }
         if a == 0x87fffffc {
             return Ok(0x02000000u32 >> (32 - 8 * w as u32));
@@ -179,27 +160,13 @@ impl Bus for Board {
         }
         let siul = (0xc3f90000..0xc3f91000).contains(&a);
         let selected = siul && self.mcu.output_pin(0x1c);
-        let dma = self.mcu.write(a, w, v, self.now)?;
+        self.mcu.write(a, w, v, self.now)?;
         if siul {
             // [ASSUMPTION PIN-01] Channel 37 changes with the selector pin.
             if self.mcu.output_pin(0x1c) != selected {
                 self.mcu.drive_analog(37, if selected { 400 } else { 100 });
             }
             self.serial()
-        }
-        if let Some(t) = dma {
-            if self.dma_busy {
-                return Err(BusFault {
-                    address: a,
-                    width: w,
-                    access: Access::Write,
-                    kind: FaultKind::UnsupportedDma,
-                });
-            }
-            self.dma_busy = true;
-            let result = self.transfer(t);
-            self.dma_busy = false;
-            result?;
         }
         self.schedule();
         Ok(())

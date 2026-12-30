@@ -108,6 +108,10 @@ impl Machine {
     pub fn drive_analog(&mut self, channel: u8, level: u16) -> bool {
         self.board.set_analog_input(channel, level)
     }
+    /// Attach a byte-register fixture for an explicit bus experiment.
+    pub fn attach_i2c(&mut self, port: usize, address: u8, data: [u8; 256]) -> bool {
+        self.board.mcu.attach_i2c(port, address, data)
+    }
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
         self.board.set_input_pin(pin, high)
     }
@@ -155,7 +159,7 @@ impl Machine {
             self.retired += 1;
         }
         // [ASSUMPTION CLOCK-01] Four active system clocks per instruction.
-        if let Some(tick) = self.board.tick(4) {
+        if let Some(tick) = self.board.tick(4)? {
             event.scan = tick.frame_due;
             self.received += tick
                 .traffic

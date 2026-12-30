@@ -52,6 +52,16 @@ pub fn report(bench: &Bench) {
             bus.timing_errors
         );
     }
+    for i in 0..4 {
+        if let Some(s) = p.i2c_activity(i)
+            && let Some(address) = s.last_address
+        {
+            println!(
+                "I2C{i}   {address:#04x}   {} starts   {} stops   {} bytes   {} NACK",
+                s.starts, s.stops, s.bytes, s.nacks
+            );
+        }
+    }
     if p.motors().iter().any(|m| m.updates != 0) {
         let motors = p.motors();
         println!(

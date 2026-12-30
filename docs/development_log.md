@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-29 · DMA and I²C
+
+Replaced immediate copies with timed, interleaved transfer beats. Removed the 16 MiB synchronous-copy ceiling and the nested-start rejection. The PBL now waits for actual copy progress. AJ entry moved from instruction 413,444 to 413,516. The observed first menu remained byte-identical. 110 unresolved addresses accounted for 126 accesses, plus the separately counted transfer-error path. The PBL-only and AJ communication checks still passed.
+
+The [I²C experiment](dma.md) compared no slave, one fixture and two fixtures. With both 0x60 and 0x61 attached, the firmware completed 1,411 DMA major loops compared with 286 without either. The fixture does not identify the external chips and is never enabled by default.
+
 ## 2026-12-29 · Live serial timing and display load
 
 Verified the installed application from a separate process through the PTY it created. ELM and DVI traffic both reached the live AJ application, which returned peer-presence replies. A live frame list originally raised latency to about 100 ms per exchange. Replaced the per-snapshot SwiftUI row reconstruction with a native table, decoupled inspector refresh and serviced pending serial input immediately. In the same local setup with the monitor open, 20 sequential binary replies took 8.27–56.99 ms with a median of 20.15 ms. These host measurements include window scheduling and are not a USB benchmark.
