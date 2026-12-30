@@ -7,7 +7,7 @@ Use local images you are authorized to use. This milestone reads uncompressed ra
 | `--pbl` | 32,768 bytes | Program flash at zero |
 | `--exe` | 1,015,808 bytes | Program flash at 0x8000 |
 | `--data` | 16,777,200 or 16,777,216 bytes | Display resource flash at 0x80000000 |
-| `--dflash` | 65,536 raw bytes | Internal data flash at 0x00800000 |
+| `--dflash` | 65,536 raw bytes | [Internal data flash](data_flash.md) at 0x00800000. Save an independent copy with `--save-dflash`. |
 | `--boot-rom` | Optional 8,192-byte MCU ROM or 16,384-byte window | Read-only from 0xFFFFC000 |
 | `--eeprom-logical` | 2,048 bytes, 1,024 MSB-first words | Complement each byte once |
 | `--eeprom-physical` | 2,048 bytes in chip polarity | Direct copy |

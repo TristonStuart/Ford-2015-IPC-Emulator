@@ -67,6 +67,10 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 
 Run `./build-mac.command --test` to compile a separate test bundle, launch an offscreen window and capture the synthetic test under `target/mac`. Pass a private AJ/RH profile as the second argument for the development-board scenario. Captures can contain personal data and must stay out of version control. The app is locally signed for development. Distribution signing and notarization are separate release work.
 
+### Copy internal data flash
+
+**File → Save Virtual Data Flash** saves the committed 64 KiB array at the next worker reply. Choose a new filename. Staged, busy and suspended operations are absent from the copy. To resume an in-progress operation, use a checkpoint. A blank profile starts with erased bytes. Supply an earlier copy in the Data flash field to carry it into another run. [Controller model and limits](data_flash.md).
+
 ### Key-off traffic
 
 On the Signals page, **Send after key-off** changes the simulated modules together. The default ten-second delay is provisional. [Compare standby and wake behavior](power.md) with other values. **Always** is useful for testing a busy network. A door, hood or lamp change can start a new interval, and hazards hold the network awake. The selector input, CAN playback and virtual serial adapter have separate paths.

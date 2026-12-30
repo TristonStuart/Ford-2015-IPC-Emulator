@@ -101,6 +101,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(file, "Start or Stop CAN Recording…", "l", #selector(recordCAN))
         add(file, "Save Virtual EEPROM (Logical)…", "", #selector(saveLogical))
         add(file, "Save Virtual EEPROM (Physical)…", "", #selector(savePhysical))
+        add(file, "Save Virtual Data Flash…", "", #selector(saveFlash))
         file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = group("Edit")
@@ -143,6 +144,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func recordCAN() { model.toggleRecording() }
     @objc func saveLogical() { model.saveChip(.logical) }
     @objc func savePhysical() { model.saveChip(.physical) }
+    @objc func saveFlash() { model.saveChip(.dataFlash) }
     @objc func pause() { if model.connected { model.paused.toggle() } }
     @objc func reset() { if model.connected { model.reset() } }
     @objc func disconnect() { model.disconnect() }

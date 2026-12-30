@@ -35,6 +35,10 @@ impl Board {
             graphics_reads: 0,
         };
         b.mcu.attach_graphics(b.mem.graphics());
+        if let Some(bytes) = input.get(Slot::DataFlash) {
+            b.mcu
+                .initialize_data_flash(bytes.try_into().expect("validated data flash length"));
+        }
         // [ASSUMPTION PIN-02] PB10 is a CAN1 receive option and the
         // code configures its falling edge. No PCB confirmation. Leave
         // CAN0 wake disconnected. PB1 is a lamp output on this board.
@@ -120,10 +124,9 @@ impl Board {
         }
         self.service_devices().map(Some)
     }
-    /// Advance only halted-clock time. Never pass a device deadline.
-    pub(crate) fn sleep_until(&mut self, end: u64) -> Result<Option<mpc5606s::Tick>, BusFault> {
-        debug_assert!(self.mcu.in_standby());
-        if !self.mcu.wakeup_requested() {
+    /// No instruction can retire while asleep or waiting on a device.
+    pub(crate) fn idle_until(&mut self, end: u64) -> Result<Option<mpc5606s::Tick>, BusFault> {
+        if !self.mcu.in_standby() || !self.mcu.wakeup_requested() {
             if end.min(self.next) == u64::MAX {
                 return Ok(None);
             }
@@ -190,9 +193,14 @@ impl Bus for Board {
                 kind: FaultKind::MissingImage,
             });
         }
-        if Peripherals::mapped(a) {
+        if Peripherals::mapped(a) || Peripherals::data_flash_address(a) {
             let result = self.mcu.read(a, w, self.now);
-            if (0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4 {
+            if Peripherals::data_flash_address(a) {
+                if result.is_ok() {
+                    self.data_reads += 1;
+                }
+                self.schedule();
+            } else if (0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4 {
                 self.schedule();
             }
             return result;
@@ -206,15 +214,14 @@ impl Bus for Board {
             access: Access::Read,
             kind: FaultKind::Unmapped,
         })?;
-        match a {
-            0x00800000..=0x0080ffff => self.data_reads += 1,
-            0x80000000..=0x80ffffff => self.graphics_reads += 1,
-            _ => {}
+        if (0x80000000..=0x80ffffff).contains(&a) {
+            self.graphics_reads += 1
         }
         Ok(value)
     }
     fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
-        if a >= BOOT_WINDOW_BASE || !Peripherals::mapped(a) {
+        if a >= BOOT_WINDOW_BASE || !(Peripherals::mapped(a) || Peripherals::data_flash_address(a))
+        {
             return self.mem.store(a, w, v);
         }
         let siul = (0xc3f90000..0xc3f91000).contains(&a);
@@ -243,6 +250,9 @@ impl display::Scanout for Board {
         self.mcu.scan_cursor_visible()
     }
     fn pixels(&self, address: u32) -> Option<&[u8]> {
+        if (0x00800000..=0x0080ffff).contains(&address) {
+            return self.mcu.data_flash().get((address - 0x00800000) as usize..);
+        }
         self.mem.region(address)
     }
 }

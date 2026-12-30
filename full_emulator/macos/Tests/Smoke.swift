@@ -38,6 +38,15 @@ func startTest(_ app: App) {
             window.setFrameOrigin(NSPoint(x: -4096, y: -4096))
             window.orderBack(nil)
             func settle() async throws { try await Task.sleep(nanoseconds: 160_000_000) }
+            @MainActor func waitForPause() async throws {
+                let deadline = ProcessInfo.processInfo.systemUptime + 6
+                while !model.atPauseBoundary {
+                    guard ProcessInfo.processInfo.systemUptime < deadline else {
+                        throw LinkError.issue("Timed out waiting for the paused worker to finish its last exchange.")
+                    }
+                    try await Task.sleep(nanoseconds: 10_000_000)
+                }
+            }
             try await settle()
             try capture("off")
             let engine = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(
@@ -135,6 +144,20 @@ func startTest(_ app: App) {
                     throw LinkError.issue("Snapshot was overwritten")
                 }
             }
+            let array = try pipe.exchange(["chip dflash", "csv", "run 0"])
+            guard let userData = array.chip, array.fields["chipFormat"] == "DataFlash",
+                userData.count == 65_536, array.csv != nil else {
+                throw LinkError.issue("Bad data flash or CSV framing")
+            }
+            if profile.boot == .pattern {
+                let file = dir.appendingPathComponent("synthetic-user-data.bin")
+                let copy = ChipCopy(format: .dataFlash, destination: file)
+                try copy.save(array)
+                guard try Data(contentsOf: file) == Data(repeating: 255, count: 65_536) else {
+                    throw LinkError.issue("Incorrect blank data flash")
+                }
+            }
+            print("PASS 64 KiB data flash and CSV boundary")
             print("PASS chip polarity and snapshot timing")
             let boundary = try pipe.exchange(["history 48", "break scan", "run 60"])
             let one = try pipe.exchange(["step 1"])
@@ -258,7 +281,7 @@ func startTest(_ app: App) {
             try await serialCheck(model)
             model.monitor = false
             model.paused = true
-            try await settle()
+            try await waitForPause()
             let rowCount = model.reading.capturedRows
             model.stopRecording()
             for _ in 0..<60 {
@@ -277,10 +300,14 @@ func startTest(_ app: App) {
             }
             let another = dir.appendingPathComponent("pause-header.csv")
             try model.record(to: another)
-            try await settle()
+            try await waitForPause()
             model.stopRecording()
-            try await settle()
-            guard try String(contentsOf: another, encoding: .utf8).split(separator: "\n").count == 1 else {
+            for _ in 0..<60 {
+                if model.savedRecording?.url == another { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            guard model.savedRecording?.url == another, model.savedRecording?.rows == 0,
+                try String(contentsOf: another, encoding: .utf8).split(separator: "\n").count == 1 else {
                 throw LinkError.issue("Recording while paused must produce just the header")
             }
             print("PASS live recording with", rowCount, "unfiltered rows and one CSV header")

@@ -207,7 +207,14 @@ impl Bench {
                 self.pacing.wait(m.cycles());
                 self.next_sample = (ms + 1) * CYCLES_PER_MS;
             }
-            let event = if m.in_standby() {
+            let event = if m.waiting_for_bus() {
+                let until = self.next_sample.min(until.unwrap_or(u64::MAX));
+                let event = m.advance_bus_wait(until)?;
+                if self.observe_clock.is_some() {
+                    self.sample_clock()
+                }
+                event
+            } else if m.in_standby() {
                 // A slot budget cannot run down on a halted CPU. A
                 // duration budget still services every host input and
                 // device deadline. Do not trace phantom instructions.

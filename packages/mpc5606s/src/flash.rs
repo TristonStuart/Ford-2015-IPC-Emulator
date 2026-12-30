@@ -1,6 +1,7 @@
 //! Idle Code Flash module configuration registers, PXD10RM §17.2.6.1.
 //! [MODEL FLASH-01] The two-array profile uses documented idle geometry
 //! and status. ECC generation, timing and program/erase cycles are pending.
+pub(super) mod data;
 pub(super) mod timing;
 use crate::registers::Registers;
 
@@ -11,6 +12,7 @@ const COMMANDS: u32 = 0x1f;
 
 pub(crate) fn initialize(r: &mut Registers) {
     timing::initialize(r);
+    data::initialize(r);
     r.put(FLASH0, 0x02200600);
     r.put(FLASH1, 0x02100600);
 }

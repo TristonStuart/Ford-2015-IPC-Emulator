@@ -1,16 +1,13 @@
 //! Big-endian storage. MMIO is dispatched separately so observers can
 //! inspect stored bytes without invoking guest read side effects.
 use e200::{Access, BusFault, FaultKind, Width};
-use images::{
-    BOOT_WINDOW_BASE, DATA_FLASH_SIZE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot,
-};
+use images::{BOOT_WINDOW_BASE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot};
 use std::sync::Arc;
 #[derive(Clone)]
 pub struct Memory {
     program: Arc<[u8]>,
     boot_rom: Arc<[u8]>,
     data: Arc<[u8]>,
-    data_flash: Arc<[u8]>,
     ram: Box<[u8]>,
     pixels: Box<[u8]>,
 }
@@ -29,17 +26,12 @@ impl Memory {
         if let Some(p) = images.get(Slot::Graphics) {
             data[..p.len()].copy_from_slice(p)
         }
-        let mut data_flash = vec![0xff; DATA_FLASH_SIZE];
-        if let Some(p) = images.get(Slot::DataFlash) {
-            data_flash.copy_from_slice(p)
-        }
         Self {
             program: program.into(),
             // [MODEL MEM-03] Use only supplied bytes. Do not mirror
             // the lower 8 KiB into the unconfirmed upper half.
             boot_rom: images.get(Slot::BootRom).unwrap_or_default().into(),
             data: data.into(),
-            data_flash: data_flash.into(),
             ram: vec![0; 49152].into(),
             pixels: vec![0; 0x28000].into(),
         }
@@ -57,7 +49,6 @@ impl Memory {
                 .boot_rom
                 .get((a - BOOT_WINDOW_BASE) as usize..)
                 .filter(|b| !b.is_empty())?,
-            0x00800000..=0x0080ffff => &self.data_flash[(a - 0x00800000) as usize..],
             0x40000000..=0x4000bfff => &self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &self.pixels[(a - 0x60000000) as usize..],
             0x80000000..=0x80ffffff => &self.data[(a - 0x80000000) as usize..],
@@ -102,7 +93,7 @@ impl Memory {
             access: Access::Write,
             kind,
         };
-        // [UNIMPLEMENTED MEM-02] Persistent flash controller mutations are not
+        // [UNIMPLEMENTED MEM-02] Code and graphics flash mutations are not
         // modeled in this milestone. A stop here is a coverage gap.
         let bytes = match a {
             0x40000000..=0x4000bfff => &mut self.ram[(a - 0x40000000) as usize..],

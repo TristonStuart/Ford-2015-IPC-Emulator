@@ -68,6 +68,9 @@ pub struct ReadBuffers {
 }
 
 impl ReadBuffers {
+    pub fn invalidate_data(&mut self) {
+        self.data = None
+    }
     #[inline]
     pub fn configure(&mut self, config: [u32; 2]) {
         if config == self.config {

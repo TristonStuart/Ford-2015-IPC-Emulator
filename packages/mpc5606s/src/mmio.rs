@@ -4,6 +4,11 @@ use super::*;
 use e200::{Access, FaultKind};
 
 impl Peripherals {
+    pub const fn data_flash_address(a: u32) -> bool {
+        flash::data::contains(a)
+    }
+    /// Peripheral bridge addresses only. Direct data-array accesses
+    /// use the flash timing controls instead.
     pub const fn mapped(a: u32) -> bool {
         matches!(a,0xc3f80000..=0xc3ffffff|0xffe00000..=0xffffffff)
     }
@@ -20,6 +25,9 @@ impl Peripherals {
     }
     /// Passive storage view, including registers with read side effects.
     pub fn peek(&self, a: u32, w: Width) -> Option<u32> {
+        if flash::data::contains(a) {
+            return self.data_flash.peek(a, w);
+        }
         Self::check(a, w, Access::Read).ok()?;
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w).ok();
@@ -106,6 +114,27 @@ impl Peripherals {
         Ok(())
     }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
+        if flash::data::contains(a) {
+            return match self.data_flash.read(&mut self.r, &mut self.irq, a, w, now) {
+                Ok(v) => Ok(v),
+                Err(FaultKind::TransferError) => {
+                    self.register_fault(a, w, Access::Read, FaultKind::TransferError, now)?;
+                    Ok(0)
+                }
+                Err(kind) => Err(BusFault {
+                    address: a,
+                    width: w,
+                    access: Access::Read,
+                    kind,
+                }),
+            };
+        }
+        if a == ecsm::MIR && w == Width::Byte {
+            return Ok(self.r.read(a, w));
+        }
+        if flash::data::handles(a, w) {
+            return Ok(self.r.word(a));
+        }
         // [UNIMPLEMENTED BUS-03] No peripheral-specific three-strobe
         // access model yet. Never decompose one side effect into three.
         if w == Width::Three {
@@ -230,6 +259,20 @@ impl Peripherals {
         Ok(self.r.read(a, w))
     }
     pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
+        if flash::data::contains(a) {
+            return match self.data_flash.stage(&self.r, a, w, v) {
+                Ok(()) => Ok(()),
+                Err(kind) => self.register_fault(a, w, Access::Write, kind, now),
+            };
+        }
+        if a == ecsm::MIR && w == Width::Byte {
+            ecsm::clear(&mut self.r, &mut self.irq, v);
+            return Ok(());
+        }
+        if flash::data::handles(a, w) {
+            self.data_flash.write(&mut self.r, a, v, now);
+            return Ok(());
+        }
         if w == Width::Three {
             Self::check(a, w, Access::Write)?;
             self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;

@@ -8,6 +8,12 @@ use std::io::{BufRead, Write};
 /// reporting outside the session protocol has no equivalent cap.
 pub const HISTORY_LIMIT: usize = 4096;
 
+#[derive(Clone, Copy)]
+enum Snapshot {
+    Eeprom(images::Encoding),
+    DataFlash,
+}
+
 #[derive(Clone)]
 struct Runtime {
     bench: Bench,
@@ -87,9 +93,10 @@ pub fn serve_recorded(
                     return Err("one chip request per reply".into());
                 }
                 chip_request = Some(match *polarity {
-                    "physical" => images::Encoding::Physical,
-                    "logical" => images::Encoding::Logical,
-                    _ => return Err("expected chip physical or chip logical".into()),
+                    "physical" => Snapshot::Eeprom(images::Encoding::Physical),
+                    "logical" => Snapshot::Eeprom(images::Encoding::Logical),
+                    "dflash" => Snapshot::DataFlash,
+                    _ => return Err("expected chip physical, logical or dflash".into()),
                 });
             }
             ["ft", "open"] => {

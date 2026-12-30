@@ -68,6 +68,8 @@ fn a_session_can_stream_record_and_finalize_independent_outputs() {
             "frames.csv",
             "--save-physical",
             "chip.bin",
+            "--save-dflash",
+            "user-data.bin",
             "--eeprom-report",
             "time.csv",
             "--frame",
@@ -98,6 +100,10 @@ fn a_session_can_stream_record_and_finalize_independent_outputs() {
         std::fs::metadata(root.join("chip.bin")).unwrap().len(),
         2048
     );
+    assert_eq!(
+        std::fs::read(root.join("user-data.bin")).unwrap(),
+        vec![255; images::DATA_FLASH_SIZE]
+    );
     for file in ["display.bmp", "pwm.csv", "mmio.csv", "time.csv"] {
         assert!(std::fs::metadata(root.join(file)).unwrap().len() > 0);
     }
@@ -108,6 +114,7 @@ fn a_session_can_stream_record_and_finalize_independent_outputs() {
         "time.csv",
         "frames.csv",
         "chip.bin",
+        "user-data.bin",
     ] {
         std::fs::remove_file(root.join(file)).unwrap()
     }

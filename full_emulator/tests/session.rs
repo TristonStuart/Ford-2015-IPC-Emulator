@@ -297,3 +297,27 @@ fn standby_and_external_wake_are_distinct_debug_boundaries() {
         assert!(hdr.contains("reset=StandbyWake"));
     }
 }
+
+#[test]
+fn a_user_array_snapshot_is_one_shot_and_distinct_from_eeprom() {
+    let mut input = synthetic::pattern();
+    let bytes: Vec<_> = (0..images::DATA_FLASH_SIZE)
+        .map(|i| (i / 16) as u8)
+        .collect();
+    input.put(Slot::DataFlash, &bytes).unwrap();
+    let mut output = Vec::new();
+    session::serve(
+        make(&input),
+        b"chip dflash\nsave\nrun 0\nrestore\nrun 0\nquit\n".as_slice(),
+        &mut output,
+    )
+    .unwrap();
+    let n = u32::from_be_bytes(output[..4].try_into().unwrap()) as usize;
+    let fields = std::str::from_utf8(&output[4..4 + n]).unwrap();
+    assert!(fields.contains("chipBytes=65536 chipFormat=DataFlash"));
+    assert!(fields.contains("dflashPhase=Idle"));
+    assert_eq!(&output[4 + n..4 + n + bytes.len()], bytes.as_slice());
+    let rest = packets(&output[4 + n + bytes.len()..]);
+    assert_eq!(rest.len(), 1);
+    assert!(!rest[0].0.contains("chipBytes"));
+}

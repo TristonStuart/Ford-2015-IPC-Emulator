@@ -72,6 +72,7 @@ final class Workbench: ObservableObject {
                 // screen. The next poll requests it without consuming
                 // a guest step, so the frozen view is the real boundary.
                 pending.append("lcd")
+                poll()
             }
         }
     }
@@ -132,6 +133,12 @@ final class Workbench: ObservableObject {
     private var pending = [String]()
     private var stepping: Int?
     private var busy = false
+    /// Pausing may leave the last timed exchange in flight. Only at
+    /// this boundary have the writer and published snapshot both
+    /// processed it and the zero-time refresh that follows it.
+    var atPauseBoundary: Bool {
+        connected && paused && !busy && pending.isEmpty && stepping == nil && !captureNeedsHeader
+    }
     private var generation = 0
     private var lastDraw = 0.0
     private var requestTime = 0.0
@@ -435,9 +442,10 @@ final class Workbench: ObservableObject {
                         self.chipCopy = nil
                         do {
                             try copy.save(frame)
-                            if frame["chipDue"] != 0 {
+                            let flash = copy.format == .dataFlash
+                            if flash ? frame.fields["dflashPhase"] != "Idle" : frame["chipDue"] != 0 {
                                 let note = NSAlert()
-                                note.messageText = "Saved committed EEPROM words"
+                                note.messageText = flash ? "Saved committed data flash" : "Saved committed EEPROM words"
                                 note.informativeText = "An internal write or erase was still in progress. Its result is absent from this copy."
                                 note.runModal()
                             }

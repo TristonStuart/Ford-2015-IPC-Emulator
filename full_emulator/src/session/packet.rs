@@ -1,4 +1,4 @@
-use super::Runtime;
+use super::{Runtime, Snapshot};
 use ipc_core::{Channel, Sender};
 use std::io::{self, Write};
 impl Runtime {
@@ -7,7 +7,7 @@ impl Runtime {
         w: &mut impl Write,
         last_scan: &mut Option<u64>,
         saved: bool,
-        chip_request: Option<images::Encoding>,
+        chip_request: Option<Snapshot>,
         csv: bool,
     ) -> io::Result<()> {
         let m = &self.bench.machine;
@@ -70,12 +70,40 @@ impl Runtime {
             eeprom.busy_until().unwrap_or(0),
             eeprom.cycle_us()
         )?;
-        if let Some(format) = chip_request {
-            write!(
-                header,
-                " chipBytes={} chipFormat={format:?}",
-                images::CHIP_SIZE
-            )?;
+        if let Some(request) = chip_request {
+            match request {
+                Snapshot::Eeprom(format) => write!(
+                    header,
+                    " chipBytes={} chipFormat={format:?}",
+                    images::CHIP_SIZE
+                )?,
+                Snapshot::DataFlash => write!(
+                    header,
+                    " chipBytes={} chipFormat=DataFlash",
+                    images::DATA_FLASH_SIZE
+                )?,
+            }
+        }
+        let flash = p.data_flash_activity();
+        write!(
+            header,
+            " dflashPhase={:?} dflashDue={} dflashPrograms={} dflashErases={} dflashProtected={} dflashFailures={} dflashInterrupted={} dflashSuspends={} dflashWaits={} dflashBlocked={} dflashUnknown={} busWaitTicks={} busHeld={}",
+            p.data_flash_phase(),
+            p.data_flash_due().unwrap_or(0),
+            flash.programs,
+            flash.erased_sectors,
+            flash.protected,
+            flash.failures,
+            flash.interrupted,
+            flash.suspends,
+            flash.waits,
+            flash.blocked_reads,
+            flash.indeterminate_reads,
+            m.bus_wait_ticks(),
+            u8::from(m.waiting_for_bus())
+        )?;
+        if let Some(at) = flash.last_change {
+            write!(header, " dflashChanged={at}")?
         }
         for (i, mask) in p.peripheral_masks().into_iter().enumerate() {
             write!(header, " ps{i}={mask}")?
@@ -313,8 +341,11 @@ impl Runtime {
         w.write_all(&len.to_be_bytes())?;
         w.write_all(&header)?;
         w.write_all(pixels)?;
-        if let Some(format) = chip_request {
-            w.write_all(&eeprom.snapshot(format))?;
+        if let Some(request) = chip_request {
+            match request {
+                Snapshot::Eeprom(format) => w.write_all(&eeprom.snapshot(format))?,
+                Snapshot::DataFlash => w.write_all(p.data_flash())?,
+            }
         }
         w.write_all(&report)?;
         w.flush()

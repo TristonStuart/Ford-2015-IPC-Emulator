@@ -49,6 +49,26 @@ pub fn report(bench: &Bench) {
     if let Some((tick, flags)) = m.last_wake() {
         println!("Wake   tick {tick}   WKPU {flags:#08x}");
     }
+    let data = p.data_flash_activity();
+    if data != Default::default() || p.data_flash_phase() != ipc_core::DataFlashPhase::Idle {
+        println!(
+            "DFLASH {:?}   {} programs   {} erased sectors   {} protected   {} failures   {} interruptions",
+            p.data_flash_phase(),
+            data.programs,
+            data.erased_sectors,
+            data.protected,
+            data.failures,
+            data.interrupted
+        );
+        println!(
+            "Array  {} suspends   {} waits   {} stalled CPU ticks   {} read errors   {} indeterminate reads",
+            data.suspends,
+            data.waits,
+            m.bus_wait_ticks(),
+            data.blocked_reads,
+            data.indeterminate_reads
+        );
+    }
     if let Some(c) = m.cycle_counts() {
         println!(
             "Cycles {} total   {} core   {} flash waits   {} bridge waits",
@@ -396,6 +416,18 @@ pub fn save_chip(bench: &Bench, format: images::Encoding, path: &Path) -> io::Re
     let mut output = private_output(path)?;
     output.write_all(&data)?;
     output.sync_all()
+}
+pub fn save_data(bench: &Bench, path: &Path) -> io::Result<()> {
+    let p = bench.machine.board().peripherals();
+    let mut out = private_output(path)?;
+    out.write_all(p.data_flash())?;
+    out.sync_all()?;
+    println!(
+        "DFLASH Saved committed user array at tick {}   controller {:?}",
+        bench.machine.cycles(),
+        p.data_flash_phase()
+    );
+    Ok(())
 }
 pub fn eeprom_report(bench: &Bench, path: &Path) -> io::Result<()> {
     let mut out = BufWriter::new(private_output(path)?);

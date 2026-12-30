@@ -5,6 +5,7 @@ mod can_sampler;
 mod clocks;
 mod dcu;
 mod dma;
+mod ecsm;
 mod emios;
 mod flash;
 mod flexcan;
@@ -40,6 +41,10 @@ pub use dcu::Raster;
 pub use dma::Beat;
 use e200::{BusFault, Width};
 pub use emios::ChannelState as EmiosChannel;
+pub use flash::data::{
+    Activity as DataFlashActivity, FIRST as DATA_FLASH_BASE, LENGTH as DATA_FLASH_SIZE,
+    Phase as DataFlashPhase,
+};
 pub use flash::timing::ReadBuffers;
 pub use flexcan::Statistics as CanStatistics;
 pub use mode_entry::ClockPhase;
@@ -110,6 +115,8 @@ pub struct Peripherals {
     spi: [spi::Port; 3],
     quad: quadspi::Flash,
     dma: dma::Engine,
+    dma_wait: bool,
+    data_flash: flash::data::Array,
     pub dma_count: u64,
 }
 impl Peripherals {
@@ -154,6 +161,8 @@ impl Peripherals {
             transfer_errors: Default::default(),
             reset_requested: None,
             dma_count: 0,
+            dma_wait: false,
+            data_flash: Default::default(),
             i2c: Default::default(),
             spi: Default::default(),
             quad: Default::default(),
@@ -242,6 +251,30 @@ impl Peripherals {
             quadspi::Flash::sync(&self.r, &mut self.irq);
         }
     }
+    /// Attach initial bytes while creating a board. Never write
+    /// through a caller's buffer or change an active operation.
+    pub fn initialize_data_flash(&mut self, input: &[u8; DATA_FLASH_SIZE]) -> bool {
+        if self.data_flash.phase != DataFlashPhase::Idle {
+            return false;
+        }
+        self.data_flash.bytes = std::sync::Arc::from(&input[..]);
+        true
+    }
+    pub fn data_flash(&self) -> &[u8] {
+        &self.data_flash.bytes
+    }
+    pub fn data_flash_phase(&self) -> DataFlashPhase {
+        self.data_flash.phase
+    }
+    pub fn data_flash_activity(&self) -> DataFlashActivity {
+        self.data_flash.stats
+    }
+    pub fn data_flash_busy(&self) -> bool {
+        self.data_flash.busy()
+    }
+    pub fn data_flash_due(&self) -> Option<u64> {
+        self.data_flash.busy().then_some(self.data_flash.due)
+    }
     pub fn flash_read_config(&self) -> [u32; 2] {
         flash::timing::config(&self.r)
     }
@@ -293,7 +326,10 @@ impl Peripherals {
         let disable = self.disable;
         self.motors.release();
         let rotors = self.motors.motors;
+        self.data_flash.reset();
+        let data_flash = self.data_flash.clone();
         *self = Self::new(self.mode);
+        self.data_flash = data_flash;
         self.motors.motors = rotors;
         for (port, previous) in self.can.iter_mut().zip(links) {
             port.restore_wire(previous, now);
@@ -442,6 +478,15 @@ impl Peripherals {
         if self.in_standby() {
             return None;
         }
+        if self.dma_wait {
+            if self.data_flash.busy() {
+                return None;
+            }
+            // Resume this same operand without catching up the time
+            // spent waiting as a burst of additional transfers.
+            self.dma.next = self.clocks.domain.at(now);
+            self.dma_wait = false;
+        }
         let beat = self
             .dma
             .poll(&mut self.r, &mut self.irq, self.clocks.domain.at(now));
@@ -449,6 +494,16 @@ impl Peripherals {
         beat
     }
     pub fn complete_dma(&mut self, result: Result<u32, BusFault>) -> Result<(), BusFault> {
+        if matches!(
+            result,
+            Err(BusFault {
+                kind: e200::FaultKind::WaitState,
+                ..
+            })
+        ) {
+            self.dma_wait = true;
+            return Ok(());
+        }
         self.dma.complete(&mut self.r, &mut self.irq, result)
     }
     /// Level-sensitive peripheral request into DMAMUX, source 1 through 55.

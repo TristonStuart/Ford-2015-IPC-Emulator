@@ -16,7 +16,11 @@ impl Peripherals {
         let sys = self
             .stm
             .next()
-            .min(self.dma.next)
+            .min(if self.dma_wait {
+                u64::MAX
+            } else {
+                self.dma.next
+            })
             .min(g[gates::PIT_CLOCK].due(self.timers.next()))
             .min(g[gates::GAUGE].due(self.motors.deadline().min(self.stepper.deadline())))
             .min(g[gates::SEGMENT].due(self.lcd.next))
@@ -38,6 +42,7 @@ impl Peripherals {
             .min(self.emios.deadline())
             .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
+            .min(self.data_flash.due)
             .min(g[gates::RTC].due(self.rtc.deadline()))
             .min(g.quad().due(self.quad.due))
             .min(g[gates::SAMPLER].due(self.sampler.due))
@@ -109,6 +114,9 @@ impl Peripherals {
         if self.in_standby() {
             return self.low_power(time, Vec::new());
         }
+        if self.data_flash.due <= time {
+            self.data_flash.advance(&mut self.r, time)
+        }
         if self.watchdog.expired(time) {
             self.reset_requested = Some(ResetCause::WatchdogExpired)
         } else if self.watchdog.irq() {
@@ -151,6 +159,9 @@ impl Peripherals {
                 if self.in_standby() {
                     self.display.clock(clocks::Clock::OFF, at);
                     self.motors.release();
+                    // [ASSUMPTION DFLASH-04] A powered-down array
+                    // cannot continue an in-flight operation.
+                    self.data_flash.reset();
                     self.emios
                         .clocks(&mut self.irq, at, [clocks::Clock::OFF; 2], previous_hz);
                     self.sync_can_clocks(at);

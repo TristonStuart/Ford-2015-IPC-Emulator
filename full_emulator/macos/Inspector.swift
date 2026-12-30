@@ -96,6 +96,17 @@ struct Inspector: View {
                     metric("Bridge waits", r.fields["bridgeWait"] ?? "—")
                 }
             }.frame(height: 180)
+            if r["dflashReads"] > 0 || r.fields["dflashChanged"] != nil
+                || r["dflashProtected"] > 0 || r["dflashFailures"] > 0
+                || (r.fields["dflashPhase"] ?? "Idle") != "Idle" {
+                HStack(spacing: 16) {
+                    Text("Data flash  " + (r.fields["dflashPhase"] ?? "Idle"))
+                    Text("R / P / E  \(r["dflashReads"]) / \(r["dflashPrograms"]) / \(r["dflashErases"])")
+                    Text("Protected  \(r["dflashProtected"])")
+                    Text("Failures  \(r["dflashFailures"])")
+                    Text("CPU wait ticks  \(r["busWaitTicks"])")
+                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+            }
             if r["sleeps"] > 0 || r["busQuiet"] != 0 {
                 HStack(spacing: 18) {
                     Text(r["busQuiet"] != 0 ? "Modules quiet" : "Modules active")

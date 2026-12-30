@@ -40,6 +40,9 @@ pub enum FaultKind {
     UnsupportedRegister,
     /// A modeled peripheral asserted a transfer error on the bus.
     TransferError,
+    /// The responding device has a scheduled completion. The host
+    /// holds this transfer and retries it before the next retirement.
+    WaitState,
     UnsupportedDma,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

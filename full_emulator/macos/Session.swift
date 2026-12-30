@@ -233,10 +233,11 @@ final class Session: @unchecked Sendable {
             last = frame
         }
         if result.fields["chipBytes"] != nil {
-            guard result["chipBytes"] == 2048 else {
-                throw LinkError.issue("Invalid virtual EEPROM length.")
+            guard let kind = ChipEncoding(rawValue: result.fields["chipFormat"] ?? ""),
+                result["chipBytes"] == kind.byteCount else {
+                throw LinkError.issue("Invalid virtual memory reply.")
             }
-            result.chip = try readBytes(2048)
+            result.chip = try readBytes(kind.byteCount)
         }
         if result.fields["csvBytes"] != nil {
             guard result["csvBytes"] > 0 else { throw LinkError.issue("Invalid CAN report length.") }

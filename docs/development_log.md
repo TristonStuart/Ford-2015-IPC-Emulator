@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Data flash and desktop capture boundaries
+
+The [internal data bank](data_flash.md) now has its own clocked controller. Synthetic firmware held the same load during a program under all three timing profiles, while the external bus started a transfer on schedule. A reset of the saved mid-program state left the prior cells intact. Separate tests cover paired word latches, protected sectors, one-way bit changes, erase suspension, abort, DMA stalls and ECSM vector 9. The Mac, session and CLI can save committed user bytes to a new private file. Code and graphics flash modification remain open.
+
+A 65,536-byte synthetic bank round-tripped unchanged. The CLI rejected an attempt to save over its input. The blank Mac and CLI exports matched byte for byte. The reference AJ/RH first LCD remained at scan 87 and made zero data-bank reads. No genuine internal data dump was available.
+
+The Mac harness twice observed a paused count one in-flight reply behind the writer. The recorded file reproduced all 3,542 rows on replay. Pause now requests its refresh immediately and the harness waits for the final exchange. The first corrected run and three repeats had identical display, writer and CSV counts within each run. The workspace passed 285 tests.
+
 ## 2026-12-30 · STANDBY, wake reset and needle retention
 
 [Power tests and reproduction steps](power.md) cover the complete request, halted time and wake reset. Ten, twelve and thirteen seconds of post-key-off transmission reached the low-power request. Five seconds kept the application active through a ten-minute trial. Ten seconds is now the provisional configurable default. The first successful wake exposed a 61-unit gauge offset from resetting an external rotor along with its controller. Releasing the bridge while preserving shaft state restored repeatability through two consecutive wake cycles.

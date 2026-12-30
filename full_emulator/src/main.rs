@@ -21,6 +21,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --save-logical PATH      Save committed virtual EEPROM in logical polarity
   --save-physical PATH     Save committed virtual EEPROM in chip polarity
   --dflash FILE            64 KiB internal data flash
+  --save-dflash PATH       Save committed virtual data flash to a new file
   --boot-rom FILE          Optional 8 KiB MCU ROM or 16 KiB boot memory window
   --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
   --compat                 Log unknown MMIO and keep running through transfer errors
@@ -67,6 +68,7 @@ fn run() -> Result<(), String> {
     let mut cycle = None;
     let mut chip_log = None;
     let mut chip_outputs = Vec::new();
+    let mut data_output = None;
     let mut session = false;
     let mut target = None;
     let mut history = 0;
@@ -249,6 +251,12 @@ fn run() -> Result<(), String> {
                     Encoding::Physical
                 };
                 chip_outputs.push((fmt, PathBuf::from(value()?)));
+                continue;
+            }
+            "--save-dflash" => {
+                if data_output.replace(PathBuf::from(value()?)).is_some() {
+                    return Err("supply one data flash output path".into());
+                }
                 continue;
             }
             "--timing" => {
@@ -472,6 +480,10 @@ fn run() -> Result<(), String> {
         if let Some(path) = chip_log {
             output::eeprom_report(&last, &path).map_err(|e| format!("EEPROM timing report: {e}"))?
         }
+        if let Some(path) = data_output {
+            output::save_data(&last, &path)
+                .map_err(|e| format!("virtual data flash snapshot: {e}"))?;
+        }
         for (format, path) in chip_outputs {
             output::save_chip(&last, format, &path)
                 .map_err(|e| format!("virtual EEPROM snapshot: {e}"))?;
@@ -555,6 +567,10 @@ fn run() -> Result<(), String> {
     }
     if let Some(path) = chip_log {
         output::eeprom_report(&bench, &path).map_err(|e| format!("EEPROM timing report: {e}"))?;
+    }
+    if let Some(path) = data_output {
+        output::save_data(&bench, &path)
+            .map_err(|e| format!("virtual data flash snapshot: {e}"))?;
     }
     for (format, path) in chip_outputs {
         output::save_chip(&bench, format, &path)

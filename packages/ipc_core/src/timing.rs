@@ -83,7 +83,12 @@ impl Estimate {
             let beats = ((data.address & 3) + data.bytes).div_ceil(4);
             for beat in 0..beats {
                 let addr = (data.address & !3).wrapping_add(beat * 4);
-                if Peripherals::mapped(addr) && addr < images::BOOT_WINDOW_BASE {
+                if data.store && Peripherals::data_flash_address(addr) {
+                    self.buffers.invalidate_data();
+                    let delay = config[1] >> 22 & 31;
+                    self.counts.flash_wait += u64::from(delay);
+                    waits += delay;
+                } else if Peripherals::mapped(addr) && addr < images::BOOT_WINDOW_BASE {
                     let delay = if data.store { 2 } else { 1 };
                     self.counts.bridge_wait += u64::from(delay);
                     waits += delay;
