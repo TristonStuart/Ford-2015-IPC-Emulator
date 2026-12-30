@@ -41,6 +41,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 - `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
 - Without `--until-screen`, the host runs to the instruction budget, including when the LCD stays black. Use `--steps 16000000` to set that budget explicitly.
 - Add `--idle-ms 500 --keys right,down,down` after `--until-screen` to visit Gauge Detail on the tested configuration. The guest determines where each switch leads.
+- Compare `--timing fixed`, `--timing core` and `--timing board` with a common `--run-ms 4000` budget. The [timing results](docs/timing.md) include the clock assumptions and measured differences.
 - Use `--no-decode-cache` to compare against fresh decoding of every instruction. The [performance checks](docs/performance.md) compare complete output traces.
 - Use `--speed 1` for real-time pacing or `--speed 2` for double speed. The default is unrestricted. Clock and device timing are provisional.
 - Run `cargo run --release -- --help` for all host options.
@@ -55,7 +56,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
-| Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) |
+| Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |

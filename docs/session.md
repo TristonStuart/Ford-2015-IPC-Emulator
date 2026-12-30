@@ -36,6 +36,8 @@ When `armed` is present its value names the pending condition. When `stopped` is
 
 The `region` label describes the current PC. `dflashReads` and `graphicsReads` report successful CPU and DMA reads. With `--trace-regions`, `attemptsN`, `retiredN` and `entriesN` are cumulative. Indices 0 through 4 denote PBL, application, SRAM, other addresses and the MCU boot window in that order. See [boot cases](boot_cases.md).
 
+The `timing` field names the [selected timing policy](timing.md). For the two estimates, `issue`, `stalls`, `splits`, `flashWait`, `bridgeWait`, `flashHits` and `flashMisses` are cumulative. Stalls and splits are included in issue cycles. The extra wait fields are zero for the core-only estimate.
+
 The four decimal [clock policy masks](clocks.md) are reported as `ps0` through `ps3`. A set bit describes a selected running policy. A missing upstream source can still prevent timing progress.
 
 For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).

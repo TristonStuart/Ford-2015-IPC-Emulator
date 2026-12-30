@@ -39,6 +39,19 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    if let Some(c) = m.cycle_counts() {
+        println!(
+            "Cycles {} total   {} core   {} flash waits   {} bridge waits",
+            c.total(),
+            c.issue,
+            c.flash_wait,
+            c.bridge_wait
+        );
+        println!(
+            "Counts {} address stalls   {} splits   {} flash hits   {} flash misses",
+            c.dependencies, c.splits, c.flash_hits, c.flash_misses
+        );
+    }
     if let Some(t) = p.raster() {
         println!(
             "Raster {} Hz / {}   {} clocks x {} lines   {:.4} Hz",

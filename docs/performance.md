@@ -4,6 +4,8 @@ The [timeline](architecture.md#two-time-units) runs at 64 million reference tick
 
 `full_emulator` reports wall time spent executing the CPU, virtual modules, display composition and any pacing delay. Input loading, compilation, printing the final report and writing files are outside that interval. Keep optional tracing off for throughput comparisons.
 
+The following fixed-clock numbers were measured at checkpoint `d0dca47`. For newer measurements including the two alternative estimates see [timing profiles](timing.md#measured-effects).
+
 | Apple Silicon, release build, Unused slots | Modeled seconds | Wall seconds | Relative speed |
 | --- | ---: | ---: | ---: |
 | AJ/RH reset with logical EEPROM through first populated scan | 3.1256 | 0.7575 | 4.13× |
@@ -31,9 +33,9 @@ A second comparison ran AJ/RH from reset through the first screen and 3 seconds 
 | Execution | Wall seconds |
 | --- | ---: |
 | Previous build `9f5a3f9` | 2.5721, 2.4206 |
-| Current, normal | 1.5883, 1.6899, 1.6039 |
-| Current, `--no-decode-cache` | 1.8400 |
-| Current, `--history 48 --trace-clocks --trace-aj` | 2.2110 |
-| Current, `--no-decode-cache --history 48` | 2.2808 |
+| Accelerated build, normal | 1.5883, 1.6899, 1.6039 |
+| Accelerated build, `--no-decode-cache` | 1.8400 |
+| Accelerated build, `--history 48 --trace-clocks --trace-aj` | 2.2110 |
+| Accelerated build, `--no-decode-cache --history 48` | 2.2808 |
 
 Each run produced identical final pixels, chip contents, transaction logs, CAN frames, PWM reports and unknown-register reports. Both decoder settings also matched at the first display interrupt in register values and recent instruction history. [Fetch tests](../packages/e200/tests/instructions.rs) cover executable RAM, length changes and a second-halfword bus error. [Batch tests](../full_emulator/tests/replay.rs) verify before-fetch stops and observer equivalence. Timings vary with host load and the observed workload.

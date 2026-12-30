@@ -46,6 +46,7 @@ pub struct Bench {
     pub sent: u64,
     pub first_lcd: Option<u64>,
     next_sample: u64,
+    timed_end: Option<(u64, u64)>,
 }
 impl Bench {
     pub fn new(machine: Machine) -> Self {
@@ -65,6 +66,7 @@ impl Bench {
             sent: 0,
             first_lcd: None,
             next_sample: 0,
+            timed_end: None,
         }
     }
     /// Run the supplied number of execution slots unless the caller
@@ -74,16 +76,39 @@ impl Bench {
         budget: u64,
         stop_on_frame: bool,
     ) -> Result<Progress, ipc_core::ExecutionError> {
+        if budget != 0 {
+            self.timed_end = None
+        }
         self.advance(budget, stop_on_frame, None)
     }
     /// Signal durations are measured on the board timeline. A clock
     /// transition changes the number of instructions, never the pulse width.
     pub fn run_ms(&mut self, milliseconds: u32) -> Result<Progress, ipc_core::ExecutionError> {
-        let end = self
-            .machine
-            .cycles()
-            .saturating_add(u64::from(milliseconds) * CYCLES_PER_MS);
-        self.advance(u64::MAX, false, Some(end))
+        self.run_for(milliseconds, false)
+    }
+    pub fn run_for(
+        &mut self,
+        milliseconds: u32,
+        stop_on_frame: bool,
+    ) -> Result<Progress, ipc_core::ExecutionError> {
+        if milliseconds == 0 {
+            return Ok(Progress::Budget);
+        }
+        // An instruction may end just past a time boundary. Preserve
+        // the requested deadline across slices so rounding does not
+        // accumulate with the client's choice of update frequency.
+        let now = self.machine.cycles();
+        let previous = self
+            .timed_end
+            .take()
+            .filter(|(actual, _)| *actual == now)
+            .map_or(now, |(_, due)| due);
+        let end = previous.saturating_add(u64::from(milliseconds) * CYCLES_PER_MS);
+        let progress = self.advance(u64::MAX, stop_on_frame, Some(end))?;
+        if progress == Progress::Budget {
+            self.timed_end = Some((self.machine.cycles(), end))
+        }
+        Ok(progress)
     }
     fn flush_adapter(ft: &mut obdx_ft::Adapter, m: &mut Machine, misses: &mut u64) {
         for (channel, rate, frame) in ft.drain_frames() {

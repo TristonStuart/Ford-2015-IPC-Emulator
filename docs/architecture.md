@@ -29,9 +29,11 @@ The core has no host clock. Board deadlines advance on the guest timeline. The h
 - **System cycles** drive instruction cost, PIT, STM, ADC and sound duration counters. The model begins on the internal 16 MHz source in DRUN. The [mode controller](../packages/mpc5606s/src/mode_entry.rs) latches the requested mode on the second matching control write. It schedules oscillator stabilization, PLL acquisition and switching independently of firmware polling. Missing sources can keep the board waiting.
 - [Clock conversion](../packages/mpc5606s/src/clocks.rs) preserves elapsed whole system cycles at each transition and carries fractional tick remainders between instructions at a fixed frequency. A timer with 100 cycles remaining still has 100 cycles to run after the switch. The corresponding reference deadline changes. Four modeled CPU cycles take 16 reference ticks at reset and four ticks at 64 MHz.
 - **Auxiliary clock inputs** drive the two eMIOS banks. Keep the selected nominal parent rate and its divider as a ratio until computing deadlines. Counter matches, delayed pin changes and sound gate transitions are resolved in tick order between instructions. The processor samples interrupt eligibility after this work.
-- `Bench::run_ms` advances to the first instruction boundary at or beyond the requested virtual duration. `Bench::run` counts retired instructions. Setting `--speed` changes host pacing only. The LCD retains nominal timing. FlexCAN derives its clock from peripheral set 2 or the selected external oscillator. Each virtual wire has its own bit rate.
+- `Bench::run_ms` advances to the first instruction boundary at or beyond the requested virtual duration. `Bench::run` counts execution attempts. Setting `--speed` changes host pacing only. The LCD retains nominal timing. FlexCAN derives its clock from peripheral set 2 or the selected external oscillator. Each virtual wire has its own bit rate.
 
 [Peripheral clocks](clocks.md) use the latched run-mode policy. A gated device's local counter does not advance with the rest of the board. The external CAN wires and Microwire chip remain independent.
+
+The [instruction timing profiles](timing.md) determine the cost of a slot. Using the same host duration can produce different instruction counts, data waits and interrupt timing. Compare clocks and event logs in addition to final display images.
 
 ### Physical inputs and observation
 

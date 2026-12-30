@@ -35,7 +35,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --break TARGET           Stop at hex PC, reset, exception, irq, irq@N or scan
   --history N              Retain the last N attempted instruction positions
   --no-decode-cache        Decode every instruction for comparison runs
-  --steps N                Initial execution slots (default 64 million)
+  --timing PROFILE         fixed (4 clocks), core, or board with estimated waits
+  --steps N                Initial execution slots (fixed timing default 64 million)
+  --run-ms N               Modeled duration instead (core and board default 4000 ms)
   --until-screen           End the initial run at the first populated frame
   --idle-ms N              Then apply 800 rpm for N virtual milliseconds
   --keys right,down,ok     Then send comma-separated wheel taps
@@ -56,6 +58,7 @@ fn run() -> Result<(), String> {
     let mut images = ImageSet::default();
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
+    let mut timing = ipc_core::Timing::Fixed;
     let mut regions = false;
     let mut cycle = None;
     let mut chip_log = None;
@@ -72,7 +75,8 @@ fn run() -> Result<(), String> {
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
-    let mut budget = 64_000_000u64;
+    let mut budget: Option<u64> = None;
+    let mut duration: Option<u32> = None;
     let mut idle = 0u32;
     let mut keys = vec![];
     let (mut frame, mut mmio, mut rate) = (None, None, None);
@@ -163,7 +167,11 @@ fn run() -> Result<(), String> {
                 continue;
             }
             "--steps" => {
-                budget = number()?.parse().map_err(|_| "invalid step count")?;
+                budget = Some(number()?.parse().map_err(|_| "invalid step count")?);
+                continue;
+            }
+            "--run-ms" => {
+                duration = Some(number()?.parse().map_err(|_| "invalid duration")?);
                 continue;
             }
             "--idle-ms" => {
@@ -201,6 +209,15 @@ fn run() -> Result<(), String> {
                     Encoding::Physical
                 };
                 chip_outputs.push((fmt, PathBuf::from(value()?)));
+                continue;
+            }
+            "--timing" => {
+                timing = match number()?.as_str() {
+                    "fixed" => ipc_core::Timing::Fixed,
+                    "core" => ipc_core::Timing::Core,
+                    "board" => ipc_core::Timing::Board,
+                    _ => return Err("expected fixed, core or board timing".into()),
+                };
                 continue;
             }
             "--trace-regions" => {
@@ -265,6 +282,12 @@ fn run() -> Result<(), String> {
         load::insert(&mut images, role, &path, flag == "--as-built")?;
         real = true;
     }
+    if budget.is_some() && duration.is_some() {
+        return Err("choose either --steps or --run-ms".into());
+    }
+    if budget.is_none() && duration.is_none() && timing != ipc_core::Timing::Fixed {
+        duration = Some(4000)
+    }
     if !real {
         if mode != Boot::Reset {
             return Err("application-only mode requires --exe".into());
@@ -320,6 +343,7 @@ fn run() -> Result<(), String> {
         bench.machine.trace_eeprom(true)
     }
     bench.machine.set_decode_cache(cache);
+    bench.machine.set_timing(timing);
     if regions {
         bench.regions = Some(Default::default())
     }
@@ -367,7 +391,12 @@ fn run() -> Result<(), String> {
     if let Some(rate) = rate {
         bench.pacing = Pacing::paced(rate, 0)?
     }
-    println!("Mode   {mode:?} / {coverage:?}   [CLOCK-01] four SYSCLK cycles per instruction");
+    let assumption = match timing {
+        ipc_core::Timing::Fixed => "[CLOCK-01] four SYSCLK cycles per instruction",
+        ipc_core::Timing::Core => "[CPU-04] estimated instruction-class costs",
+        ipc_core::Timing::Board => "[CPU-04, CLOCK-05/06] estimated issue and memory costs",
+    };
+    println!("Mode   {mode:?} / {coverage:?}   {assumption}");
     println!(
         "Timing [CLOCK-02] Crystal {} Hz, modeled PLL acquisition {} µs",
         clocks.crystal_hz.map_or(0, |v| v.get()),
@@ -375,7 +404,11 @@ fn run() -> Result<(), String> {
     );
     let start = Instant::now();
     let result = (|| -> Result<Progress, ExecutionError> {
-        let initial = bench.run(budget, until)?;
+        let initial = if let Some(ms) = duration {
+            bench.run_for(ms, until)?
+        } else {
+            bench.run(budget.unwrap_or(64_000_000), until)?
+        };
         if initial == Progress::Stopped || until && initial == Progress::Budget {
             return Ok(initial);
         }

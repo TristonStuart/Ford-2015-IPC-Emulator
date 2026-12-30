@@ -69,6 +69,7 @@ struct Inspector: View {
                     metric("Phase", r.fields["phase"] ?? "Off")
                     metric("Retired", String(r["ops"]))
                     metric("I²C1 NACK", String(r["nacks"]))
+                    metric("Timing", r.fields["timing"] ?? "—")
                 }
                 Divider()
                 VStack {
@@ -80,6 +81,7 @@ struct Inspector: View {
                     metric("Resets", "\(r["resets"]) " + (r.fields["reset"] ?? ""))
                     metric("Checkstops", String(r["stops"]))
                     metric("I²C1 bytes", String(r["i2cBytes"]))
+                    metric("Flash waits", r.fields["flashWait"] ?? "—")
                 }
                 Divider()
                 VStack {
@@ -91,8 +93,9 @@ struct Inspector: View {
                     metric("I²C1 model", model.profile.i2cFixtures == true ? "Test pair" : "Open")
                     metric("CAN0 RX / TX", "\(r["rx0"]) / \(r["tx0"])")
                     metric("CAN1 RX / TX", "\(r["rx1"]) / \(r["tx1"])")
+                    metric("Bridge waits", r.fields["bridgeWait"] ?? "—")
                 }
-            }.frame(height: 169)
+            }.frame(height: 180)
             Text(
                 "¹ Distinct addresses. "
                     + (model.coverage == "Unused slots"

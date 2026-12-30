@@ -12,6 +12,8 @@ On first launch, choose **LCD self-test** for a quick check, or configure the [i
 
 The app starts with the ignition off. The first press starts the session with power on, the next requests engine operation, and a third sends key-off. The worker stays powered so firmware can park the gauges, update memory and continue its shutdown sequence. The odometer can stay visible. **Session → End Session** removes virtual power and releases the worker. All writes are in memory. Opening a profile again reloads the original files.
 
+**Timing and buses** selects [instruction costs](timing.md), oscillator and PLL timing, EEPROM cycle time, both peer rates and the synthetic I²C pair. Earlier profiles open with fixed timing and a 2,000 µs EEPROM cycle. Profile files and screenshots cannot replace a selected input path through the save panels.
+
 ## Controls
 
 | Action | Shortcut |

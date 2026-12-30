@@ -36,6 +36,8 @@ struct Profile: Codable, Equatable {
     var fallback = false
     var assumeSlots: Bool?
     var i2cFixtures: Bool?
+    var timing: Timing?
+    var eepromCycle: Int?
     enum Coverage: String, CaseIterable {
         case strict = "Strict"
         case slots = "Unused slots"
@@ -59,6 +61,7 @@ struct Profile: Codable, Equatable {
         return name.isEmpty ? "Select firmware" : URL(fileURLWithPath: name).lastPathComponent
     }
     var complete: Bool {
+        guard timingIssue == nil else { return false }
         switch boot {
         case .reset: return !pbl.isEmpty
         case .application: return !exe.isEmpty
@@ -81,6 +84,7 @@ struct Profile: Codable, Equatable {
             result += [flag, path]
         }
         return result + [
+            "--timing", timingMode.rawValue, "--eeprom-cycle-us", String(writeMicros),
             "--crystal-hz", String(crystal), "--pll-lock-us", String(pll),
             "--can0-rate", String(rate0), "--can1-rate", String(rate1),
         ]

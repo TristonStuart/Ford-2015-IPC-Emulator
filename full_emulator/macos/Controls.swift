@@ -5,7 +5,7 @@ struct ProfileEditor: View {
     @ObservedObject var model: Workbench
     @State var selection: Profile
     @State private var message = ""
-    @State private var advanced = false
+    @State var advanced = false
     func file(_ title: String, _ key: WritableKeyPath<Profile, String>, _ hint: String) -> some View {
         let path = selection[keyPath: key]
         return HStack(spacing: 11) {
@@ -43,6 +43,10 @@ struct ProfileEditor: View {
         let p = NSSavePanel()
         p.nameFieldStringValue = "Mustang.ipcprofile"
         guard p.runModal() == .OK, let url = p.url else { return }
+        guard !selection.containsInput(url), !model.profile.containsInput(url) else {
+            message = "Choose a profile destination separate from the input files."
+            return
+        }
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -55,6 +59,7 @@ struct ProfileEditor: View {
         if p.runModal() == .OK, let url = p.url {
             do {
                 selection = try JSONDecoder().decode(Profile.self, from: Data(contentsOf: url))
+                advanced = selection.timingIssue != nil
                 message = ""
             } catch { message = "Could not read this profile." }
         }
@@ -85,23 +90,35 @@ struct ProfileEditor: View {
                 ForEach(Profile.Boot.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             if selection.boot != .pattern {
-                VStack(spacing: 4) {
-                    if selection.boot == .reset { file("Primary loader", \.pbl, "Required   ·   BIN or VBF") }
-                    file(
-                        "Application", \.exe,
-                        selection.boot == .reset
-                            ? "Optional for PBL-only testing" : "Required   ·   BIN or VBF")
-                    file("Graphics", \.graphics, "BIN or VBF")
-                    file("Data flash", \.flash, "Optional 64 KiB dump")
-                    file("MCU boot ROM", \.romPath, "Optional 8 KiB ROM or 16 KiB window")
-                    file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
-                    Picker("EEPROM format", selection: $selection.memory) {
-                        ForEach(Profile.Memory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.disabled(selection.eeprom.isEmpty).frame(maxWidth: .infinity, alignment: .leading)
+                HStack {
+                    Text(advanced ? "Timing and buses" : "Image files").font(.headline)
+                    if !advanced {
+                        Text(selection.timingMode.label).font(.caption).foregroundColor(.dim)
+                    }
+                    Spacer()
+                    Button(advanced ? "Show image files" : "Timing and buses…") { advanced.toggle() }
                 }
-                if selection.memory == .asBuilt && !selection.eeprom.isEmpty {
-                    Text("As-Built fills six option blocks. Other EEPROM words start erased.")
-                        .foregroundColor(.amber)
+                if advanced {
+                    TimingSettings(profile: $selection)
+                } else {
+                    VStack(spacing: 4) {
+                        if selection.boot == .reset { file("Primary loader", \.pbl, "Required   ·   BIN or VBF") }
+                        file(
+                            "Application", \.exe,
+                            selection.boot == .reset
+                                ? "Optional for PBL-only testing" : "Required   ·   BIN or VBF")
+                        file("Graphics", \.graphics, "BIN or VBF")
+                        file("Data flash", \.flash, "Optional 64 KiB dump")
+                        file("MCU boot ROM", \.romPath, "Optional 8 KiB ROM or 16 KiB window")
+                        file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
+                        Picker("EEPROM format", selection: $selection.memory) {
+                            ForEach(Profile.Memory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.disabled(selection.eeprom.isEmpty).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if selection.memory == .asBuilt && !selection.eeprom.isEmpty {
+                        Text("As-Built fills six option blocks. Other EEPROM words start erased.")
+                            .foregroundColor(.amber)
+                    }
                 }
                 Divider()
                 Picker("Hardware model", selection: $selection.coverage) {
@@ -110,29 +127,7 @@ struct ProfileEditor: View {
                 Text(modelNote)
                     .foregroundColor(selection.coverage == .strict ? .dim : .amber)
                     .fixedSize(horizontal: false, vertical: true)
-                DisclosureGroup("Clock, CAN and I²C configuration", isExpanded: $advanced) {
-                    HStack {
-                        ForEach(["Crystal Hz", "PLL µs", "CAN0 bit/s", "CAN1 bit/s"], id: \.self) { name in
-                            let value =
-                                name == "Crystal Hz"
-                                ? $selection.crystal
-                                : name == "PLL µs"
-                                    ? $selection.pll
-                                    : name == "CAN0 bit/s" ? $selection.rate0 : $selection.rate1
-                            VStack(alignment: .leading) {
-                                Text(name).font(.caption)
-                                TextField(name, value: value, format: .number.grouping(.never))
-                                    .monospacedDigit()
-                            }
-                        }
-                    }.padding(.vertical, 6)
-                    Toggle(
-                        "I²C1 test devices at 0x60 and 0x61 (simulated register files)",
-                        isOn: Binding(
-                            get: { selection.i2cFixtures == true }, set: { selection.i2cFixtures = $0 })
-                    ).font(.caption)
-                    Text("Set the crystal to zero to test startup without an external source.").font(.caption)
-                }
+
             } else {
                 Text(
                     "Runs the bundled test program through the VLE processor and display controller. No vehicle or firmware files are used."

@@ -27,6 +27,11 @@ impl Peripherals {
         if (emios::BASE..emios::END).contains(&a) {
             return self.emios.read(a, w, 0).ok();
         }
+        if w == Width::Word
+            && let Some(reg) = flash::timing_register(a)
+        {
+            return Some(self.r.word(reg));
+        }
         Some(self.r.read(a, w))
     }
     /// Observe the current board tick without acknowledging interrupts,
@@ -110,6 +115,11 @@ impl Peripherals {
         }
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w);
+        }
+        if w == Width::Word
+            && let Some(reg) = flash::timing_register(a)
+        {
+            return Ok(self.r.word(reg));
         }
         if matches!(a, flash::FLASH0 | flash::FLASH1) && w == Width::Word {
             return Ok(self.r.word(a));
@@ -253,6 +263,12 @@ impl Peripherals {
             return Ok(());
         }
         if (a & 3) + w as u32 <= 4 {
+            if w == Width::Word
+                && let Some(reg) = flash::timing_register(a)
+                && flash::timing::set(&mut self.r, reg, v)
+            {
+                return Ok(());
+            }
             if matches!(a, flash::FLASH0 | flash::FLASH1)
                 && w == Width::Word
                 && flash::write(&mut self.r, a, v)

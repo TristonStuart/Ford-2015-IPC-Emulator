@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Instruction and board timing alternatives
+
+The [timing selection](timing.md) separates core issue costs, demand flash reads and peripheral bridge waits from fixed four-clock execution. The new millisecond CLI budget and session carry over instruction-boundary rounding. Standalone tests inspect timing terms, dependency stalls, buffer replacement, cold reset, checkpoint replay and split versus continuous time. A distinct profile page on the Mac adds the timing model and EEPROM cycle. Save panels check selected image paths.
+
+227 Rust tests passed. All three policies agreed on the first menu and Gauge Detail BMPs, while their CAN overruns, EEPROM commit counts and instruction counts differed. The optimized board estimate sustained 1.17–1.21× modeled time in the longer test. The Mac board-estimate scenario passed clocked firmware, CAN reconnect, replay, register inspection, chip snapshots, serial operation and shutdown. Without a physical reference the fixed profile remains the comparison default.
+
 ## 2026-12-30 · Split transfers, alignment and boot memory
 
 Implemented [ordered scalar transfers and alignment interrupts](architecture.md#scalar-and-multiple-transfers). Misaligned multiple transfers now fault before touching the data bus. An optional [MCU ROM image](load_firmware.md#optional-mcu-boot-memory) supplies only its actual byte range. It never changes the selected reset path. The high half of the window remains unknown with an 8 KiB file.

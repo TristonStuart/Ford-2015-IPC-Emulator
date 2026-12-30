@@ -2,7 +2,7 @@ use crate::decode::{Alu, Condition, Instruction, Operand, Special, Target};
 use crate::{Access, Bus, BusFault, FaultKind, Processor, Registers, StepError, Width, transfer};
 
 impl Registers {
-    fn operand(&self, src: Operand) -> u32 {
+    pub(crate) fn operand(&self, src: Operand) -> u32 {
         match src {
             Operand::Reg(i) => self.gpr[i as usize],
             Operand::Imm(v) => v,
@@ -118,14 +118,10 @@ impl Processor {
                 condition,
                 link,
             } => {
-                let take = match condition {
-                    Condition::Always => true,
-                    Condition::Flag { bit, set } => r.flag(bit) == set,
-                    Condition::NonzeroCounter => {
-                        r.ctr = r.ctr.wrapping_sub(1);
-                        r.ctr != 0
-                    }
-                };
+                let take = r.branch_taken(condition);
+                if condition == Condition::NonzeroCounter {
+                    r.ctr = r.ctr.wrapping_sub(1)
+                }
                 let dest = match target {
                     Target::Relative(delta) => r.pc.wrapping_add_signed(delta),
                     Target::Counter => r.ctr & !1,

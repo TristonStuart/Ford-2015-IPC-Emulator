@@ -66,7 +66,7 @@ impl Processor {
     /// faulting instruction. Retrying a latched checkstop never touches MMIO.
     #[inline]
     pub fn step_event(&mut self, bus: &mut impl Bus) -> Result<Option<ExceptionEntry>, StepError> {
-        self.step_inner(bus, None)
+        self.step_inner(bus, None, None)
     }
     #[inline]
     pub fn step_cached(
@@ -74,18 +74,37 @@ impl Processor {
         bus: &mut impl Bus,
         cache: &mut crate::DecodeCache,
     ) -> Result<Option<ExceptionEntry>, StepError> {
-        self.step_inner(bus, Some(cache))
+        self.step_inner(bus, Some(cache), None)
+    }
+    #[inline]
+    pub fn step_timed(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: &mut crate::DecodeCache,
+        pipeline: &mut crate::timing::Pipeline,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        pipeline.last = crate::timing::Cost {
+            pc: self.regs.pc,
+            cycles: 1,
+            ..Default::default()
+        };
+        let result = self.step_inner(bus, Some(cache), Some(pipeline));
+        if !matches!(result, Ok(None)) {
+            pipeline.flush()
+        }
+        result
     }
     #[inline]
     fn step_inner(
         &mut self,
         bus: &mut impl Bus,
         cache: Option<&mut crate::DecodeCache>,
+        pipeline: Option<&mut crate::timing::Pipeline>,
     ) -> Result<Option<ExceptionEntry>, StepError> {
         if let Some(fault) = self.checkstop {
             return Err(StepError::Checkstop(fault));
         }
-        match self.execute_one(bus, cache) {
+        match self.execute_one(bus, cache, pipeline) {
             Ok(()) => Ok(None),
             Err(StepError::Bus(fault)) if fault.kind == FaultKind::OperandAlignment => {
                 Ok(Some(self.alignment_error(fault)))
@@ -101,6 +120,7 @@ impl Processor {
         &mut self,
         bus: &mut impl Bus,
         cache: Option<&mut crate::DecodeCache>,
+        pipeline: Option<&mut crate::timing::Pipeline>,
     ) -> Result<(), StepError> {
         let pc = self.regs.pc;
         let hi = bus.fetch16(pc)?;
@@ -115,6 +135,9 @@ impl Processor {
             None => crate::cache::decode_word(bits, bytes),
         };
         let insn = op.ok_or(StepError::UnknownInstruction { bits, bytes })?;
+        if let Some(pipeline) = pipeline {
+            pipeline.issue(&self.regs, insn, bytes)
+        }
         self.execute(bus, insn, pc.wrapping_add(u32::from(bytes)))?;
         self.retired += 1;
         Ok(())

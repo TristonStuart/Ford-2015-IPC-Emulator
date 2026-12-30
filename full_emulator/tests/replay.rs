@@ -243,3 +243,48 @@ fn an_exception_break_preserves_the_unretired_multiple_operand_fault() {
         ipc_core::Exception::Alignment
     )
 }
+
+#[test]
+fn variable_cycles_are_independent_of_ms_chunking_and_host_decoding() {
+    use ipc_core::Timing;
+    let images = synthetic::pattern();
+    for mode in [Timing::Core, Timing::Board] {
+        let mut x = Bench::new(Machine::new(&images, Boot::Reset, Coverage::Strict).unwrap());
+        x.machine.set_timing(mode);
+        x.vehicle = Some(vehicle::Vehicle::default());
+        x.traffic = Some(Vec::new());
+        let mut y = x.clone();
+        y.machine.set_decode_cache(false);
+        y.debug.set_depth(8);
+        x.run_ms(35).unwrap();
+        for _ in 0..35 {
+            y.run_ms(1).unwrap();
+        }
+        assert_eq!(x.machine.cycles(), y.machine.cycles());
+        assert_eq!(x.machine.retired(), y.machine.retired());
+        assert_eq!(x.machine.regs(), y.machine.regs());
+        assert_eq!(x.machine.cycle_counts(), y.machine.cycle_counts());
+        assert_eq!(x.traffic, y.traffic);
+        assert_eq!(x.display, y.display);
+        assert!(x.display.unwrap().populated());
+        let counts = x.machine.cycle_counts().unwrap();
+        assert_eq!(counts.total() * 4, x.machine.cycles());
+        assert_eq!(counts.flash_misses > 0, mode == Timing::Board);
+        assert_eq!(counts.bridge_wait > 0, mode == Timing::Board);
+    }
+}
+#[test]
+fn timed_slot_budget_stops_at_the_display_and_supports_continuation() {
+    let mut b =
+        Bench::new(Machine::new(&synthetic::pattern(), Boot::Reset, Coverage::Strict).unwrap());
+    b.machine.set_timing(ipc_core::Timing::Board);
+    assert_eq!(b.run_for(40, true).unwrap(), Progress::PopulatedFrame);
+    let first = b.machine.cycles();
+    assert!((16 * 64000..17 * 64000).contains(&first));
+    b.run_ms(1).unwrap();
+    assert!((64000..64008).contains(&(b.machine.cycles() - first)));
+    let previous = b.machine.cycle_counts().unwrap().total();
+    b.machine.functional_reset();
+    b.run(1, false).unwrap();
+    assert_eq!(b.machine.cycle_counts().unwrap().total(), previous + 3)
+}

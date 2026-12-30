@@ -304,8 +304,7 @@ final class Workbench: ObservableObject {
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "IPC-LCD-\(reading["scans"]).png"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let originals = [profile.pbl, profile.exe, profile.graphics, profile.eeprom, profile.flash, profile.romPath]
-        guard !originals.contains(url.path) else {
+        guard !profile.containsInput(url) else {
             fault = "Choose a new file for the LCD image."
             return
         }

@@ -37,7 +37,10 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 
 | Marker | Owner and consequence |
 | --- | --- |
-| [ASSUMPTION CLOCK-01] | `ipc_core/machine.rs`. Each instruction costs four cycles of the selected system clock. The machine timeline uses 64 million reference ticks per second. No instruction-specific costs, pipeline or flash wait states. |
+| [ASSUMPTION CLOCK-01] | `ipc_core/machine.rs`. The default fixed model uses four system clocks per CPU slot. Reference ticks are 64 MHz. Choose core or board estimation explicitly. The rates have not been calibrated against physical timings. |
+| [ASSUMPTION CPU-04] | `e200/timing.rs`. Instruction-class timing is an estimate. Taken branches pay one refill. Multiply and divide use operand-width heuristics. Load-to-address dependencies and word splits add one cycle each. No full fetch pipeline, debug serialization, interrupt entry delay or data cache is simulated. |
+| [ASSUMPTION CLOCK-05] | `mpc5606s/flash/timing.rs`. Demand reads use four 16-byte tags per code bank with a core-port partition, one data-flash tag and RWSC waits. No speculative prefetch, error correction latency or competing masters. Treat reserved partitions as pooled. |
+| [ASSUMPTION CLOCK-06] | `ipc_core/timing.rs`. Board timing adds bridge or flash delay per aligned word without overlap. An instruction is charged as a unit. No external DATA wait penalty or dynamic bus contention. See [timing profiles](timing.md). |
 | [ASSUMPTION CLOCK-02] | `mpc5606s/clocks.rs`. External crystal provisionally 4 MHz, estimated PLL acquisition 200 µs for both PLLs. The board frequency is inferred from a programmed ratio and the expected system rate. Override either parameter. Zero crystal frequency models an absent source. The CLI accepts experimental rates without validating silicon ratings. |
 | [MODEL CLOCK-03] | `mpc5606s/clocks.rs`. Nominal frequencies, ideal oscillator startup, selected divider and clock monitor register fields. No jitter, spread spectrum, monitor failure events, continuous lock tracking or complete electrical range checks. Reprogramming an active source may require a new mode request before the calculated rate changes. |
 | [MODEL CLOCK-04] | `mpc5606s/mode_entry.rs` and `clocks.rs`. Use one reference tick for the source switch. When selected, progressive switching counts 8, 16 and 32 raw PLL output periods at successive division stages. Discard fractional phase on frequency changes. Instructions crossing a change use their starting rate. A host trace can miss a short stage. |
@@ -85,7 +88,7 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 
 | Marker | Owner and consequence |
 | --- | --- |
-| [MODEL FLASH-01] | `mpc5606s/flash.rs`. Idle status and clearable error flags on two code flash arrays. No ECC generation, access latency or successful programming model. Flash commands reach the coverage handler. See MEM-02. |
+| [MODEL FLASH-01] | `mpc5606s/flash.rs`. Idle status and clearable error flags on two code flash arrays. Read latency is optional via the board timing model. No ECC generation or successful programming model. Flash commands reach the coverage handler. See MEM-02. |
 | [ASSUMPTION MEM-01] | `ipc_core/fr33/memory_map.rs`. Absent flash and a short DATA tail read erased. Cold RAM and graphics storage start at zero. These bytes are not measurements. |
 | [MODEL MEM-03] | `ipc_core/fr33/memory_map.rs`. The optional 8 KiB boot ROM or full 16 KiB window is read-only. Unprovided bytes cause MissingImage, even under compatibility. There is no guessed mirror, internal ROM boot sequence or automatic selection of this memory as the reset entry. |
 | [UNIMPLEMENTED MEM-02] | `ipc_core/fr33/memory_map.rs`. Flash region stores stop at the bus boundary. Erase/program controller effects and persistence are incomplete, so flash-update or interrupted-update outcomes cannot be validated. |

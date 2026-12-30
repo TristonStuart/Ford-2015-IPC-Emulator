@@ -84,6 +84,20 @@ impl Runtime {
                 )?;
             }
         }
+        write!(header, " timing={}", m.timing().name())?;
+        if let Some(c) = m.cycle_counts() {
+            write!(
+                header,
+                " issue={} stalls={} splits={} flashWait={} bridgeWait={} flashHits={} flashMisses={}",
+                c.issue,
+                c.dependencies,
+                c.splits,
+                c.flash_wait,
+                c.bridge_wait,
+                c.flash_hits,
+                c.flash_misses
+            )?;
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

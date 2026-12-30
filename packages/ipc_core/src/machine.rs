@@ -25,6 +25,7 @@ pub struct Machine {
     board: Board,
     processor: Processor,
     cache: e200::DecodeCache,
+    estimate: Option<Box<crate::timing::Estimate>>,
     entry: u32,
     retired: u64,
     resets: u64,
@@ -52,6 +53,7 @@ impl Machine {
             board: Board::new(images, coverage, profile),
             processor: Processor::new(entry),
             cache: Default::default(),
+            estimate: None,
             entry,
             retired: 0,
             resets: 0,
@@ -126,6 +128,22 @@ impl Machine {
     pub fn set_decode_cache(&mut self, enabled: bool) {
         self.cache.set_enabled(enabled)
     }
+    /// Change a timing experiment. Existing board time is preserved.
+    /// Estimated counters start anew when the selected policy changes.
+    pub fn set_timing(&mut self, policy: crate::Timing) {
+        if self.timing() != policy {
+            self.estimate = (policy != crate::Timing::Fixed)
+                .then(|| Box::new(crate::timing::Estimate::new(policy)));
+        }
+    }
+    pub fn timing(&self) -> crate::Timing {
+        self.estimate
+            .as_ref()
+            .map_or(crate::Timing::Fixed, |p| p.policy)
+    }
+    pub fn cycle_counts(&self) -> Option<crate::CycleCounts> {
+        self.estimate.as_ref().map(|s| s.counts)
+    }
     pub fn set_eeprom_cycle_us(&mut self, us: u32) {
         self.board.chip.set_cycle_us(us)
     }
@@ -157,6 +175,9 @@ impl Machine {
         self.last_reset = Some((self.cycles(), cause));
         self.resets += 1;
         self.board.reset(cause);
+        if let Some(timing) = &mut self.estimate {
+            timing.reset()
+        }
         self.processor = Processor::new(self.entry);
     }
     /// Advance a single guest instruction, then service newly due devices.
@@ -170,7 +191,43 @@ impl Machine {
     /// run on every slot, including the last slot in any host budget.
     #[inline]
     pub fn step_event(&mut self) -> Result<Option<Event>, StepError> {
-        let exception = match self.processor.step_cached(&mut self.board, &mut self.cache) {
+        match self.timing() {
+            crate::Timing::Fixed => self.step_with::<false, false>(),
+            crate::Timing::Core => self.step_with::<true, false>(),
+            crate::Timing::Board => self.step_with::<true, true>(),
+        }
+    }
+    #[inline]
+    // Use one executor with compile-time switches. A bounded run
+    // selects its cost policy once at entry, outside the inner loop.
+    fn step_with<const TIMED: bool, const WAITS: bool>(
+        &mut self,
+    ) -> Result<Option<Event>, StepError> {
+        let (result, cost) = if TIMED {
+            let estimate = self.estimate.as_mut().unwrap();
+            let config = if WAITS {
+                self.board.mcu.flash_read_config()
+            } else {
+                [0; 2]
+            };
+            let result =
+                self.processor
+                    .step_timed(&mut self.board, &mut self.cache, &mut estimate.pipeline);
+            let cost = if result.is_ok() {
+                estimate.charge::<WAITS>(config)
+            } else {
+                0
+            };
+            (result, cost)
+        } else {
+            // [ASSUMPTION CLOCK-01] Baseline of four active system
+            // clocks per executed slot. Timing experiments are explicit.
+            (
+                self.processor.step_cached(&mut self.board, &mut self.cache),
+                4,
+            )
+        };
+        let exception = match result {
             Ok(event) => event,
             Err(StepError::Checkstop(fault)) => return self.handle_checkstop(fault).map(Some),
             Err(other) => return Err(other),
@@ -181,8 +238,7 @@ impl Machine {
         } else {
             self.retired += 1;
         }
-        // [ASSUMPTION CLOCK-01] Four active system clocks per instruction.
-        let tick = self.board.tick(4)?;
+        let tick = self.board.tick(cost)?;
         let reset = self.board.mcu.reset_requested;
         let interrupt = if reset.is_none()
             && exception.is_none()
@@ -223,6 +279,9 @@ impl Machine {
         if let Some(cause) = reset {
             self.reset(cause)
         } else if let Some(n) = interrupt {
+            if let Some(estimate) = &mut self.estimate {
+                estimate.pipeline.flush()
+            }
             if self.board.mcu.hardware_vectors() {
                 self.processor.external_interrupt(n)
             } else {
@@ -266,9 +325,21 @@ impl Machine {
         budget: u64,
         deadline: u64,
     ) -> Result<(u64, Option<Event>), StepError> {
+        match self.timing() {
+            crate::Timing::Fixed => self.window::<false, false>(budget, deadline),
+            crate::Timing::Core => self.window::<true, false>(budget, deadline),
+            crate::Timing::Board => self.window::<true, true>(budget, deadline),
+        }
+    }
+    #[inline(never)]
+    fn window<const TIMED: bool, const WAITS: bool>(
+        &mut self,
+        budget: u64,
+        deadline: u64,
+    ) -> Result<(u64, Option<Event>), StepError> {
         let mut attempts = 0;
         while attempts < budget && self.cycles() < deadline {
-            let event = self.step_event()?;
+            let event = self.step_with::<TIMED, WAITS>()?;
             attempts += 1;
             if event.is_some() {
                 return Ok((attempts, event));

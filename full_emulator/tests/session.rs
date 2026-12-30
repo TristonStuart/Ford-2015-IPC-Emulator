@@ -184,3 +184,17 @@ fn explicit_chip_copy_is_one_reply_in_selected_polarity_and_restore_never_repeat
     }
     assert!(rest.is_empty());
 }
+
+#[test]
+fn estimated_board_timing_restores_the_pipeline_and_read_buffers() {
+    let mut a = make(&synthetic::pattern());
+    a.machine.set_timing(ipc_core::Timing::Board);
+    let mut report = Vec::new();
+    let commands = b"run 1\nsave\nrun 19\nrestore\nrun 19\nquit\n";
+    session::serve(a, commands.as_slice(), &mut report).unwrap();
+    let s = packets(&report);
+    assert_eq!(s[1], s[2]);
+    assert!(s[1].0.contains(" timing=board "));
+    assert!(s[1].0.contains(" flashWait=20 bridgeWait=20 "));
+    assert!(!s[1].1.is_empty())
+}

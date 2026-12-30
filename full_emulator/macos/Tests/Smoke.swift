@@ -98,6 +98,7 @@ func startTest(_ app: App) {
                     "firmware",
                     NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: model.profile)))
                 ),
+                ("timing", NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: model.profile, advanced: true)))),
                 ("monitor", NSHostingView(rootView: AnyView(Inspector(model: model, log: model.log)))),
             ] {
                 let original = window.contentView!

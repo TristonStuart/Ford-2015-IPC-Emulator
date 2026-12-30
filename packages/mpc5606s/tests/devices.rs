@@ -110,3 +110,18 @@ fn pit_waits_for_the_module_clock_and_reasserts_uncleared_flags() {
     m.write(pit + 12, Word, 1, 620).unwrap();
     assert_eq!(m.interrupt(), None);
 }
+
+#[test]
+fn processor_port_reads_and_register_mirror_agree_on_wait_state_changes() {
+    let mut m = Peripherals::new(Coverage::Strict);
+    assert_eq!(m.flash_read_config(), [0x108593ed, 0x10858181]);
+    m.write(0xc3f8801c, Word, 0x108393ed, 0).unwrap();
+    assert_eq!(m.read(0xffe8801c, Word, 0).unwrap(), 0x108393ed);
+    assert_eq!(m.peek(0xffe8801c, Word), Some(0x108393ed));
+    m.write(0xffe88020, Word, 0xffffffff, 1).unwrap();
+    assert_eq!(m.read(0xc3f88020, Word, 1).unwrap(), 0xffff8181);
+    assert_eq!(
+        m.write(0xffe88020, Half, 0, 2).unwrap_err().kind,
+        FaultKind::UnsupportedRegister
+    );
+}

@@ -39,6 +39,7 @@ pub use dcu::Raster;
 pub use dma::Beat;
 use e200::{BusFault, Width};
 pub use emios::ChannelState as EmiosChannel;
+pub use flash::timing::ReadBuffers;
 pub use flexcan::Statistics as CanStatistics;
 pub use mode_entry::ClockPhase;
 use registers::*;
@@ -238,6 +239,9 @@ impl Peripherals {
         if index == 2 && self.r.word(quadspi::BASE) & 128 != 0 {
             quadspi::Flash::sync(&self.r, &mut self.irq);
         }
+    }
+    pub fn flash_read_config(&self) -> [u32; 2] {
+        flash::timing::config(&self.r)
     }
     pub fn system_hz(&self) -> u32 {
         self.clocks.domain.hz()
