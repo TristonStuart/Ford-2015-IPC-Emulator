@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Mapped graphics transfers
+
+The [Board estimate](timing.md) now uses the serial clock and programmed AHB read bursts for CPU and eDMA graphics accesses. Fixed and CPU-only keep the earlier direct path. The [controller notes](quadspi.md#memory-mapped-bursts) separate data already in the buffer, an outstanding delivered word, the effect of a clock pause and unavailable chip behavior. A direct write to the active serial aperture now goes through guest bus error handling.
+
+389 tests passed. The first AJ/RH menu moved from scan 86 to 87 on the Board estimate while the image stayed identical. The 643 CPU reads and 52,147 eDMA reads accounted for the same total as the earlier model. All three timing profiles matched their own repeated traces, including the no-cache first-frame comparison on the two estimates. The Board-timed Mac app checked both masters and reproduced all 4,361 recorded CAN events in an independent CLI replay.
+
 ## 2026-12-30 · Resume held bus operations
 
 A partial long instruction now keeps its first halfword. Split loads and stores retain completed lanes. Multiple transfers resume at the next register and physical address even if the instruction already overwrote its base register. Functional reset discards unfinished work. [CPU-07](restrictions.md) explains interrupt and timing treatment.

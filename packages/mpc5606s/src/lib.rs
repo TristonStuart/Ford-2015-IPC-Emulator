@@ -52,6 +52,9 @@ pub use flash::timing::ReadBuffers;
 pub use flexcan::{BusOffHistory, Statistics as CanStatistics};
 pub use mode_entry::ClockPhase;
 pub use quadspi::Statistics as QuadSpiStatistics;
+pub use quadspi::ahb::{
+    Activity as GraphicsActivity, Master as GraphicsMaster, MasterActivity as GraphicsPortActivity,
+};
 use registers::*;
 pub use sgl::Signal as SoundSignal;
 use std::collections::BTreeMap;
@@ -119,7 +122,7 @@ pub struct Peripherals {
     spi: [spi::Port; 3],
     quad: quadspi::Flash,
     dma: dma::Engine,
-    dma_wait: bool,
+    dma_wait: Option<BusFault>,
     flash: flash::Flash,
     pub dma_count: u64,
 }
@@ -165,7 +168,7 @@ impl Peripherals {
             transfer_errors: Default::default(),
             reset_requested: None,
             dma_count: 0,
-            dma_wait: false,
+            dma_wait: None,
             flash: Default::default(),
             i2c: Default::default(),
             spi: Default::default(),
@@ -241,6 +244,19 @@ impl Peripherals {
     }
     pub fn serial_window(&self, a: u32, w: Width) -> Option<u32> {
         self.quad.window(&self.r, a, w)
+    }
+    pub fn graphics_activity(&self) -> GraphicsActivity {
+        self.quad.graphics_activity()
+    }
+    pub fn graphics_clock_stopped(&self) -> bool {
+        !self.gates.quad().enabled && self.clocks.deadline() == u64::MAX
+    }
+    pub fn transfer_pending(&self, master: GraphicsMaster, address: u32) -> bool {
+        if (0x8000_0000..=0x80ff_ffff).contains(&address) {
+            self.quad.mapped_held(master)
+        } else {
+            self.flash.busy() && FlashBank::for_address(address) == self.flash.active
+        }
     }
     pub fn quadspi_activity(&self) -> QuadSpiStatistics {
         self.quad.stats()
@@ -587,14 +603,14 @@ impl Peripherals {
         if self.in_standby() {
             return None;
         }
-        if self.dma_wait {
-            if self.flash.busy() {
+        if let Some(fault) = self.dma_wait {
+            if self.transfer_pending(GraphicsMaster::Dma, fault.address) {
                 return None;
             }
             // Resume this same operand without catching up the time
             // spent waiting as a burst of additional transfers.
             self.dma.next = self.clocks.domain.at(now);
-            self.dma_wait = false;
+            self.dma_wait = None;
         }
         let beat = self
             .dma
@@ -617,14 +633,10 @@ impl Peripherals {
         beat
     }
     pub fn complete_dma(&mut self, result: Result<u32, BusFault>) -> Result<(), BusFault> {
-        if matches!(
-            result,
-            Err(BusFault {
-                kind: e200::FaultKind::WaitState,
-                ..
-            })
-        ) {
-            self.dma_wait = true;
+        if let Err(fault) = result
+            && fault.kind == e200::FaultKind::WaitState
+        {
+            self.dma_wait = Some(fault);
             return Ok(());
         }
         self.dma.complete(&mut self.r, &mut self.irq, result)

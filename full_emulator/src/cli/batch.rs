@@ -13,8 +13,10 @@ fn observe(bench: &mut Bench, run: &Execution) -> Result<Progress, ExecutionErro
     } else {
         bench.run(run.steps.unwrap_or(64_000_000), until)?
     };
-    if matches!(initial, Progress::Stopped | Progress::Standby)
-        || until && initial == Progress::Budget
+    if matches!(
+        initial,
+        Progress::Stopped | Progress::Standby | Progress::WaitingForClock
+    ) || until && initial == Progress::Budget
     {
         return Ok(initial);
     }
@@ -123,6 +125,9 @@ fn classify(
                 full_emulator::execution_issue(other),
                 bench.machine.regs().pc
             ));
+        }
+        Ok(Progress::WaitingForClock) => {
+            return Err("INCONCLUSIVE: mapped graphics read is waiting for the peripheral clock. Use --run-ms to advance other devices.".into())
         }
         Ok(Progress::Standby) if until => {
             return Err("INCONCLUSIVE: processor in standby before a populated frame. Use a duration to advance external time".into());

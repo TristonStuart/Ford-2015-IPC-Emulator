@@ -16,7 +16,7 @@ impl Peripherals {
         let sys = self
             .stm
             .next()
-            .min(if self.dma_wait {
+            .min(if self.dma_wait.is_some() {
                 u64::MAX
             } else {
                 self.dma.next

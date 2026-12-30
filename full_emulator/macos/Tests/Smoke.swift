@@ -100,6 +100,14 @@ func startTest(_ app: App) {
                 try await settle()
                 try capture("driving")
             }
+            if profile.timingMode == .board && profile.boot == .reset {
+                guard current["gfxCpuReads"] > 0, current["gfxDmaReads"] > 0,
+                    current["gfxBursts"] > 0, current["gfxCpuTicks"] > 0,
+                    current["gfxCpuReads"] + current["gfxDmaReads"] == current["graphicsReads"] else {
+                    throw LinkError.issue("Mapped graphics accounting did not match completed reads.")
+                }
+                print("PASS mapped CPU and DMA graphics timing and accounting")
+            }
             guard current.image != nil, current.error == nil else {
                 throw LinkError.issue("Failed to receive LCD")
             }

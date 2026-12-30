@@ -59,6 +59,8 @@ When `armed` is present its value names the pending condition. When `stopped` is
 
 [QuadSPI](quadspi.md) activity appears as `qspiCommands`, `qspiDone`, `qspiBytes`, `qspiBuffered` and `qspiPending`. `qspiCpu` and `qspiDma` count words removed by flag writes and DMA. `qspiOverflow` and `qspiInterrupted` are separate from successful completion. `qspiOpcode` is absent until the first accepted instruction.
 
+With Board timing the [graphics bus](quadspi.md#memory-mapped-bursts) reports `gfxBursts`, `gfxDone`, `gfxReplaced`, `gfxWords` and `gfxHits`. `gfxReady` and `gfxPending` count bytes in the current burst. `gfxCpuReads`, `gfxCpuWaits`, `gfxCpuTicks` and the corresponding `gfxDma` fields split completed reads, held requests and elapsed reference ticks by master. `busClockStopped` identifies a CPU read waiting on an unclocked peripheral without a scheduled clock transition. A time budget can advance external devices in this state.
+
 The `region` label describes the current PC. `dflashReads` and `graphicsReads` report successful CPU and DMA reads. With `--trace-regions`, `attemptsN`, `retiredN` and `entriesN` are cumulative. Indices 0 through 4 denote PBL, application, SRAM, other addresses and the MCU boot window in that order. See [boot cases](boot_cases.md).
 
 The `timing` field names the [selected timing policy](timing.md). For the two estimates, `issue`, `stalls`, `splits`, `flashWait`, `bridgeWait`, `flashHits` and `flashMisses` are cumulative. Stalls and splits are included in issue cycles. The extra wait fields are zero for the core-only estimate.

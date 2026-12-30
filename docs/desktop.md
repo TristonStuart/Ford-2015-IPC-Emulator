@@ -86,6 +86,8 @@ Open **Signals → Drive**. Start the engine, navigate the firmware with the whe
 
 Use **Hardware monitor** (⌘D). A [flash bank](code_flash.md) with activity shows its phase, programs and erased sectors, protected operations, failures, interruptions, waits and blocked reads. A separate row reports total CPU wait ticks. Take a checkpoint to compare a pending operation with a completed one. Restoring the checkpoint also restores the controller, pending bytes and deadlines. Ending the session discards changes to code flash.
 
+When **Board estimate** is selected, the monitor also shows completed [graphics bus](quadspi.md#memory-mapped-bursts) activity. Hover over the graphics line for individual CPU and DMA read totals and wait ticks. A CPU read held by an unclocked peripheral is marked in the monitor and processor window.
+
 ### Copy internal data flash
 
 **File → Save Virtual Data Flash** saves the committed 64 KiB array at the next worker reply. Choose a new filename. Staged, busy and suspended operations are absent from the copy. To resume an in-progress operation, use a checkpoint. A blank profile starts with erased bytes. Supply an earlier copy in the Data flash field to carry it into another run. [Controller model and limits](data_flash.md).

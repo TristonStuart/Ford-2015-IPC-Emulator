@@ -126,6 +126,8 @@ struct ProcessorView: View {
         }
         if !model.connected { return "Ignition off" }
         if r["standby"] != 0 { return model.paused ? "Standby paused. Resume for wake events." : "Standby" }
+        if r["busClockStopped"] != 0 { return "Waiting for graphics clock" }
+        if r["busHeld"] != 0 { return "Waiting for bus" }
         return model.paused ? "Paused" : "Running"
     }
     var body: some View {

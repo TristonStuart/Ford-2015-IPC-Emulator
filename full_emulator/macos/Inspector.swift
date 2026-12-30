@@ -121,10 +121,25 @@ struct Inspector: View {
             flashLine("dflash", "Data flash")
             flashLine("cflash0", "Code flash 0")
             flashLine("cflash1", "Code flash 1")
-            if r["busHeld"] != 0 || r["busWaitTicks"] > 0 {
-                Text("CPU read  " + (r["busHeld"] != 0 ? "waiting" : "released")
-                    + "    Total wait ticks  \(r["busWaitTicks"])")
-                    .font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+            if r["busHeld"] != 0 || r["busWaitTicks"] > 0 || r["gfxBursts"] > 0 {
+                HStack(spacing: 14) {
+                    if r["busClockStopped"] != 0 {
+                        Text("Graphics clock stopped").foregroundColor(.amber)
+                    } else {
+                        Text(r["busHeld"] != 0 ? "CPU waiting" : "CPU released")
+                    }
+                    Text("Held ticks \(r["busWaitTicks"])")
+                    if r["gfxBursts"] > 0 {
+                        Text("Graphics bursts \(r["gfxBursts"])")
+                        Text("Waits  CPU \(r["gfxCpuWaits"])  DMA \(r["gfxDmaWaits"])")
+                    }
+                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+                 .help("Mapped graphics reads   CPU \(r["gfxCpuReads"])   DMA \(r["gfxDmaReads"])\nWait ticks   CPU \(r["gfxCpuTicks"])   DMA \(r["gfxDmaTicks"])")
+            }
+            if r["qspiOverflow"] != 0 || r["qspiDma"] != 0 {
+                Text("QuadSPI  \(r["qspiBytes"]) bytes received    DMA pops \(r["qspiDma"])    Overflows \(r["qspiOverflow"])")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundColor(r["qspiOverflow"] != 0 ? .amber : .dim)
             }
             if r["sleeps"] > 0 || r["busQuiet"] != 0 {
                 HStack(spacing: 18) {

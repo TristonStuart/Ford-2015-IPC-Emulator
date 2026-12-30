@@ -41,8 +41,8 @@ impl Memory {
     pub(super) fn graphics(&self) -> Arc<[u8]> {
         Arc::clone(&self.data)
     }
-    // [MODEL QSPI-01] Direct reads of the graphics aperture are zero-wait.
-    // IP commands use the same immutable bytes and a separate timed FIFO.
+    // [MODEL QSPI-01] Direct byte storage is passive here. Board timing
+    // admits CPU and DMA requests through the QuadSPI AHB engine first.
     pub fn region(&self, a: u32) -> Option<&[u8]> {
         Some(match a {
             BOOT_WINDOW_BASE..=u32::MAX => self

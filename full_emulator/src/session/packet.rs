@@ -118,6 +118,30 @@ impl Runtime {
             m.bus_wait_ticks(),
             u8::from(m.waiting_for_bus())
         )?;
+        write!(
+            header,
+            " busClockStopped={}",
+            u8::from(m.waiting_for_clock())
+        )?;
+        let gfx = p.graphics_activity();
+        write!(
+            header,
+            " gfxBursts={} gfxDone={} gfxReplaced={} gfxWords={} gfxHits={} gfxPending={} gfxReady={}",
+            gfx.bursts,
+            gfx.completed,
+            gfx.replaced,
+            gfx.words,
+            gfx.hits,
+            gfx.pending,
+            gfx.available
+        )?;
+        for (name, port) in [("Cpu", gfx.cpu), ("Dma", gfx.dma)] {
+            write!(
+                header,
+                " gfx{name}Reads={} gfx{name}Waits={} gfx{name}Ticks={}",
+                port.reads, port.waits, port.ticks
+            )?;
+        }
         let q = p.quadspi_activity();
         write!(
             header,

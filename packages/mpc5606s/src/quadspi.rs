@@ -1,5 +1,6 @@
 //! Serial flash controller. The status and command FIFO are distinct from
 //! ordinary graphics reads through the AHB window. PXD10RM chapter 30.
+pub(super) mod ahb;
 mod rx;
 mod transfer;
 use crate::{
@@ -45,6 +46,7 @@ pub(super) struct Flash {
     pub due: u64,
     transfer: Option<Transfer>,
     rx: rx::Buffer,
+    pub(super) ahb: ahb::Aperture,
     stats: Statistics,
     status2: u8,
 }
@@ -57,6 +59,7 @@ impl Default for Flash {
             due: NEVER,
             transfer: None,
             rx: Default::default(),
+            ahb: Default::default(),
             stats: Default::default(),
             status2: 2,
         }
@@ -72,7 +75,7 @@ pub(super) fn initialize(r: &mut Registers) {
     r.put(BASE + 0x158, 0x403);
     r.put(FLAGS, 1 << 27);
 }
-fn active(r: &Registers) -> bool {
+pub(super) fn active(r: &Registers) -> bool {
     r.word(BASE) & 0x4080 == 128
 }
 fn source(r: &Registers, profile: ClockConfig, sys: u32) -> u32 {
@@ -104,8 +107,10 @@ impl Flash {
         if self.transfer.is_some() {
             self.stats.interrupted += 1
         }
+        self.ahb.invalidate();
         *self = Self {
             graphics: self.graphics.take(),
+            ahb: std::mem::take(&mut self.ahb),
             stats: self.stats,
             status2: self.status2,
             ..Self::default()
@@ -132,6 +137,38 @@ impl Flash {
             }
         }
         active(r) && r.word(ENABLE) & DRAIN_DMA != 0 && r.word(STATUS) & RXNE != 0
+    }
+    pub fn graphics_activity(&self) -> ahb::Activity {
+        self.ahb.stats()
+    }
+    pub fn mapped_held(&self, master: ahb::Master) -> bool {
+        self.transfer.is_some() || self.ahb.held(master)
+    }
+    pub fn request(
+        &mut self,
+        r: &mut Registers,
+        master: ahb::Master,
+        address: u32,
+        now: u64,
+        profile: ClockConfig,
+        sys: u32,
+    ) -> Result<(), e200::FaultKind> {
+        if !active(r) || r.word(BASE) & 0x78 != 8 {
+            return Err(e200::FaultKind::UnsupportedRegister);
+        }
+        if self.transfer.is_some() {
+            // An in-flight register command owns the serial clock.
+            return Err(e200::FaultKind::WaitState);
+        }
+        let hz = source(r, profile, sys);
+        if hz == 0 {
+            return Err(e200::FaultKind::UnsupportedRegister);
+        }
+        let result = self
+            .ahb
+            .read(r, master, address, now, hz, self.status2 & 2 != 0);
+        self.due = self.ahb.due();
+        result
     }
     pub fn window(&self, r: &Registers, a: u32, w: Width) -> Option<u32> {
         self.rx.window(r, a, w)
@@ -160,6 +197,7 @@ impl Flash {
             self.rx.clear(r)
         }
         if !active(r) {
+            self.ahb.reset(r);
             if self.transfer.take().is_some() {
                 self.stats.interrupted += 1
             }
@@ -178,7 +216,7 @@ impl Flash {
     ) -> bool {
         match a - BASE {
             0x100 => {
-                if r.word(STATUS) & BUSY != 0 {
+                if r.word(STATUS) & 2 != 0 {
                     r.put(FLAGS, r.word(FLAGS) | 0x40)
                 } else {
                     r.put(a, v)
@@ -186,6 +224,10 @@ impl Flash {
             }
             0x104 => {
                 if !active(r) {
+                    return true;
+                }
+                if self.ahb.active() {
+                    r.put(FLAGS, r.word(FLAGS) | 0x80);
                     return true;
                 }
                 if r.word(STATUS) & BUSY != 0 {
@@ -252,6 +294,11 @@ impl Flash {
         u32::from_be_bytes(data)
     }
     pub fn advance(&mut self, r: &mut Registers, now: u64) {
+        if self.ahb.active() {
+            self.ahb.advance(r, now);
+            self.due = self.ahb.due();
+            return;
+        }
         while self.due <= now && self.due != NEVER {
             let mut t = self.transfer.take().expect("scheduled serial operation");
             let n = t.count();

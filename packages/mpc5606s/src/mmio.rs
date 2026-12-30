@@ -157,6 +157,57 @@ impl Peripherals {
             kind: FaultKind::Unmapped,
         })
     }
+    /// PXD10RM 30.4.4.1. The AHB aperture cannot receive a store in
+    /// serial flash mode. This is a guest bus error, distinct from an
+    /// unsupported flash command through the peripheral interface.
+    pub fn graphics_write_error(
+        &mut self,
+        a: u32,
+        w: Width,
+        now: u64,
+    ) -> Option<Result<(), BusFault>> {
+        if !quadspi::active(&self.r)
+            || !matches!(a,0x8000_0000..=0x80ff_ffff | 0x87ff_fffc..=0x87ff_ffff)
+        {
+            return None;
+        }
+        Some(self.register_fault(a, w, Access::Write, FaultKind::TransferError, now))
+    }
+    /// Admit one aligned graphics word. Byte-lane selection occurs on
+    /// the board only after the serial data are available to this master.
+    pub fn request_graphics(
+        &mut self,
+        master: GraphicsMaster,
+        a: u32,
+        w: Width,
+        now: u64,
+    ) -> Result<(), BusFault> {
+        let fail = |kind| BusFault {
+            address: a,
+            width: w,
+            access: Access::Read,
+            kind,
+        };
+        if !(0x8000_0000..=0x80ff_ffff).contains(&a) {
+            return Err(fail(FaultKind::Unmapped));
+        }
+        let hz = self.system_hz();
+        let result = self.quad.request(
+            &mut self.r,
+            master,
+            a,
+            self.gates.quad().at(now),
+            self.clocks.profile,
+            hz,
+        );
+        self.quad.ahb.record(master, now, result);
+        self.sync_spi(2, self.clocks.domain.at(now));
+        match result {
+            Ok(()) => Ok(()),
+            Err(FaultKind::WaitState) => Err(fail(FaultKind::WaitState)),
+            Err(kind) => self.register_fault(a, w, Access::Read, kind, now),
+        }
+    }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
         if let Some(bank) = FlashBank::for_address(a) {
             return self.read_flash(bank, a, w, Access::Read, now);

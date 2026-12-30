@@ -55,6 +55,19 @@ pub fn report(bench: &Bench) {
             q.interrupted
         );
     }
+    let gfx = p.graphics_activity();
+    if gfx.bursts != 0 || gfx.cpu.waits != 0 || gfx.dma.waits != 0 {
+        println!(
+            "AHB    {} graphics bursts   {} complete   {} replaced   {} words   {} hits",
+            gfx.bursts, gfx.completed, gfx.replaced, gfx.words, gfx.hits
+        );
+        for (name, port) in [("CPU", gfx.cpu), ("DMA", gfx.dma)] {
+            println!(
+                "AHB    {name}   {} reads   {} waits   {} held reference ticks",
+                port.reads, port.waits, port.ticks
+            );
+        }
+    }
     if let Some(lights) = m.board().lighting() {
         for (side, face) in lights.faces.into_iter().enumerate() {
             println!(

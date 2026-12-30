@@ -6,6 +6,7 @@ use vehicle::Vehicle;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
+    WaitingForClock,
     Budget,
     PopulatedFrame,
     Standby,
@@ -225,6 +226,10 @@ impl Bench {
                 self.next_sample = (ms + 1) * CYCLES_PER_MS;
             }
             let event = if m.waiting_for_bus() {
+                if until.is_none() && m.waiting_for_clock() {
+                    self.pacing.wait(m.cycles());
+                    return Ok(Progress::WaitingForClock);
+                }
                 let until = self.next_sample.min(until.unwrap_or(u64::MAX));
                 let event = m.advance_bus_wait(until)?;
                 if self.observe_clock.is_some() {

@@ -36,7 +36,7 @@ pub struct Machine {
     standby_entries: u64,
     last_standby: Option<u64>,
     last_wake: Option<(u64, u32)>,
-    read_wait: bool,
+    read_wait: Option<e200::BusFault>,
     wait_ticks: u64,
     checkstops: u64,
     last_checkstop: Option<Checkstop>,
@@ -69,7 +69,7 @@ impl Machine {
             standby_entries: 0,
             last_standby: None,
             last_wake: None,
-            read_wait: false,
+            read_wait: None,
             wait_ticks: 0,
             checkstops: 0,
             last_checkstop: None,
@@ -125,7 +125,15 @@ impl Machine {
         self.board.mcu.in_standby()
     }
     pub fn waiting_for_bus(&self) -> bool {
+        self.read_wait.is_some()
+    }
+    /// [OBSERVER HOST-04] Slot-only runs yield on an unclocked
+    /// graphics wait. A duration budget can still advance other
+    /// devices, including the watchdog and virtual wires.
+    pub fn waiting_for_clock(&self) -> bool {
         self.read_wait
+            .is_some_and(|f| (0x8000_0000..=0x80ff_ffff).contains(&f.address))
+            && self.board.mcu.graphics_clock_stopped()
     }
     pub fn bus_wait_ticks(&self) -> u64 {
         self.wait_ticks
@@ -187,6 +195,7 @@ impl Machine {
     /// Estimated counters start anew when the selected policy changes.
     pub fn set_timing(&mut self, policy: crate::Timing) {
         if self.timing() != policy {
+            self.board.timed_graphics = policy == crate::Timing::Board;
             self.estimate = (policy != crate::Timing::Fixed)
                 .then(|| Box::new(crate::timing::Estimate::new(policy)));
         }
@@ -239,7 +248,7 @@ impl Machine {
         self.reset(ResetCause::Host)
     }
     fn reset(&mut self, cause: ResetCause) {
-        self.read_wait = false;
+        self.read_wait = None;
         if cause == ResetCause::StandbyWake {
             self.last_wake = Some((self.cycles(), self.board.mcu.wake_flags()));
         }
@@ -283,16 +292,23 @@ impl Machine {
     }
     /// [MODEL DFLASH-06] A pending load or fetch holds the instruction at
     /// its original PC. After the controller releases the bus the CPU
-    /// retries that instruction, without delivery of a mid-load IRQ.
+    /// resumes its unaccepted beat without a mid-load interrupt.
     pub fn advance_bus_wait(&mut self, deadline: u64) -> Result<Option<Event>, StepError> {
-        if !self.read_wait {
+        let Some(held) = self.read_wait else {
+            return Ok(None);
+        };
+        if deadline == u64::MAX && self.waiting_for_clock() {
             return Ok(None);
         }
         let start = self.cycles();
         let result = self.idle_until(deadline);
         self.wait_ticks += self.cycles() - start;
-        if !self.board.mcu.flash_busy() {
-            self.read_wait = false;
+        if !self
+            .board
+            .mcu
+            .transfer_pending(mpc5606s::GraphicsMaster::Cpu, held.address)
+        {
+            self.read_wait = None;
         }
         result
     }
@@ -326,7 +342,7 @@ impl Machine {
         if self.in_standby() {
             return self.advance_standby(self.cycles());
         }
-        if self.read_wait {
+        if self.read_wait.is_some() {
             return self.advance_bus_wait(u64::MAX);
         }
         match self.timing() {
@@ -369,7 +385,7 @@ impl Machine {
         let exception = match result {
             Ok(event) => event,
             Err(StepError::Bus(fault)) if fault.kind == e200::FaultKind::WaitState => {
-                self.read_wait = true;
+                self.read_wait = Some(fault);
                 return Ok(Some(Event {
                     held_read: true,
                     ..Default::default()
@@ -482,7 +498,7 @@ impl Machine {
         budget: u64,
         deadline: u64,
     ) -> Result<(u64, Option<Event>), StepError> {
-        if self.read_wait && budget > 0 && self.cycles() < deadline {
+        if self.read_wait.is_some() && budget > 0 && self.cycles() < deadline {
             return self.advance_bus_wait(deadline).map(|e| (0, e));
         }
         if self.in_standby() && budget > 0 && self.cycles() < deadline {
@@ -513,7 +529,7 @@ impl Machine {
     /// Run up to a finite slot budget. A halted clock ends this call.
     pub fn run(&mut self, count: u64) -> Result<(), StepError> {
         let mut remaining = count;
-        while remaining != 0 && !self.in_standby() {
+        while remaining != 0 && !self.in_standby() && !self.waiting_for_clock() {
             let (used, _) = self.run_to_event(remaining, u64::MAX)?;
             remaining -= used;
         }

@@ -9,7 +9,7 @@ use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
 use images::{BOOT_WINDOW_BASE, Encoding, ImageSet, Slot};
 use memory_map::Memory;
-use mpc5606s::{Beat, Coverage, FlashBank, Peripherals};
+use mpc5606s::{Beat, Coverage, FlashBank, GraphicsMaster, Peripherals};
 
 #[derive(Clone)]
 pub struct Board {
@@ -20,6 +20,7 @@ pub struct Board {
     next: u64,
     data_reads: u64,
     graphics_reads: u64,
+    pub(crate) timed_graphics: bool,
 }
 impl Board {
     pub(crate) fn new(input: &ImageSet, coverage: Coverage, profile: crate::ClockConfig) -> Self {
@@ -35,6 +36,7 @@ impl Board {
             next: u64::MAX,
             data_reads: 0,
             graphics_reads: 0,
+            timed_graphics: false,
         };
         assert!(b.mcu.initialize_code_flash(Memory::initial_program(input)));
         b.mcu.attach_graphics(b.mem.graphics());
@@ -159,6 +161,9 @@ impl Board {
         // A single master serializes memory traffic without CPU wait states.
         while let Some(beat) = self.mcu.poll_dma(self.now) {
             let result = match beat {
+                Beat::Read { address, width } if (0x8000_0000..=0x80ff_ffff).contains(&address) => {
+                    self.graphics(GraphicsMaster::Dma, address, width)
+                }
                 Beat::Read { address, width } => {
                     match self.mcu.serial_dma_window(address, width, self.now) {
                         Some(v) => Ok(v),
@@ -175,6 +180,23 @@ impl Board {
         }
         self.schedule();
         Ok(tick)
+    }
+    /// [MODEL QSPI-01] Fixed and core-only policies use direct
+    /// graphics reads. Board timing uses the serial controller.
+    fn graphics(&mut self, master: GraphicsMaster, a: u32, w: Width) -> Result<u32, BusFault> {
+        if self.timed_graphics {
+            let result = self.mcu.request_graphics(master, a, w, self.now);
+            self.schedule();
+            result?;
+        }
+        let value = self.mem.peek(a, w).ok_or(BusFault {
+            address: a,
+            width: w,
+            access: Access::Read,
+            kind: FaultKind::Unmapped,
+        })?;
+        self.graphics_reads += 1;
+        Ok(value)
     }
     #[inline(never)]
     fn fetch_while_modifying(&mut self, a: u32) -> Result<u16, BusFault> {
@@ -229,20 +251,24 @@ impl Bus for Board {
         if let Some(value) = self.mcu.serial_window(a, w) {
             return Ok(value);
         }
-        let value = self.mem.peek(a, w).ok_or(BusFault {
+        if (0x8000_0000..=0x80ff_ffff).contains(&a) {
+            return self.graphics(GraphicsMaster::Cpu, a, w);
+        }
+        self.mem.peek(a, w).ok_or(BusFault {
             address: a,
             width: w,
             access: Access::Read,
             kind: FaultKind::Unmapped,
-        })?;
-        if (0x80000000..=0x80ffffff).contains(&a) {
-            self.graphics_reads += 1
-        }
-        Ok(value)
+        })
     }
     fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
         if a >= BOOT_WINDOW_BASE || !(Peripherals::mapped(a) || FlashBank::for_address(a).is_some())
         {
+            if (0x8000_0000..=0x87ff_ffff).contains(&a)
+                && let Some(response) = self.mcu.graphics_write_error(a, w, self.now)
+            {
+                return response;
+            }
             return self.mem.store(a, w, v);
         }
         let siul = (0xc3f90000..0xc3f91000).contains(&a);

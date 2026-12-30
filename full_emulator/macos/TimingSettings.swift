@@ -17,7 +17,7 @@ extension Profile {
             case .core:
                 return "Estimate instruction costs and load dependencies with ideal memory."
             case .board:
-                return "Estimate CPU costs plus flash read buffers and peripheral wait states."
+                return "Estimate CPU costs, internal flash, QuadSPI graphics bursts and peripheral wait states."
             }
         }
     }
