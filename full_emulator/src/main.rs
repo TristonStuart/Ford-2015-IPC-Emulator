@@ -31,6 +31,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --speed FACTOR           Pace virtual time, e.g. 1 or 2 (default unrestricted)
   --frame PATH.bmp         Save the last frame to a new BMP
   --mmio-report PATH.csv   Save unknown registers and transfer errors by address
+  --can-report PATH.csv    Save timed classic CAN traffic on both virtual buses
+  --can0-rate N            CAN0 wire rate in bit/s (default 500000)
+  --can1-rate N            CAN1 wire rate in bit/s (default 500000)
   --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 
 Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
@@ -41,6 +44,8 @@ fn run() -> Result<(), String> {
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
     let mut pwm = None;
+    let mut can_log = None;
+    let mut rates = [500_000; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
@@ -121,6 +126,15 @@ fn run() -> Result<(), String> {
                 frame = Some(PathBuf::from(value()?));
                 continue;
             }
+            "--can-report" => {
+                can_log = Some(PathBuf::from(value()?));
+                continue;
+            }
+            "--can0-rate" | "--can1-rate" => {
+                rates[usize::from(flag == "--can1-rate")] =
+                    number()?.parse().map_err(|_| "invalid bus rate")?;
+                continue;
+            }
             "--pwm-report" => {
                 pwm = Some(PathBuf::from(value()?));
                 continue;
@@ -189,6 +203,14 @@ fn run() -> Result<(), String> {
             )
         });
     }
+    if can_log.is_some() {
+        bench.traffic = Some(Vec::new());
+    }
+    for (channel, hz) in ipc_core::Channel::ALL.into_iter().zip(rates) {
+        if !bench.machine.set_wire_rate(channel, hz) {
+            return Err("invalid bus rate".into());
+        }
+    }
     if !silent {
         bench.vehicle = Some(Vehicle::default())
     }
@@ -237,6 +259,9 @@ fn run() -> Result<(), String> {
         modeled / wall,
         bench.machine.retired() as f64 / 1e6 / wall
     );
+    if let Some(path) = can_log {
+        output::can(&bench, &path).map_err(|e| format!("CAN report: {e}"))?
+    }
     if let Some(path) = mmio {
         output::mmio(&bench, &path).map_err(|e| format!("MMIO export: {e}"))?
     }

@@ -1,122 +1,333 @@
-use crate::{interrupts::Interrupts, registers::Registers};
-use can::Frame;
+//! Two independent FlexCAN engines, PXD10RM chapter 18. The controller
+//! owns masks, mailboxes and interrupt state. The wire owns arbitration
+//! between nodes, bit stuffing, serialization and intermission.
+mod mailbox;
+mod timing;
+use crate::{REFERENCE_HZ, interrupts::Interrupts, registers::Registers};
+use can::{Channel, Frame, Node, Outcome, Sender, Traffic, Transmission, Wire};
+use e200::Width;
 
-const BASE: u32 = 0xfffc4000;
-const MB: u32 = BASE + 128;
-#[derive(Default)]
-pub(crate) struct FlexCan {
-    received: Vec<(u32, u32, u32, u32)>,
-    tx: Vec<(u32, u64)>,
+pub(super) const FIRST: u32 = 0xfffc0000;
+pub(super) const END: u32 = FIRST + 0x8000;
+const MDIS: u32 = 1 << 31;
+const FREEZE: u32 = 1 << 30;
+const FIFO: u32 = 1 << 29;
+const HALT: u32 = 1 << 28;
+const NOT_READY: u32 = 1 << 27;
+const RESET: u32 = 1 << 25;
+const FREEZE_ACK: u32 = 1 << 24;
+const LOW_POWER: u32 = 1 << 20;
+const NO_SELF: u32 = 1 << 17;
+const BCC: u32 = 1 << 16;
+const NEVER: u64 = u64::MAX;
+
+pub(super) fn index(a: u32) -> usize {
+    ((a - FIRST) >> 14) as usize
 }
-impl FlexCan {
-    pub(super) fn accept(
+pub(super) fn handles(a: u32, w: Width) -> bool {
+    (a & 3) + w as u32 <= 4 && matches!(a&0x3fff,0..=11|0x10..=0x33|0x80..=0x47f|0x880..=0x97f)
+}
+pub(super) fn initialize(r: &mut Registers) {
+    for b in [FIRST, FIRST + 0x4000] {
+        // [ASSUMPTION CAN-05] Both modules start disabled. Individual mask
+        // and mailbox RAM use a reproducible zero fill on cold power-up.
+        r.put(b, 0xd890000f);
+        for offset in [16, 20, 24] {
+            r.put(b + offset, u32::MAX);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Statistics {
+    pub rate: u32,
+    pub wire_rate: u32,
+    pub received: u64,
+    pub transmitted: u64,
+    pub overruns: u64,
+    pub filtered: u64,
+    pub timing_errors: u64,
+}
+pub(super) struct Port {
+    channel: Channel,
+    base: u32,
+    wire: Wire,
+    start: u64,
+    timer: timing::Timer,
+    pending_tx: u64,
+    serviced: u64,
+    locked: Option<u32>,
+    waiting: Option<mailbox::Waiting>,
+    last_match: Option<u8>,
+    last_rx_tick: u64,
+    stamp: u16,
+    stats: Statistics,
+}
+impl Port {
+    pub fn new(channel: Channel) -> Self {
+        Self {
+            channel,
+            base: FIRST + 0x4000 * channel as u32,
+            wire: Wire::new(REFERENCE_HZ, 500_000),
+            start: NEVER,
+            timer: Default::default(),
+            pending_tx: 0,
+            serviced: 0,
+            locked: None,
+            waiting: None,
+            last_match: None,
+            last_rx_tick: 0,
+            stamp: 0,
+            stats: Default::default(),
+        }
+    }
+    pub fn stats(&self) -> Statistics {
+        Statistics {
+            rate: self.timer.rate,
+            wire_rate: self.wire.rate(),
+            ..self.stats
+        }
+    }
+    pub fn set_rate(&mut self, hz: u32) -> bool {
+        self.wire.set_rate(hz)
+    }
+    fn running(&self, r: &Registers) -> bool {
+        self.timer.rate != 0 && r.word(self.base) & (NOT_READY | FIFO) == 0
+    }
+    pub fn inject(&mut self, r: &mut Registers, irq: &mut Interrupts, f: Frame, now: u64) -> bool {
+        self.last_rx_tick = now;
+        let result = self.accept(r, irq, f, self.timer.at(now));
+        self.record(result);
+        matches!(
+            result,
+            Outcome::Received | Outcome::Overrun | Outcome::Deferred
+        )
+    }
+    pub fn enqueue(&mut self, sender: Node, f: Frame, now: u64) {
+        self.wire.queue(sender, f);
+        self.request(now);
+    }
+    fn request(&mut self, now: u64) {
+        // [MODEL CAN-03] One reference tick gathers simultaneous contenders.
+        // Healthy bus, external ACK assumed. No error confinement or retry.
+        self.start = self
+            .start
+            .min(now.saturating_add(1).max(self.wire.next_idle()));
+    }
+    pub fn deadline(&self) -> u64 {
+        self.wire.active().map_or(self.start, |tx| tx.end)
+    }
+    fn flag(&self, r: &mut Registers, irq: &mut Interrupts, i: u32) {
+        let flags = self.base + if i < 32 { 48 } else { 44 };
+        r.put(flags, r.word(flags) | (1 << (i & 31)));
+        self.sync_irq(r, irq);
+    }
+    fn sync_irq(&self, r: &Registers, irq: &mut Interrupts) {
+        let b = self.base;
+        let lo = r.word(b + 48) & r.word(b + 40);
+        let hi = r.word(b + 44) & r.word(b + 36);
+        let start = if self.channel == Channel::Can0 {
+            68
+        } else {
+            88
+        };
+        for (i, asserted) in [
+            lo & 15,
+            lo & 0xf0,
+            lo & 0xf00,
+            lo & 0xf000,
+            lo & 0xffff0000,
+            hi,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let vector = start + i as u16;
+            if asserted != 0 {
+                irq.raise(vector)
+            } else {
+                irq.clear(vector)
+            }
+        }
+    }
+    pub fn timer_value(&self, a: u32, w: Width, now: u64) -> u32 {
+        (u32::from(self.timer.at(now)) >> (8 * (4 - (a & 3) - w as u32))) & w.mask()
+    }
+    pub fn read(
         &mut self,
         r: &mut Registers,
         irq: &mut Interrupts,
-        f: Frame,
+        a: u32,
+        w: Width,
+        now: u64,
+    ) -> u32 {
+        let offset = a - self.base;
+        if (8..12).contains(&offset) {
+            self.unlock(r, irq);
+            return self.timer_value(a, w, now);
+        }
+        if (128..0x480).contains(&offset) && a & 15 < 4 {
+            self.lock(r, irq, (offset - 128) / 16);
+        }
+        r.read(a, w)
+    }
+    pub fn write(
+        &mut self,
+        r: &mut Registers,
+        irq: &mut Interrupts,
+        a: u32,
+        w: Width,
+        v: u32,
         now: u64,
     ) -> bool {
-        if r.word(BASE) & 0x89000000 != 0 {
-            return false;
+        let p = a & !3;
+        let shift = 8 * (4 - (a & 3) - w as u32);
+        let bits = (v & w.mask()) << shift;
+        let mask = w.mask() << shift;
+        let old = r.word(p);
+        let next = (old & !mask) | bits;
+        match p - self.base {
+            0 => {
+                // [UNIMPLEMENTED CAN-06] FIFO has a distinct filter table and
+                // entry layout. Do not accidentally treat it as 8 ordinary MBs.
+                if next & FIFO != 0 {
+                    return false;
+                }
+                // [MODEL CAN-02] Freeze, module disable and soft reset
+                // acknowledge synchronously, without clock crossing delay.
+                let mut ctl = next & 0xd0a7_333f;
+                if bits & RESET != 0 {
+                    ctl = (ctl & MDIS) | 0x5080_000f;
+                    self.pending_tx = 0;
+                    self.locked = None;
+                    self.waiting = None;
+                    self.serviced = 0;
+                    self.timer.set(0, now);
+                    for off in [8, 28, 32, 36, 40, 44, 48] {
+                        r.put(p + off, 0);
+                    }
+                    self.sync_irq(r, irq);
+                }
+                if ctl & MDIS != 0 {
+                    ctl |= NOT_READY | LOW_POWER
+                } else if ctl & (FREEZE | HALT) == (FREEZE | HALT) {
+                    ctl |= NOT_READY | FREEZE_ACK
+                }
+                r.put(p, ctl);
+            }
+            4 => r.put(p, next & 0xffff_fcff),
+            8 => {
+                let value = (u32::from(self.timer.at(now)) & !mask) | bits;
+                self.timer.set(value as u16, now);
+                r.put(p, value & 65535);
+            }
+            28 => {
+                if r.word(self.base) & FREEZE_ACK != 0 {
+                    r.put(p, next & 65535)
+                }
+            }
+            32 => r.put(p, old & !(bits & 7)),
+            36 | 40 => {
+                r.put(p, next);
+                self.sync_irq(r, irq);
+            }
+            44 | 48 => {
+                r.put(p, old & !bits);
+                self.sync_irq(r, irq);
+            }
+            offset @ 128..=0x47f => {
+                r.put(p, next);
+                if a & 15 == 0 {
+                    self.control_written(r, irq, (offset - 128) / 16, now);
+                }
+            }
+            _ => r.put(p, next),
         }
-        let id = u32::from(f.id()) << 18;
-        // [MODEL CAN-02] This revision models standard mailbox reception.
-        // Consult the programmed filters, never the application image.
-        for i in 0..64u32 {
-            let p = MB + i * 16;
-            if (r.word(p) >> 24) & 15 != 4 {
-                continue;
-            }
-            let filter = r.word(p + 4);
-            let mask = r.word(BASE + 0x880 + i * 4) & 0x1ffc0000;
-            let bit = 1 << (i & 31);
-            let flags = BASE + if i < 32 { 48 } else { 44 };
-            let enable = r.word(flags - 8) & bit != 0;
-            if ((filter ^ id) & if enable { mask } else { 0x1ffc0000 }) != 0 {
-                continue;
-            }
-            if r.word(flags) & bit != 0 {
-                continue;
-            }
-            let bytes = f.padded();
-            self.received.push((p, flags, bit, filter));
-            r.put(
-                p,
-                0x02000000 | ((f.data().len() as u32) << 16) | ((now / 128) as u32 & 65535),
-            );
-            r.put(p + 4, id);
-            r.put(p + 8, u32::from_be_bytes(bytes[..4].try_into().unwrap()));
-            r.put(p + 12, u32::from_be_bytes(bytes[4..].try_into().unwrap()));
-            r.put(flags, r.word(flags) | bit);
-            if enable {
-                irq.pulse(if i < 32 { 88 } else { 93 })
-            }
-            return true;
-        }
-        false
+        true
     }
-    pub(super) fn unlock(&mut self, r: &mut Registers) {
-        self.received.retain(|&(p, flags, bit, filter)| {
-            if r.word(flags) & bit != 0 {
-                return true;
+    fn record(&mut self, outcome: Outcome) {
+        match outcome {
+            Outcome::Received | Outcome::Deferred => self.stats.received += 1,
+            Outcome::Overrun => {
+                self.stats.received += 1;
+                self.stats.overruns += 1;
             }
-            if r.word(p) >> 24 & 15 == 2 {
-                r.put(p, 0x04000000);
-                r.put(p + 4, filter)
-            }
-            false
-        });
-    }
-    pub(super) fn deadline(&self) -> u64 {
-        self.tx
-            .iter()
-            .map(|(_, due)| *due)
-            .min()
-            .unwrap_or(u64::MAX)
-    }
-    pub(super) fn start(&mut self, r: &Registers, p: u32, now: u64) {
-        self.tx.retain(|(addr, _)| *addr != p);
-        if r.word(p) >> 24 & 15 == 12 {
-            // [MODEL CAN-03] 500 kbit/s nominal duration per mailbox. No wire
-            // contention, receiver ACK failure, retransmission or bus-off yet.
-            let length = (r.word(p) >> 16 & 15).min(8);
-            self.tx.push((p, now + u64::from(55 + 9 * length) * 128));
+            Outcome::Unmatched => self.stats.filtered += 1,
+            Outcome::RateMismatch => self.stats.timing_errors += 1,
+            Outcome::Sent | Outcome::Loopback => self.stats.transmitted += 1,
+            Outcome::Inactive => {}
         }
     }
-    pub(super) fn advance(
+    fn finish(&mut self, r: &mut Registers, irq: &mut Interrupts, tx: Transmission) -> Outcome {
+        self.last_match = None;
+        self.last_rx_tick = tx.end;
+        if !self.running(r) {
+            return Outcome::Inactive;
+        }
+        let loopback = r.word(self.base + 4) & (1 << 12) != 0;
+        match tx.sender {
+            Sender::Controller(i) => {
+                let p = self.slot(i.into());
+                let cs = r.word(p);
+                if cs >> 24 & 15 != 12 {
+                    return Outcome::Inactive;
+                }
+                r.put(p, (cs & 0xf0ff0000) | 0x08000000 | u32::from(self.stamp));
+                self.flag(r, irq, i.into());
+                if !loopback && tx.rate != self.timer.rate {
+                    return Outcome::RateMismatch;
+                }
+                if loopback || r.word(self.base) & NO_SELF == 0 {
+                    self.accept(r, irq, tx.frame, self.stamp);
+                }
+                if loopback {
+                    Outcome::Loopback
+                } else {
+                    Outcome::Sent
+                }
+            }
+            _ if loopback => Outcome::Inactive,
+            _ if tx.rate != self.timer.rate => Outcome::RateMismatch,
+            _ => self.accept(r, irq, tx.frame, self.stamp),
+        }
+    }
+    pub fn advance(
         &mut self,
         r: &mut Registers,
         irq: &mut Interrupts,
         now: u64,
-    ) -> Vec<Frame> {
-        let mut out = Vec::new();
-        self.tx.retain(|&(p, due)| {
-            if due > now {
-                return true;
+        out: &mut Vec<Traffic>,
+    ) {
+        while self.deadline() <= now && self.deadline() != NEVER {
+            let at = self.deadline();
+            if let Some(tx) = self.wire.release(at) {
+                let outcome = self.finish(r, irq, tx);
+                self.record(outcome);
+                out.push(Traffic {
+                    channel: self.channel,
+                    transfer: tx,
+                    controller_hz: self.timer.rate,
+                    mailbox: match tx.sender {
+                        Sender::Controller(i) => Some(i),
+                        _ => self.last_match,
+                    },
+                    outcome,
+                });
+                if self.pending_tx != 0 || self.wire.pending() != 0 {
+                    self.request(at);
+                }
+            } else {
+                self.start = NEVER;
+                let candidate = self.candidate(r);
+                if let Some(tx) = self.wire.start(at, candidate) {
+                    self.stamp = self
+                        .timer
+                        .at(at.saturating_add(REFERENCE_HZ.div_ceil(u64::from(tx.rate))));
+                    if let Sender::Controller(i) = tx.sender {
+                        self.pending_tx &= !(1u64 << i);
+                    }
+                }
             }
-            let cs = r.word(p);
-            if (cs >> 24) & 15 != 12 || r.word(BASE) & 0x89000000 != 0 {
-                return false;
-            }
-            let id = r.word(p + 4) >> 18;
-            let bytes =
-                ((u64::from(r.word(p + 8)) << 32) | u64::from(r.word(p + 12))).to_be_bytes();
-            if let Ok(f) = Frame::new(id as u16, &bytes[..((cs >> 16 & 15) as usize).min(8)]) {
-                out.push(f)
-            }
-            r.put(
-                p,
-                (cs & 0xf0ff0000) | 0x08000000 | ((now / 128) as u32 & 65535),
-            );
-            let i = (p - MB) / 16;
-            let bit = 1 << (i & 31);
-            let flags = BASE + if i < 32 { 48 } else { 44 };
-            r.put(flags, r.word(flags) | bit);
-            if r.word(flags - 8) & bit != 0 {
-                irq.pulse(if i < 32 { 88 } else { 93 })
-            }
-            false
-        });
-        out
+        }
     }
 }

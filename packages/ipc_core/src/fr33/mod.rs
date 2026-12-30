@@ -84,7 +84,7 @@ impl Board {
         self.initialize_pins();
         self.schedule();
     }
-    fn schedule(&mut self) {
+    pub(crate) fn schedule(&mut self) {
         self.next = self
             .mcu
             .deadline()

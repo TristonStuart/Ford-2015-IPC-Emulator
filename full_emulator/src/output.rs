@@ -39,6 +39,19 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    for channel in ipc_core::Channel::ALL {
+        let bus = p.can_stats(channel);
+        println!(
+            "CAN{}   {} bit/s   wire {}   {} RX   {} TX   {} overruns   {} rate mismatches",
+            channel as u8,
+            bus.rate,
+            bus.wire_rate,
+            bus.received,
+            bus.transmitted,
+            bus.overruns,
+            bus.timing_errors
+        );
+    }
     let s = p.sound_signal(m.cycles());
     if s.mode != 0 || s.edges != 0 || s.completions != 0 {
         let pads = (0..133)
@@ -222,4 +235,47 @@ pub fn screen(frame: &Framebuffer, path: &Path) -> io::Result<()> {
         }
     }
     f.flush()
+}
+
+pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
+    let mut out = BufWriter::new(File::create_new(path)?);
+    writeln!(
+        out,
+        "start_tick,end_tick,channel,sender,wire_bps,controller_bps,id,format,rtr,dlc,data,mailbox,outcome"
+    )?;
+    for event in bench.traffic.as_deref().unwrap_or_default() {
+        let tx = event.transfer;
+        let f = tx.frame;
+        let format = if f.is_extended() {
+            "extended"
+        } else {
+            "standard"
+        };
+        let sender = match tx.sender {
+            ipc_core::Sender::Controller(_) => "ipc",
+            ipc_core::Sender::Vehicle => "vehicle",
+            ipc_core::Sender::Adapter => "adapter",
+        };
+        write!(
+            out,
+            "{},{},{},{sender},{},{},{:#x},{format},{},{},",
+            tx.start,
+            tx.end,
+            event.channel as u8,
+            tx.rate,
+            event.controller_hz,
+            f.id(),
+            u8::from(f.is_remote()),
+            f.dlc()
+        )?;
+        for b in f.data() {
+            write!(out, "{b:02X}")?;
+        }
+        write!(out, ",")?;
+        if let Some(n) = event.mailbox {
+            write!(out, "{n}")?;
+        }
+        writeln!(out, ",{:?}", event.outcome)?;
+    }
+    out.flush()
 }

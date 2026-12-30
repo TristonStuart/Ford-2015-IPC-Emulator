@@ -19,11 +19,12 @@ mod timers;
 mod wakeup;
 mod watchdog;
 
-use can::Frame;
+use can::{Channel, Frame, Node, Outcome, Traffic};
 pub use clocks::{ClockConfig, REFERENCE_HZ};
 pub use dma::Transfer;
 use e200::{Access, BusFault, FaultKind, Width};
 pub use emios::ChannelState as EmiosChannel;
+pub use flexcan::Statistics as CanStatistics;
 pub use mode_entry::ClockPhase;
 use registers::*;
 pub use sgl::Signal as SoundSignal;
@@ -55,6 +56,7 @@ pub enum ResetCause {
 pub struct Tick {
     pub frame_due: bool,
     pub transmitted: Vec<Frame>,
+    pub traffic: Vec<Traffic>,
 }
 
 pub struct Peripherals {
@@ -70,7 +72,7 @@ pub struct Peripherals {
     sound: sgl::Sound,
     display: dcu::ScanClock,
     stepper: stepper::Stepper,
-    can: flexcan::FlexCan,
+    can: [flexcan::Port; 2],
     mode: Coverage,
     pub unmodeled: BTreeMap<u32, Hits>,
     /// Bus errors from the selected device map, separate from unknown MMIO.
@@ -96,7 +98,7 @@ impl Peripherals {
             sound: Default::default(),
             display: Default::default(),
             stepper: Default::default(),
-            can: Default::default(),
+            can: Channel::ALL.map(flexcan::Port::new),
             mode,
             unmodeled: Default::default(),
             transfer_errors: Default::default(),
@@ -135,9 +137,13 @@ impl Peripherals {
         let counts = std::mem::take(&mut self.unmodeled);
         let errors = std::mem::take(&mut self.transfer_errors);
         let dma = self.dma_count;
+        let rates = self.can.each_ref().map(|port| port.stats().wire_rate);
         let analog = self.adc.inputs;
         let disable = self.disable;
         *self = Self::new(self.mode);
+        for (port, rate) in self.can.iter_mut().zip(rates) {
+            port.set_rate(rate);
+        }
         self.adc.inputs = analog;
         self.disable = disable;
         disable.restore(&mut self.r);
@@ -180,6 +186,12 @@ impl Peripherals {
     pub fn peek_at(&self, a: u32, w: Width, now: u64) -> Option<u32> {
         if (emios::BASE..emios::END).contains(&a) {
             return self.emios.read(a, w, now).ok();
+        }
+        if (flexcan::FIRST..flexcan::END).contains(&a)
+            && (a & 0x3ffc) == 8
+            && flexcan::handles(a, w)
+        {
+            return Some(self.can[flexcan::index(a)].timer_value(a, w, now));
         }
         if timers::handles(a, w) {
             Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
@@ -240,12 +252,6 @@ impl Peripherals {
                 | 0xfffa8104
                 | 0xfffa815c
                 | 0xfffa8160
-                | 0xfffc0000
-                | 0xfffc0020
-                | 0xfffc4000..=0xfffc4013
-                | 0xfffc4020..=0xfffc4033
-                | 0xfffc4080..=0xfffc447f
-                | 0xfffc4880..=0xfffc497f
         );
         if !known {
             self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
@@ -264,6 +270,21 @@ impl Peripherals {
         let sources = self.clocks.profile.emios_clocks(&self.r);
         let sys = self.system_hz();
         self.emios.clocks(&mut self.irq, now, sources, sys);
+        self.sync_can_clocks(now);
+    }
+    fn sync_can_clocks(&mut self, now: u64) {
+        let hz = self.system_hz();
+        let osc = if self.r.word(ME) & 32 != 0 {
+            self.clocks
+                .profile
+                .crystal_hz
+                .map_or(0, std::num::NonZeroU32::get)
+        } else {
+            0
+        };
+        for port in &mut self.can {
+            port.clock(&self.r, hz, osc, now);
+        }
     }
     /// Set a physical input in 10-bit ADC codes. Invalid channels and
     /// out-of-range levels return false and leave the level unchanged.
@@ -360,11 +381,12 @@ impl Peripherals {
         if sgl::handles(a, w) {
             return Ok(self.r.word(a));
         }
+        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
+            return Ok(self.can[flexcan::index(a)].read(&mut self.r, &mut self.irq, a, w, now));
+        }
         self.coverage(a, w, Access::Read, now)?;
         let raw = self.r.read(a, w);
-        if a == 0xfffc400a {
-            self.can.unlock(&mut self.r)
-        }
+
         if w == Width::Half && (0xffe61000..0xffe64000).contains(&a) && a & 2047 <= 4 {
             return Ok(self.stepper.status(&mut self.r, a, now));
         }
@@ -478,6 +500,15 @@ impl Peripherals {
             self.sound.sample(&self.emios, now);
             return Ok(None);
         }
+        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
+            if !self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now) {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            if a & 0x3fff < 8 {
+                self.sync_can_clocks(now)
+            }
+            return Ok(None);
+        }
         self.coverage(a, w, Access::Write, now)?;
         let r = &mut self.r;
         let old = r.read(a, w);
@@ -497,29 +528,6 @@ impl Peripherals {
             r.put(0xfffa815c, r.word(0xfffa815c) & !0x10000)
         }
 
-        if a == 0xfffc0000 || a == 0xfffc4000 {
-            let mut ctl = r.word(a) & !0x02000000;
-            if ctl & 0x80000000 != 0 {
-                ctl |= 0x100000
-            } else {
-                ctl &= !0x100000
-            }
-            if ctl & 0x10000000 != 0 {
-                ctl |= 0x09000000
-            } else {
-                ctl &= !0x09000000
-            }
-            r.put(a, ctl);
-        }
-        if w == Width::Word && matches!(a, 0xfffc4020 | 0xfffc0020) {
-            r.set(a, w, old & !(v & 7))
-        }
-        if matches!(a & 0x3fff, 0x30 | 0x2c) && (0xfffc0000..0xfffc8000).contains(&a) {
-            r.set(a, w, old & !v)
-        }
-        if (0xfffc4080..0xfffc4480).contains(&a) && a & 15 == 0 {
-            self.can.start(r, a, now)
-        }
         if (TCD..TCD + 0x400).contains(&a) && (a + w as u32 - TCD) % 32 == 0 && v & 1 != 0 {
             return Transfer::start(r, ((a - TCD) >> 5) as u8).map(Some);
         }
@@ -555,7 +563,21 @@ impl Peripherals {
         self.dma_count += 1;
     }
     pub fn receive(&mut self, f: Frame, now: u64) -> bool {
-        self.can.accept(&mut self.r, &mut self.irq, f, now)
+        self.receive_on(Channel::Can1, f, now)
+    }
+    /// Immediate delivery of a completed frame, for device-level callers.
+    /// Use enqueue for arbitration and timed delivery.
+    pub fn receive_on(&mut self, bus: Channel, f: Frame, now: u64) -> bool {
+        self.can[bus as usize].inject(&mut self.r, &mut self.irq, f, now)
+    }
+    pub fn enqueue(&mut self, bus: Channel, source: Node, f: Frame, now: u64) {
+        self.can[bus as usize].enqueue(source, f, now);
+    }
+    pub fn can_stats(&self, bus: Channel) -> CanStatistics {
+        self.can[bus as usize].stats()
+    }
+    pub fn set_wire_rate(&mut self, bus: Channel, rate: u32) -> bool {
+        self.can[bus as usize].set_rate(rate)
     }
     pub fn deadline(&self) -> u64 {
         self.clocks
@@ -565,7 +587,8 @@ impl Peripherals {
             .min(self.emios.deadline())
             .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
-            .min(self.can.deadline())
+            .min(self.can[0].deadline())
+            .min(self.can[1].deadline())
             .min(self.display.deadline())
     }
     pub fn hardware_vectors(&self) -> bool {
@@ -601,7 +624,18 @@ impl Peripherals {
             }
             self.sound.sample(&self.emios, at);
         }
-        let transmitted = self.can.advance(&mut self.r, &mut self.irq, time);
+        let mut traffic = Vec::new();
+        for port in &mut self.can {
+            port.advance(&mut self.r, &mut self.irq, time, &mut traffic);
+        }
+        if traffic.len() > 1 {
+            traffic.sort_by_key(|e| e.transfer.end);
+        }
+        let transmitted = traffic
+            .iter()
+            .filter(|e| e.channel == Channel::Can1 && e.outcome == Outcome::Sent)
+            .map(|e| e.transfer.frame)
+            .collect();
         let sysclk = self.clocks.domain.at(time);
         self.timers.advance(&mut self.r, &mut self.irq, sysclk);
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
@@ -610,6 +644,7 @@ impl Peripherals {
         Tick {
             frame_due,
             transmitted,
+            traffic,
         }
     }
 }

@@ -29,14 +29,18 @@ fn pit_priority_acknowledgement_and_deadline() {
 fn normal_telemetry_obeys_guest_mailbox_and_payload_length() {
     let mut m = Peripherals::new(Coverage::Strict);
     let base = 0xfffc4000;
+    m.write(base + 4, Word, 0x01ba2043, 0).unwrap();
+    m.write(base, Word, 0x3003f, 0).unwrap();
     let slot = base + 128 + 16 * 41;
+    m.write(base + 0x880 + 4 * 41, Word, 0x1ffc0000, 0).unwrap();
     let id = 42;
     m.write(slot + 4, Word, id << 18, 0).unwrap();
     m.write(slot, Word, 4 << 24, 0).unwrap();
     assert!(!m.receive(Frame::new(43, &[]).unwrap(), 100));
     let f = Frame::new(id as u16, &[1, 2, 3]).unwrap();
     assert!(m.receive(f, 128));
-    assert!(!m.receive(f, 256));
+    m.read(slot, Word, 128).unwrap();
+    assert!(m.receive(f, 256));
     assert_eq!(m.peek(slot + 8, Word), Some(0x01020300));
     assert_eq!(m.peek(base + 44, Word), Some(1 << 9));
     m.write(base + 44, Word, 1 << 9, 260).unwrap();
@@ -47,10 +51,14 @@ fn normal_telemetry_obeys_guest_mailbox_and_payload_length() {
 fn timed_transmit_completes_and_sets_flag() {
     let mut m = Peripherals::new(Coverage::Strict);
     let base = 0xfffc4000;
+    m.write(base + 4, Word, 0x01ba2043, 0).unwrap();
+    m.write(base, Word, 0x3003f, 0).unwrap();
     let slot = base + 128 + 16 * 4;
     m.write(slot + 4, Word, 42 << 18, 0).unwrap();
     m.write(slot + 8, Word, 0x01020300, 0).unwrap();
     m.write(slot, Word, 0x0c030000, 0).unwrap();
+    let start = m.deadline();
+    assert!(m.advance(start).transmitted.is_empty());
     let due = m.deadline();
     assert!(m.advance(due - 1).transmitted.is_empty());
     assert_eq!(

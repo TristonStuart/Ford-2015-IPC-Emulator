@@ -18,6 +18,7 @@ pub struct Event {
     pub reset: Option<ResetCause>,
     pub interrupt: Option<u16>,
     pub transmitted: Vec<Frame>,
+    pub traffic: Vec<can::Traffic>,
 }
 pub struct Machine {
     board: Board,
@@ -109,6 +110,13 @@ impl Machine {
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
         self.board.set_input_pin(pin, high)
     }
+    pub fn enqueue(&mut self, bus: can::Channel, source: can::Node, f: Frame) {
+        self.board.mcu.enqueue(bus, source, f, self.board.now);
+        self.board.schedule();
+    }
+    pub fn set_wire_rate(&mut self, bus: can::Channel, hz: u32) -> bool {
+        self.board.mcu.set_wire_rate(bus, hz)
+    }
     pub fn receive(&mut self, f: Frame) -> bool {
         let accepted = self.board.mcu.receive(f, self.board.now);
         self.received += u64::from(accepted);
@@ -148,6 +156,17 @@ impl Machine {
         // [ASSUMPTION CLOCK-01] Four active system clocks per instruction.
         if let Some(tick) = self.board.tick(4) {
             event.scan = tick.frame_due;
+            self.received += tick
+                .traffic
+                .iter()
+                .filter(|e| {
+                    matches!(
+                        e.outcome,
+                        can::Outcome::Received | can::Outcome::Overrun | can::Outcome::Deferred
+                    )
+                })
+                .count() as u64;
+            event.traffic = tick.traffic;
             event.transmitted = tick.transmitted;
             self.scans += u64::from(event.scan);
         }

@@ -15,7 +15,7 @@ The reference board is the FR33 cluster with a provisional MPC5606S-family model
 | Peripheral access | AJ triggers a [modeled transfer error](emios.md) at `0xC3FA0020`. The first compatibility screen uses 280 unknown addresses and continues past 206 disputed writes. | Confirm silicon response, verify exception and reset timing and check the first remaining unmodeled access at `0xFFFC0004`. |
 | Memory | Raw slots, guest-executed SRAM, serial EEPROM, idle code flash controller status and clearing of error flags. | Flash erase and write timing, ECC, persistence across processes and snapshot/replay of in-flight operations. |
 | Display | Synthetic color bars and reference firmware scanout. The first full-reset and Gauge Detail RGBA images matched the earlier model. | Physical reference measurements and uncommon DCU modes. |
-| CAN | Standard data frame acceptance, interrupts, scheduled transmission, normal parked network and wheel input. | Wire timing, independent bus capture, multiple channel timing and controller fault states. |
+| CAN | Two [timed virtual buses](can.md), standard and extended frames, independent masks, lock and overrun behavior, arbitration and six interrupt groups per controller. | Wire capture, ACK errors, fault states, automatic retry, physical transceiver and receive FIFO. |
 | OBD and desktop | No host diagnostic adapter or graphical app in this checkpoint. | Planned separate adapter and host modules. No claim of diagnostic, programming or recovery compatibility. |
 
 ## Sources and interpretation

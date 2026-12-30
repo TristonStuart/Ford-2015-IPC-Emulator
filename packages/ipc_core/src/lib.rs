@@ -6,3 +6,5 @@ pub use mpc5606s::{ClockConfig, ClockPhase, Coverage, REFERENCE_HZ, ResetCause};
 /// Reference time, independent of CPU frequency.
 pub const CYCLES_PER_MS: u64 = REFERENCE_HZ / 1000;
 pub use e200::{Exception, ExceptionEntry, StepError as ExecutionError};
+
+pub use can::{Channel, Frame, Node, Outcome, Sender, Traffic};

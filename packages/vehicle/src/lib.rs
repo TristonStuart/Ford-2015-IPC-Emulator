@@ -56,7 +56,9 @@ impl Vehicle {
             .or_else(|| self.restraints(phase))
     }
     pub fn observe(&mut self, f: Frame) {
-        if self.bcm_online
+        if !f.is_extended()
+            && !f.is_remote()
+            && self.bcm_online
             && f.id() == 0x30a
             && let Some(byte) = f.data().first()
         {

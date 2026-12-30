@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-29 · Two timed FlexCAN banks
+
+CAN0 and CAN1 now have independent message buffers, interrupts, masks and clocks. The virtual network includes ID arbitration, CRC-dependent stuffing, intermission and a passive CSV trace. The previous implementation used different receive filters depending on the interrupt mask. Mailbox acceptance now follows the programmed acceptance masks. See [CAN timing and observations](can.md).
+
+On the AJ/RH compatibility run CAN1 received 2,529 frames including 39 startup overruns and transmitted 221 by the first populated screen. There was one rate mismatch during clock switching. The MMIO report fell from 280 to 203 unknown addresses with the same 206 disputed transfer errors. The earlier screen and three menu captures still match byte-for-byte. Traced, paced and free-running captures agreed on first LCD, PWM and CAN results. Three 10-second idle extensions ran at 2.58–2.65×. No physical link was attached.
+
 ## 2026-12-29 · Transfer errors through the core and reset controller
 
 **Change.** Modeled precise instruction and data storage exceptions, machine check, critical return and checkstop. A missing hardware implementation remains a host error. Added RGM checkstop reset and preserved the last failing PC, MSR, tick and bus response for inspection.

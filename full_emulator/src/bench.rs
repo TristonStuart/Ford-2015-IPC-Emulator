@@ -33,6 +33,8 @@ pub struct Bench {
     pub trace: Option<Trace>,
     pub display: Option<Framebuffer>,
     pub pacing: Pacing,
+    /// Opt-in passive log. Streaming hosts drain it between execution slices.
+    pub traffic: Option<Vec<ipc_core::Traffic>>,
     pub sent: u64,
     pub first_lcd: Option<u64>,
     next_sample: u64,
@@ -47,6 +49,7 @@ impl Bench {
             trace: None,
             display: None,
             pacing: Pacing::Free,
+            traffic: None,
             sent: 0,
             first_lcd: None,
             next_sample: 0,
@@ -98,7 +101,7 @@ impl Bench {
                         m.drive_pin(0x7d, v.ignition && v.speed_centi_kph != 0)
                     }
                     if let Some(f) = v.frame(ms) {
-                        m.receive(f);
+                        m.enqueue(ipc_core::Channel::Can1, ipc_core::Node::Vehicle, f);
                     }
                 }
                 self.pacing.wait(m.cycles());
@@ -112,6 +115,11 @@ impl Bench {
                 self.sample_clock();
             }
             let m = &self.machine;
+            if let Some(traffic) = &mut self.traffic
+                && !event.traffic.is_empty()
+            {
+                traffic.extend(event.traffic);
+            }
             for frame in event.transmitted {
                 self.sent += 1;
                 if let Some(car) = &mut self.vehicle {
