@@ -1,0 +1,43 @@
+# Reference AJ/RH. Use generated modules and the 10-second quiet interval.
+run 4500
+set rpm 800
+set belt 1
+run 3500
+capture idle
+expect populated == 1
+set rpm 0
+set ignition 0
+break standby
+run 150000
+expect stopped == standby
+expect standby == 1
+expect hz == 0
+expect hasLCD == 0
+capture asleep
+run 300000
+expect tick > @asleep
+expect ops == @asleep
+expect scans == @asleep
+expect irq == @asleep
+expect rows == 0
+capture quiet
+
+# CAN0 is not assigned a wake input on the FR33 experiment.
+send 0 s 123 1122
+run 4
+expect standby == 1
+break reset
+set ignition 1
+run 200
+expect stopped == reset
+expect reset == StandbyWake
+expect wakeFlags == 0x20
+expect ops == @asleep
+capture wake
+set rpm 800
+run 8200
+expect populated == 1
+expect m0 == @idle
+expect m3 == @idle
+expect resets == 1
+capture resumed

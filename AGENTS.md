@@ -2,7 +2,7 @@
 
 Read [development log](docs/development_log.md), [architecture](docs/architecture.md) and [restrictions](docs/restrictions.md) before editing. The priorities are fidelity, speed, readable modular code and simple setup.
 
-1. Start with `cargo test --workspace --locked --offline`. Use the synthetic VLE ROM in [synthetic.rs](full_emulator/src/synthetic.rs) for basic regressions.
+1. Start with `cargo test --workspace --locked --offline`. Use the synthetic VLE ROM in [synthetic.rs](full_emulator/src/synthetic.rs) for basic regressions. Run [the public scenarios](docs/scenarios.md) with the corresponding inputs. The synthetic LCD case needs no private files.
 2. Keep CPU behavior independent of the board, vehicle, GUI, filenames, hashes and known firmware addresses. Put address labels in [debugger](packages/debugger/src/symbols.rs). Observing a state must not change it. Preserve distinct full reset and application-only boot paths.
 3. Never make a test pass by patching an image, changing a guest branch, replacing a response, injecting LCD pixels, or deriving virtual senders from the target under test. Distinguish host budget, missing hardware model, guest exception and guest reset.
 4. Maintain accuracy records. Use the specific marker taxonomy in [the register](docs/restrictions.md) at each decision point, and keep IDs synchronized with the document. Explain the actual origin, observable consequence, affected source and test impact. A deliberate exclusion needs a design note. An implementation choice is not evidence about OEM hardware.

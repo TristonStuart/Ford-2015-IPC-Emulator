@@ -2,9 +2,11 @@
 
 This is an offline FT-style adapter implementation for the simulated CAN wires. It identifies itself as virtual. The Rust package parses serial commands and observes completed frames. There is no canned IPC reply, PCM diagnostic responder or host diagnostic service allowlist. The selected network, client filters, frame format and emulated firmware determine what reaches the client.
 
+For a reference test without a serial client, use the [in-process scenario](scenarios.md#select-a-reference-run).
+
 ## Attach a local client on Mac
 
-1. Start the emulator and press the ignition button. For the local development profile use Compatibility to reach AJ, or start Strict with a PBL alone to test that path independently.
+1. Start the emulator and press the ignition button. For an AJ reference run use the [Unused slots experiment](board_profiles.md), or start Strict with a PBL alone to test that path independently.
 2. Open **View → Hardware Monitor** (⌘D) and select **Open serial**. Copy the displayed path. Leave the app running. Dismissing the monitor keeps the port open.
 3. Open that exact path in a local serial client in raw mode at 115200, 8 data bits, no parity, one stop bit, no flow control or terminal echo. The adapter starts in text mode. Send `ATI` or `DXI` followed by a carriage return to check the adapter connection.
 4. Use **Close serial** to release the pseudo-terminal. The path can change when reopened. A session restore closes the live client connection. Pausing the bench pauses CAN time and adapter response deadlines.

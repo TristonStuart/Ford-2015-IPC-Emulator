@@ -1,0 +1,55 @@
+# AJ/RH reference with Purple selected at cold boot. Use --led-pair.
+# The captures in this scenario include private EEPROM bytes.
+set dimmer 12
+run 3600
+set rpm 850
+set belt 1
+set parking 1
+tap ok
+run 1800
+tap up
+tap right
+tap down
+tap right
+tap right
+chip physical
+run 3300
+capture initial
+expect nacks == 0
+expect ledGroup0 == 120
+expect red0 > 0
+expect blue0 > 0
+expect white0 == 0
+save
+
+# Down and OK from Purple selects Blue on the reference profile.
+tap down
+tap ok
+chip physical
+run 3000
+capture blue
+expect red0 == 0
+expect blue0 > @initial.blue0
+expect blue1 > @initial.blue1
+expect lcd != @initial
+expect chip != @initial
+
+set dimmer 1
+run 1000
+capture dimmed
+expect ledGroup0 == 4
+expect blue0 < @blue
+expect blue1 < @blue
+
+# White has its own MCU timer channels.
+restore
+tap up
+tap up
+tap ok
+run 3000
+capture white
+expect white0 > 0
+expect white1 > 0
+expect blue0 == 0
+expect green0 == 0
+expect red0 == 0

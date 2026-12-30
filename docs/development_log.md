@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Text tests and an embedded Rust client
+
+[Seven portable scenarios](scenarios.md) passed 82 checks with the corresponding synthetic or private inputs. They cover the nominal LCD, first strict reset, pressure and supply changes, lighting and EEPROM, acknowledgement loss and restoration, a virtual adapter response, standby and wake. The virtual adapter case also passed with the PBL alone. A deliberate model failure requires an expectation for the affected reply. A regression caught the case where adding `quit` lost that acknowledgement. All 336 workspace tests passed.
+
+[Session::submit](../full_emulator/src/session/mod.rs) now drives the command parser for both the desktop protocol and the CLI scripts. The typed reply and serialized replies matched byte for byte in the synthetic integration check. Checkpoint state excludes captures, host writers and serial clients.
+
 ## 2026-12-30 · Gauge inputs and supply behavior
 
 Added [independent PCM and board inputs](sensors.md) alongside live hardware scanout on the Signals page. All 331 tests passed. Raw ADC 36 changes stopped and restored panel scans while the CPU ran. The firmware interpreted both fuel senders independently. Five cold trials changed the reported range and winding position consistently. The guest produced the low-oil-pressure warning, the separate acknowledgement state, the temperature readings, and the two idle notices. Both overpressure and vacuum used the guest gauge. No graphic, text or warning is injected.
@@ -214,7 +220,7 @@ On the AJ/RH compatibility run CAN1 received 2,529 frames including 39 startup o
 
 ## 2026-12-29 · eMIOS and sound logic
 
-**Strict boot result.** The original PBL still reaches AJ application main. After 635,719 retired instructions, the next word store targets `0xC3FA0020` at PC `0x000884EE`. That slot is absent in the provisional device map. The host returns `TransferError` before the store retires. The [map discrepancy](emios.md#why-strict-mode-stops) and missing e200 exception delivery remain open. No physical bus error has been observed.
+**Strict boot result.** The original PBL still reaches AJ application main. After 635,719 retired instructions, the next word store targets `0xC3FA0020` at PC `0x000884EE`. That slot is absent in the provisional device map. The host returns `TransferError` before the store retires. The [map discrepancy](emios.md#why-strict-mode-restarts) and missing e200 exception delivery remain open. No physical bus error has been observed.
 
 **What changed**
 

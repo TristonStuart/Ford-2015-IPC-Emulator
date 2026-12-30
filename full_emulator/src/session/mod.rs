@@ -41,58 +41,66 @@ impl Runtime {
         }
     }
 }
-pub fn serve(bench: Bench, reader: impl BufRead, writer: impl Write) -> Result<(), String> {
-    serve_recorded(bench, reader, writer, None).map(|_| ())
+pub use packet::Reply;
+/// A host can drive exactly the same state machine as the stdin worker
+/// without opening a process or decoding a binary packet.
+pub enum Update<'a> {
+    Pending,
+    Quit,
+    Reply(Reply<'a>),
 }
-/// A streaming report captures completed attempts from both wires at
-/// each reply boundary. The writer is external to guest checkpoints.
-pub fn serve_recorded(
-    mut bench: Bench,
-    reader: impl BufRead,
-    mut writer: impl Write,
-    mut report: Option<&mut dyn Write>,
-) -> Result<Bench, String> {
-    if let Some(output) = report.as_mut() {
-        ipc_core::write_can_csv(output, &[], true)
-            .and_then(|()| output.flush())
-            .map_err(|e| format!("CAN report: {e}"))?;
+pub struct Session {
+    runtime: Runtime,
+    saved: Option<Runtime>,
+    last_scan: Option<u64>,
+    // These are host requests, deliberately outside the checkpoint.
+    chip_request: Option<Snapshot>,
+    csv: bool,
+}
+impl Session {
+    pub fn new(mut bench: Bench) -> Self {
+        bench.traffic = Some(Vec::new());
+        Self {
+            runtime: Runtime {
+                bench,
+                wheel: Default::default(),
+                failure: None,
+            },
+            saved: None,
+            last_scan: None,
+            chip_request: None,
+            csv: false,
+        }
     }
-    bench.traffic = Some(Vec::new());
-    let mut runtime = Runtime {
-        bench,
-        wheel: Default::default(),
-        failure: None,
-    };
-    let mut saved = None;
-    let mut last_scan = None;
-    // Export requests belong to the host. Restoring a guest checkpoint
-    // cannot replay an earlier file request.
-    let mut chip_request = None;
-    let mut csv = false;
-    for line in reader.lines() {
-        let line = line.map_err(|e| e.to_string())?;
+    pub fn bench(&self) -> &Bench {
+        &self.runtime.bench
+    }
+    pub fn into_bench(self) -> Bench {
+        self.runtime.bench
+    }
+    pub fn submit(&mut self, line: &str) -> Result<Update<'_>, String> {
         let parts: Vec<_> = line.split_ascii_whitespace().collect();
         match parts.as_slice() {
-            [] => continue,
-            ["quit"] => break,
+            [] => {}
+            ["quit"] => return Ok(Update::Quit),
             ["save"] => {
-                let mut copy = runtime.clone();
+                let mut copy = self.runtime.clone();
                 copy.bench.traffic = Some(Vec::new());
                 // A live serial peer is external to the saved board.
                 copy.bench.adapter = None;
-                saved = Some(copy);
+                self.saved = Some(copy);
             }
             ["restore"] => {
-                runtime = saved.clone().ok_or("no checkpoint")?;
-                last_scan = None;
+                self.runtime = self.saved.clone().ok_or("no checkpoint")?;
+                self.last_scan = None;
             }
-            ["lcd"] => last_scan = None,
-            ["csv"] => csv = true,
+            ["lcd"] => self.last_scan = None,
+            ["csv"] => self.csv = true,
             ["chip", polarity] => {
-                if chip_request.is_some() {
+                if self.chip_request.is_some() {
                     return Err("one chip request per reply".into());
                 }
-                chip_request = Some(match *polarity {
+                self.chip_request = Some(match *polarity {
                     "physical" => Snapshot::Eeprom(images::Encoding::Physical),
                     "logical" => Snapshot::Eeprom(images::Encoding::Logical),
                     "dflash" => Snapshot::DataFlash,
@@ -100,10 +108,10 @@ pub fn serve_recorded(
                 });
             }
             ["ft", "open"] => {
-                runtime.bench.adapter = Some(Box::default());
-                runtime.bench.rate_rejections = 0;
+                self.runtime.bench.adapter = Some(Box::default());
+                self.runtime.bench.rate_rejections = 0;
             }
-            ["ft", "close"] => runtime.bench.adapter = None,
+            ["ft", "close"] => self.runtime.bench.adapter = None,
             ["ft", data] => {
                 if !data.is_ascii() || !data.len().is_multiple_of(2) {
                     return Err("invalid FT bytes".into());
@@ -113,28 +121,58 @@ pub fn serve_recorded(
                     .map(|i| u8::from_str_radix(&data[i..i + 2], 16))
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|_| "invalid FT bytes")?;
-                runtime.bench.serial_input(&bytes)?;
+                self.runtime.bench.serial_input(&bytes)?;
             }
             _ => {
-                if runtime.command(&parts)? {
-                    if let Some(output) = report.as_mut() {
-                        let events = runtime.bench.traffic.as_deref().unwrap_or_default();
-                        ipc_core::write_can_csv(output, events, false)
-                            .and_then(|()| output.flush())
-                            .map_err(|e| format!("CAN report: {e}"))?;
-                    }
-                    runtime
+                if self.runtime.command(&parts)? {
+                    let reply = self
+                        .runtime
                         .packet(
-                            &mut writer,
-                            &mut last_scan,
-                            saved.is_some(),
-                            chip_request.take(),
-                            std::mem::take(&mut csv),
+                            &mut self.last_scan,
+                            self.saved.is_some(),
+                            self.chip_request.take(),
+                            std::mem::take(&mut self.csv),
                         )
                         .map_err(|e| e.to_string())?;
+                    return Ok(Update::Reply(reply));
                 }
             }
         }
+        Ok(Update::Pending)
     }
-    Ok(runtime.bench)
+}
+
+pub fn serve(bench: Bench, reader: impl BufRead, writer: impl Write) -> Result<(), String> {
+    serve_recorded(bench, reader, writer, None).map(|_| ())
+}
+/// A streaming report captures completed attempts from both wires at
+/// each reply boundary. The writer is external to guest checkpoints.
+pub fn serve_recorded(
+    bench: Bench,
+    reader: impl BufRead,
+    mut writer: impl Write,
+    mut report: Option<&mut dyn Write>,
+) -> Result<Bench, String> {
+    if let Some(output) = report.as_mut() {
+        ipc_core::write_can_csv(output, &[], true)
+            .and_then(|()| output.flush())
+            .map_err(|e| format!("CAN report: {e}"))?;
+    }
+    let mut session = Session::new(bench);
+    for line in reader.lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        match session.submit(&line)? {
+            Update::Pending => {}
+            Update::Quit => break,
+            Update::Reply(reply) => {
+                if let Some(output) = report.as_mut() {
+                    ipc_core::write_can_csv(output, &reply.traffic, false)
+                        .and_then(|()| output.flush())
+                        .map_err(|e| format!("CAN report: {e}"))?;
+                }
+                reply.write_to(&mut writer).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(session.into_bench())
 }

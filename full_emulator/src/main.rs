@@ -1,6 +1,7 @@
 //! The first host is a headless bench. Run without images for a synthetic scan.
 mod load;
 mod output;
+mod scenario;
 use debugger::{AJ_SYMBOLS, Trace};
 use full_emulator::{Bench, Pacing, Progress, synthetic};
 use images::{Boot, Encoding, ImageSet, Slot};
@@ -27,6 +28,8 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --compat                 Log unknown MMIO and keep running through transfer errors
                            Strict mode delivers transfer errors and stops on unknown MMIO
   --session                Drive the bench over standard input and output
+  --scenario FILE          Run a text session with captures and expectations
+  --artifacts DIR          Create a new local scenario report directory
   --silent                 No virtual vehicle
   --quiet-after-ms N|never Simulated module delay after key-off (default 10000)
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
@@ -76,6 +79,8 @@ fn run() -> Result<(), String> {
     let mut chip_outputs = Vec::new();
     let mut data_output = None;
     let mut session = false;
+    let mut scenario_path = None;
+    let mut artifacts = None;
     let mut target = None;
     let mut history = 0;
     let mut cache = true;
@@ -126,6 +131,18 @@ fn run() -> Result<(), String> {
             "--as-built" | "--eeprom-physical" => Slot::Eeprom(Encoding::Physical),
             "--application-only" => {
                 mode = Boot::Application;
+                continue;
+            }
+            "--scenario" => {
+                if scenario_path.replace(PathBuf::from(value()?)).is_some() {
+                    return Err("use one --scenario".into());
+                }
+                continue;
+            }
+            "--artifacts" => {
+                if artifacts.replace(PathBuf::from(value()?)).is_some() {
+                    return Err("use one --artifacts directory".into());
+                }
                 continue;
             }
             "--session" => {
@@ -379,6 +396,18 @@ fn run() -> Result<(), String> {
         load::insert(&mut images, role, &path, flag == "--as-built")?;
         real = true;
     }
+    if artifacts.is_some() && scenario_path.is_none() {
+        return Err("--artifacts requires --scenario".into());
+    }
+    if scenario_path.is_some() {
+        if session {
+            return Err("choose --session or --scenario".into());
+        }
+        if duration.is_some() || budget.is_some() || until || idle != 0 || !keys.is_empty() {
+            return Err("put run, step and wheel commands in the scenario".into());
+        }
+        session = true;
+    }
     if budget.is_some() && duration.is_some() {
         return Err("choose either --steps or --run-ms".into());
     }
@@ -408,7 +437,7 @@ fn run() -> Result<(), String> {
     if (silent || external_only) && (idle != 0 || !keys.is_empty()) {
         return Err("wheel and idle inputs require the virtual vehicle".into());
     }
-    if real && !session {
+    if real && (!session || scenario_path.is_some()) {
         for slot in [
             Slot::Pbl,
             Slot::Application,
@@ -483,7 +512,7 @@ fn run() -> Result<(), String> {
         bench.machine.attach_i2c(index, address, [0; 256]);
         eprintln!("Model  [I2C-01] Synthetic register device on I2C{index} at {address:#04x}");
     }
-    if session && trace_clocks {
+    if session && scenario_path.is_none() && trace_clocks {
         return Err("use session metadata for clock observations".into());
     }
     if trace_clocks {
@@ -524,17 +553,54 @@ fn run() -> Result<(), String> {
         return Err("--quiet-after-ms requires the virtual vehicle".into());
     }
     if session {
+        let source = scenario_path
+            .as_ref()
+            .map(|path| {
+                if path == std::path::Path::new("-") {
+                    std::io::read_to_string(std::io::stdin().lock())
+                } else {
+                    std::fs::read_to_string(path)
+                }
+            })
+            .transpose()
+            .map_err(|e| format!("scenario input: {e}"))?;
+        let files = artifacts
+            .as_deref()
+            .map(scenario::Artifacts::create)
+            .transpose()
+            .map_err(|e| format!("choose a new artifact directory: {e}"))?;
+        let mut verdict = Ok(());
         let mut stream = can_log
             .as_ref()
             .map(|p| output::private_output(p).map(std::io::BufWriter::new))
             .transpose()
             .map_err(|e| format!("CAN report: {e}"))?;
-        let last = full_emulator::session::serve_recorded(
-            bench,
-            std::io::stdin().lock(),
-            std::io::stdout().lock(),
-            stream.as_mut().map(|s| s as &mut dyn std::io::Write),
-        )?;
+        let report = stream.as_mut().map(|s| s as &mut dyn std::io::Write);
+        let last = if let Some(source) = source {
+            if trace {
+                bench.trace = Some(Trace::new(AJ_SYMBOLS))
+            }
+            if let Some(rate) = rate {
+                bench.pacing = Pacing::paced(rate, 0)?
+            }
+            println!("Scenario   {mode:?}   {coverage:?}   {}", timing.name());
+            let (last, result) = scenario::run(bench, &source, files, report);
+            verdict = result;
+            last
+        } else {
+            full_emulator::session::serve_recorded(
+                bench,
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+                report,
+            )?
+        };
+        if scenario_path.is_some() {
+            output::report(&last);
+            if last.debug.hit().is_some() || history > 0 {
+                output::debug(&last)
+            }
+        }
         if let Some(path) = mmio {
             output::mmio(&last, &path).map_err(|e| format!("MMIO export: {e}"))?
         }
@@ -562,7 +628,7 @@ fn run() -> Result<(), String> {
             )
             .map_err(|e| format!("frame export: {e}"))?;
         }
-        return Ok(());
+        return verdict;
     }
     if trace {
         bench.trace = Some(Trace::new(AJ_SYMBOLS))

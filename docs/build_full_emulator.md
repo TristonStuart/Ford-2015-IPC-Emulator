@@ -1,5 +1,7 @@
 # Build the emulator
 
+The [synthetic scenario](scenarios.md#first-check) checks the compiled host without any private files. On an existing build, run `target/release/full_emulator --scenario example_assets/scenarios/lcd.ipc`.
+
 On macOS, run `./build-mac.command` to compile and open the [desktop app](desktop.md) or `./build-mac.command --build-only` to create just the bundle. It uses the system Swift compiler and native frameworks. The remaining commands apply to the standalone Rust bench.
 
 The Mac builder uses the system ImageIO framework to create a multi-resolution icon. It needs no image assets or icon conversion app. The bundle is locally ad-hoc signed. The project does not distribute an Apple-notarized installer.

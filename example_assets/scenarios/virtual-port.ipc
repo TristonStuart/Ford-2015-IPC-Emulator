@@ -1,0 +1,17 @@
+# In-process FT adapter. No macOS PTY or external interface is opened.
+ft open
+run 4000
+# ASCII commands with carriage returns. ATE0, ATSH720, ATCRA728.
+ft 415445300D415453483732300D41544352413732380D
+run 0
+capture configured
+# Tester Present, 3E00 followed by a carriage return.
+ft 334530300D
+csv
+run 100
+capture response
+expect rows > 0
+# Observed ELM response bytes, including the final prompt.
+expect serial == 37452030300D0D3E
+ft close
+quit

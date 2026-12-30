@@ -16,6 +16,8 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | debugger | e200 | [Trace](../packages/debugger/src/lib.rs), [Control, Target, Position](../packages/debugger/src/stops.rs) |
 | full_emulator | obdx_ft, images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |
 
+Use [the in-process session example](../full_emulator/examples/embedded_session.rs) for a small Rust host with vehicle controls and checkpoints. Use [scenario files](scenarios.md) to run the same command stream from the shell or CI.
+
 For example, for an application next to the checkout use
 
 ```toml

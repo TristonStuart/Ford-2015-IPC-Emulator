@@ -1,0 +1,26 @@
+# Reference AJ/RH normal virtual link through the first scan.
+run 4800
+capture linked
+expect tx1 > 0
+expect ack1 == 1
+expect ackErr1 == 0
+ack 1 0
+run 400
+capture isolated
+expect ack1 == 0
+expect ackErr1 > @linked
+expect tec1 == 128
+save
+ack 1 1
+csv
+run 450
+capture recovered
+expect tx1 > @isolated
+expect tec1 < @isolated
+restore
+ack 1 1
+csv
+run 450
+expect tick == @recovered
+expect csv == @recovered
+expect lcd == @recovered

@@ -14,7 +14,7 @@ Install [stable Rust](https://rust-lang.org/tools/install/) and the normal platf
 cargo run --release
 ```
 
-There are **no external Cargo dependencies**. The bundled test program draws color bars through the emulated display controller. Expect `PASS synthetic CPU and LCD`. To see the result, run `cargo run --release -- --frame self-test.bmp` and open the BMP. The output path must be new.
+There are **no external Cargo dependencies**. The bundled test program draws color bars through the emulated display controller. Expect `PASS synthetic CPU and LCD`. Run the [13-check scenario](docs/scenarios.md) with `cargo run --release -- --scenario example_assets/scenarios/lcd.ipc`. To see the result, run `cargo run --release -- --frame self-test.bmp` and open the BMP. The output path must be new.
 
 ## Run a cluster
 
@@ -57,6 +57,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) · [Internal data flash](docs/data_flash.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
+| Run a named test with assertions and captures | [Plain-text scenarios](docs/scenarios.md) · [In-process Rust client](full_emulator/examples/embedded_session.rs) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) · [Recorded input](docs/recordings.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
 | Check instruction and exception coverage | [Processor package](docs/processor.md) |

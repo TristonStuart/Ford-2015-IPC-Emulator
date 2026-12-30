@@ -1,0 +1,10 @@
+# Observe the current AJ strict transfer-error hypothesis.
+history 12
+break reset
+step 2000000
+capture restart
+expect stopped == reset
+expect reset == Checkstop
+expect stops == 1
+expect stopAddress == 0xc3fa0020
+expect assumed == 0

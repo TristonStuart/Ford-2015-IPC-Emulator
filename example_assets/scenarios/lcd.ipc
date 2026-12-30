@@ -1,0 +1,34 @@
+# No Ford images. Wait for a real scan of the bundled VLE pattern.
+break scan
+run 40
+expect stopped == scan
+expect width == 480
+expect height == 272
+expect populated == 1
+expect resets == 0
+capture first
+
+# Compare the same timed sequence on both sides of a restore.
+save
+send 0 s 123 1122
+send 1 x 18DA0001 55
+chip physical
+csv
+run 40
+expect rows == 2
+expect scans > @first.scans
+capture second
+
+restore
+send 0 s 123 1122
+send 1 x 18DA0001 55
+chip physical
+csv
+run 40
+expect tick == @second
+expect pc == @second
+expect ops == @second
+expect lcd == @second
+expect chip == @second
+expect csv == @second
+capture repeated

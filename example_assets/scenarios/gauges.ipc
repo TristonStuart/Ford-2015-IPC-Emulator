@@ -1,0 +1,48 @@
+# AJ/RH example, PBL reset, logical EEPROM and generated vehicle.
+run 3600
+set rpm 850
+set belt 1
+tap ok
+run 1900
+capture main
+expect populated == 1
+expect resets == 0
+tap right
+tap down
+tap down
+run 2750
+capture detail
+expect lcd != @main
+
+# A checkpoint for an independent second experiment.
+save
+set head 80
+set boost -600
+csv
+run 1600
+capture vacuum
+expect lcd != @detail
+expect headC == 80
+expect boost == -600
+restore
+set head 80
+set boost -600
+csv
+run 1600
+expect lcd == @vacuum
+expect csv == @vacuum
+expect ops == @vacuum
+
+# Supply changes use the ADC directly, independently of CAN.
+restore
+analog 36 350
+run 2400
+expect hasLCD == 0
+expect standby == 0
+expect ops > @detail
+capture low-supply
+analog 36 600
+run 3800
+expect populated == 1
+expect resets == @detail
+capture recovered

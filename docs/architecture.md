@@ -1,7 +1,7 @@
 # Execution model
 
 ```text
-Mac app or automation client → optional stdin/stdout session
+Mac app → binary session pipe    Text scenarios or Rust caller → Session::submit
 full_emulator
   bench ── vehicle (scheduled PCM, BCM, ABS, SCCM, RCM inputs)
     │   └─ debugger (passive CPU observations)

@@ -1,5 +1,7 @@
 # Driving the Rust bench from another host
 
+For a human-readable command file with named comparisons and no binary reply parsing, use [scenarios](scenarios.md). A Rust host can also call the [typed API](../full_emulator/examples/embedded_session.rs) directly.
+
 Start `target/release/full_emulator --session` with the normal image, boot-mode and coverage options. With no files it uses the synthetic test. Send one ASCII command per LF-terminated line to stdin. The worker writes packets only for `run` and `step`. Send either command last in a batch and read the complete response before sending the next batch. Input errors are reported on stderr and end the worker. A model stop is sent as part of the response and inspection remains available.
 
 The host controls elapsed time. There is no wall-clock sleep in session mode. Requests that need no elapsed time can end with `run 0`.

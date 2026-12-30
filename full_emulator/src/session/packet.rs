@@ -4,12 +4,11 @@ use std::io::{self, Write};
 impl Runtime {
     pub(super) fn packet(
         &mut self,
-        w: &mut impl Write,
         last_scan: &mut Option<u64>,
         saved: bool,
         chip_request: Option<Snapshot>,
         csv: bool,
-    ) -> io::Result<()> {
+    ) -> io::Result<Reply<'_>> {
         let m = &self.bench.machine;
         let board = m.board();
         let p = board.peripherals();
@@ -339,55 +338,96 @@ impl Runtime {
         if let Some(message) = &self.failure {
             writeln!(header, "!{message}")?;
         }
-        if let Some(events) = &mut self.bench.traffic {
-            for e in events.drain(..) {
-                let tx = e.transfer;
-                let frame = tx.frame;
-                let who = match tx.sender {
-                    Sender::Controller(_) => "IPC",
-                    Sender::Adapter => "Adapter",
-                    Sender::Recorded => "Recorded",
-                    Sender::Vehicle => "Vehicle",
-                };
-                write!(
-                    header,
-                    "{} {} {} {:X} {} {} ",
-                    tx.end,
-                    e.channel as u8,
-                    who,
-                    frame.id(),
-                    if frame.is_extended() { "X" } else { "S" },
-                    frame.dlc()
-                )?;
-                if frame.is_remote() {
-                    write!(header, "RTR")?;
-                } else if frame.data().is_empty() {
-                    write!(header, "-")?;
-                } else {
-                    for b in frame.data() {
-                        write!(header, "{b:02X}")?;
-                    }
+        let traffic = std::mem::take(self.bench.traffic.as_mut().expect("session traffic"));
+        for e in &traffic {
+            let tx = e.transfer;
+            let frame = tx.frame;
+            let who = match tx.sender {
+                Sender::Controller(_) => "IPC",
+                Sender::Adapter => "Adapter",
+                Sender::Recorded => "Recorded",
+                Sender::Vehicle => "Vehicle",
+            };
+            write!(
+                header,
+                "{} {} {} {:X} {} {} ",
+                tx.end,
+                e.channel as u8,
+                who,
+                frame.id(),
+                if frame.is_extended() { "X" } else { "S" },
+                frame.dlc()
+            )?;
+            if frame.is_remote() {
+                write!(header, "RTR")?;
+            } else if frame.data().is_empty() {
+                write!(header, "-")?;
+            } else {
+                for b in frame.data() {
+                    write!(header, "{b:02X}")?;
                 }
-                writeln!(
-                    header,
-                    " {:?} {}",
-                    e.outcome,
-                    e.mailbox.map_or(-1, i32::from)
-                )?;
             }
+            writeln!(
+                header,
+                " {:?} {}",
+                e.outcome,
+                e.mailbox.map_or(-1, i32::from)
+            )?;
         }
-        let len = u32::try_from(header.len())
+
+        let chip = match chip_request {
+            Some(Snapshot::Eeprom(format)) => {
+                Some(std::borrow::Cow::Owned(eeprom.snapshot(format).to_vec()))
+            }
+            Some(Snapshot::DataFlash) => Some(std::borrow::Cow::Borrowed(p.data_flash())),
+            None => None,
+        };
+        let header = String::from_utf8(header).map_err(io::Error::other)?;
+        Ok(Reply {
+            header,
+            display: self.bench.display.as_ref(),
+            pixels,
+            chip,
+            traffic,
+            csv: report,
+        })
+    }
+}
+
+/// A completed run or step. Raw pixel bytes may be empty if the display
+/// is unchanged. Session::bench exposes the full most recent frame.
+pub struct Reply<'a> {
+    pub header: String,
+    /// Full current scanout even when the wire format omits unchanged pixels.
+    pub display: Option<&'a display::Framebuffer>,
+    pub pixels: &'a [u8],
+    pub chip: Option<std::borrow::Cow<'a, [u8]>>,
+    pub traffic: Vec<ipc_core::Traffic>,
+    pub csv: Vec<u8>,
+}
+impl Reply<'_> {
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.header
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .split_ascii_whitespace()
+            .skip(1)
+            .filter_map(|token| token.split_once('='))
+    }
+    pub fn failure(&self) -> Option<&str> {
+        self.header.lines().find_map(|s| s.strip_prefix('!'))
+    }
+    pub fn write_to(&self, w: &mut impl Write) -> io::Result<()> {
+        let len = u32::try_from(self.header.len())
             .map_err(|_| io::Error::other("session header too large"))?;
         w.write_all(&len.to_be_bytes())?;
-        w.write_all(&header)?;
-        w.write_all(pixels)?;
-        if let Some(request) = chip_request {
-            match request {
-                Snapshot::Eeprom(format) => w.write_all(&eeprom.snapshot(format))?,
-                Snapshot::DataFlash => w.write_all(p.data_flash())?,
-            }
+        w.write_all(self.header.as_bytes())?;
+        w.write_all(self.pixels)?;
+        if let Some(chip) = &self.chip {
+            w.write_all(chip)?
         }
-        w.write_all(&report)?;
+        w.write_all(&self.csv)?;
         w.flush()
     }
 }
