@@ -132,9 +132,19 @@ struct Inspector: View {
             Divider()
             HStack(spacing: 8) {
                 Text("Virtual CAN").font(.headline)
-                Text(
-                    "Overruns \(r["over0"]+r["over1"])   ·   Rate mismatches \(r["mismatch0"]+r["mismatch1"])"
-                ).font(.caption).foregroundColor(.dim)
+                Button(model.recorder == nil ? "Record…" : "Stop recording") { model.toggleRecording() }
+                    .help(model.recordingLabel)
+                if model.recorder != nil {
+                    Text("REC   \(r.capturedRows)").font(.caption).foregroundColor(.red)
+                } else if let saved = model.savedRecording {
+                    Button("Saved \(saved.rows) frames") {
+                        NSWorkspace.shared.activateFileViewerSelecting([saved.url])
+                    }.buttonStyle(.link).font(.caption).help(saved.url.lastPathComponent)
+                } else {
+                    Text(
+                        "Overruns \(r["over0"]+r["over1"])   ·   Rate mismatches \(r["mismatch0"]+r["mismatch1"])"
+                    ).font(.caption).foregroundColor(.dim)
+                }
                 Spacer()
                 TextField("Filter frames", text: $filter).frame(width: 135)
                 Button(capture == nil ? "Freeze list" : "Live list") {

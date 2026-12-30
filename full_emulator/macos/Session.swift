@@ -117,6 +117,9 @@ struct Reading {
     var traffic: [String] = []
     var serial = Data()
     var chip: Data?
+    var csv: Data?
+    var recordingError: String?
+    var capturedRows = 0
     subscript(_ name: String) -> Int { Int(fields[name] ?? "") ?? 0 }
     var ms: Double { Double(self["tick"]) / 64000 }
     func hex(_ name: String) -> String { String(format: "%08X", self[name]) }
@@ -234,6 +237,10 @@ final class Session: @unchecked Sendable {
                 throw LinkError.issue("Invalid virtual EEPROM length.")
             }
             result.chip = try readBytes(2048)
+        }
+        if result.fields["csvBytes"] != nil {
+            guard result["csvBytes"] > 0 else { throw LinkError.issue("Invalid CAN report length.") }
+            result.csv = try readBytes(result["csvBytes"])
         }
         result.image = last
         return result

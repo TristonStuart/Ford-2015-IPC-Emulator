@@ -226,7 +226,7 @@ pub fn report(bench: &Bench) {
 }
 
 pub fn mmio(bench: &Bench, path: &Path) -> io::Result<()> {
-    let mut f = BufWriter::new(File::create_new(path)?);
+    let mut f = BufWriter::new(private_output(path)?);
     writeln!(f, "address,reads,writes,kind,first_tick")?;
     let p = bench.machine.board().peripherals();
     for (kind, group) in [
@@ -247,7 +247,7 @@ pub fn mmio(bench: &Bench, path: &Path) -> io::Result<()> {
 
 /// Snapshot only. No register read or trace callback into the guest.
 pub fn pwm(bench: &Bench, path: &Path) -> io::Result<()> {
-    let mut f = BufWriter::new(File::create_new(path)?);
+    let mut f = BufWriter::new(private_output(path)?);
     let p = bench.machine.board().peripherals();
     let now = bench.machine.cycles();
     writeln!(
@@ -302,7 +302,7 @@ pub fn pwm(bench: &Bench, path: &Path) -> io::Result<()> {
 }
 
 pub fn screen(frame: &Framebuffer, path: &Path) -> io::Result<()> {
-    let mut f = BufWriter::new(File::create_new(path)?);
+    let mut f = BufWriter::new(private_output(path)?);
     // 24-bit BMP. Each scanout width is a multiple of 16 pixels.
     let len = (frame.width * frame.height * 3) as u32;
     let mut header = [0u8; 54];
@@ -327,44 +327,21 @@ pub fn screen(frame: &Framebuffer, path: &Path) -> io::Result<()> {
     f.flush()
 }
 
-pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
-    let mut out = BufWriter::new(File::create_new(path)?);
-    writeln!(out, "{}", ipc_core::CAN_HEADER)?;
-    for event in bench.traffic.as_deref().unwrap_or_default() {
-        let tx = event.transfer;
-        let f = tx.frame;
-        let format = if f.is_extended() {
-            "extended"
-        } else {
-            "standard"
-        };
-        let sender = match tx.sender {
-            ipc_core::Sender::Controller(_) => "ipc",
-            ipc_core::Sender::Vehicle => "vehicle",
-            ipc_core::Sender::Adapter => "adapter",
-            ipc_core::Sender::Recorded => "recorded",
-        };
-        write!(
-            out,
-            "{},{},{},{sender},{},{},{:#x},{format},{},{},",
-            tx.start,
-            tx.end,
-            event.channel as u8,
-            tx.rate,
-            event.controller_hz,
-            f.id(),
-            u8::from(f.is_remote()),
-            f.dlc()
-        )?;
-        for b in f.data() {
-            write!(out, "{b:02X}")?;
-        }
-        write!(out, ",")?;
-        if let Some(n) = event.mailbox {
-            write!(out, "{n}")?;
-        }
-        writeln!(out, ",{:?}", event.outcome)?;
+/// Create output without replacing any prior file. Keep captures private
+/// by default on systems that provide POSIX permission bits.
+pub fn private_output(path: &Path) -> io::Result<File> {
+    let mut opts = File::options();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
     }
+    opts.open(path)
+}
+pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
+    let mut out = BufWriter::new(private_output(path)?);
+    ipc_core::write_can_csv(&mut out, bench.traffic.as_deref().unwrap_or_default(), true)?;
     out.flush()
 }
 
@@ -399,20 +376,13 @@ pub fn debug(bench: &Bench) {
 /// Write a new local artifact. Never reopen an existing path for a
 /// snapshot, even if it is a different spelling of an input path.
 pub fn save_chip(bench: &Bench, format: images::Encoding, path: &Path) -> io::Result<()> {
-    let mut options = File::options();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
     let data = bench.machine.board().eeprom().snapshot(format);
-    let mut output = options.open(path)?;
+    let mut output = private_output(path)?;
     output.write_all(&data)?;
     output.sync_all()
 }
 pub fn eeprom_report(bench: &Bench, path: &Path) -> io::Result<()> {
-    let mut out = BufWriter::new(File::create_new(path)?);
+    let mut out = BufWriter::new(private_output(path)?);
     writeln!(out, "tick,operation,phase,word_index,changed_words")?;
     for event in bench
         .machine

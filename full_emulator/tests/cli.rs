@@ -47,3 +47,69 @@ fn explicit_pc_stop_works_before_a_synthetic_screen() {
     assert!(s.contains("retired 4"));
     assert!(!s.contains("PASS synthetic"))
 }
+
+#[test]
+fn a_session_can_stream_record_and_finalize_independent_outputs() {
+    use std::{io::Write, process::Stdio};
+    let root = std::env::temp_dir().join(format!(
+        "ipc-session-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_full_emulator"))
+        .current_dir(&root)
+        .args([
+            "--session",
+            "--can-report",
+            "frames.csv",
+            "--save-physical",
+            "chip.bin",
+            "--eeprom-report",
+            "time.csv",
+            "--frame",
+            "display.bmp",
+            "--pwm-report",
+            "pwm.csv",
+            "--mmio-report",
+            "mmio.csv",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"send 1 s 123 0102\nrun 10\nsend 0 x 303 R4\nrun 10\nquit\n")
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    let input = std::fs::File::open(root.join("frames.csv")).unwrap();
+    let log =
+        ipc_core::Recording::parse(std::io::BufReader::new(input), ipc_core::REFERENCE_HZ).unwrap();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log.samples(ipc_core::Channel::Can1)[0].frame.data(), [1, 2]);
+    assert!(log.samples(ipc_core::Channel::Can0)[0].frame.is_remote());
+    assert_eq!(
+        std::fs::metadata(root.join("chip.bin")).unwrap().len(),
+        2048
+    );
+    for file in ["display.bmp", "pwm.csv", "mmio.csv", "time.csv"] {
+        assert!(std::fs::metadata(root.join(file)).unwrap().len() > 0);
+    }
+    for file in [
+        "display.bmp",
+        "pwm.csv",
+        "mmio.csv",
+        "time.csv",
+        "frames.csv",
+        "chip.bin",
+    ] {
+        std::fs::remove_file(root.join(file)).unwrap()
+    }
+    std::fs::remove_dir(&root).unwrap();
+}

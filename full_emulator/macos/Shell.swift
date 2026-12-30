@@ -229,6 +229,9 @@ struct Shell: View {
                     Text("Max").tag(0.0)
                 }.labelsHidden().frame(width: 63).help("Playback speed")
                 Divider().frame(height: 20).padding(.horizontal, 7)
+                ControlIcon(symbol: model.recorder == nil ? "record.circle" : "stop.circle.fill",
+                            label: model.recordingLabel) { model.toggleRecording() }
+                    .foregroundColor(model.recorder == nil ? .primary : .red)
                 ControlIcon(symbol: "waveform.path.ecg", label: "Hardware and CAN   ⌘D") {
                     model.monitor = true
                 }
@@ -309,6 +312,10 @@ struct Shell: View {
                     : model.reading.error != nil
                         ? "Stopped" : model.paused ? "Paused" : model.profile.replayOnly ? "Log session" : model.inputs.power.rawValue)
             Divider().frame(height: 13)
+            if model.recorder != nil {
+                Text(model.connected ? "REC" : "Armed").foregroundColor(.red)
+                    .help(model.recordingLabel)
+            }
             Text(model.coverage).foregroundColor(model.coverage == "Strict" ? .dim : .amber)
             if model.connected {
                 Text("CAN1  \(r["hz1"]/1000) kb/s")

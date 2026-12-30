@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Streaming CAN recording and session exports
+
+The Mac app can [arm or end recording](recordings.md#record) with ⌘L. The CLI, desktop and interactive stream share the same writer. The session accepts a one-reply CSV request and can export final device reports on clean exit. A pause now requests a fresh view at the same tick so the displayed counters agree with the final completed slice.
+
+256 Rust tests passed. The offscreen Mac harness verified an empty paused capture, a complete recording beyond the visible table limit and serial cleanup on both profiles. Replaying a live 3,560-event recording through the CLI reproduced the full CSV. The included six-frame synthetic log demonstrates independent wires and arbitration.
+
 ## 2026-12-30 · Offline CAN recording playback
 
 The [wire player](recordings.md) accepts external rows from an emulator report or compact candump files. The host can substitute or combine the recorded source with simulated module traffic. An independent selector input matters even when CAN traffic comes from a file. External traffic survives a board reset. LOG-01 reports exclusion of prior guest transmissions. No identifier, service or data allowlist is applied.

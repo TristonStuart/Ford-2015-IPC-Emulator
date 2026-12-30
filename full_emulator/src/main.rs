@@ -389,12 +389,6 @@ fn run() -> Result<(), String> {
     if session && history > full_emulator::session::HISTORY_LIMIT {
         return Err("session history supports up to 4096 instruction positions".into());
     }
-    if session && (!chip_outputs.is_empty() || chip_log.is_some()) {
-        return Err(
-            "use the chip command for a session snapshot. File reports are standalone options"
-                .into(),
-        );
-    }
     if let Some(us) = cycle {
         bench.machine.set_eeprom_cycle_us(us)
     }
@@ -438,11 +432,38 @@ fn run() -> Result<(), String> {
         bench.vehicle = Some(Vehicle::default())
     }
     if session {
-        return full_emulator::session::serve(
+        let mut stream = can_log
+            .as_ref()
+            .map(|p| output::private_output(p).map(std::io::BufWriter::new))
+            .transpose()
+            .map_err(|e| format!("CAN report: {e}"))?;
+        let last = full_emulator::session::serve_recorded(
             bench,
             std::io::stdin().lock(),
             std::io::stdout().lock(),
-        );
+            stream.as_mut().map(|s| s as &mut dyn std::io::Write),
+        )?;
+        if let Some(path) = mmio {
+            output::mmio(&last, &path).map_err(|e| format!("MMIO export: {e}"))?
+        }
+        if let Some(path) = pwm {
+            output::pwm(&last, &path).map_err(|e| format!("PWM export: {e}"))?
+        }
+        if let Some(path) = chip_log {
+            output::eeprom_report(&last, &path).map_err(|e| format!("EEPROM timing report: {e}"))?
+        }
+        for (format, path) in chip_outputs {
+            output::save_chip(&last, format, &path)
+                .map_err(|e| format!("virtual EEPROM snapshot: {e}"))?;
+        }
+        if let Some(path) = frame {
+            output::screen(
+                last.display.as_ref().ok_or("no active scanout to export")?,
+                &path,
+            )
+            .map_err(|e| format!("frame export: {e}"))?;
+        }
+        return Ok(());
     }
     if trace {
         bench.trace = Some(Trace::new(AJ_SYMBOLS))

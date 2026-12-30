@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import UniformTypeIdentifiers
 
 /// Save a snapshot of the simulated serial chip only. The original
@@ -30,15 +29,7 @@ struct ChipCopy {
               frame.fields["chipFormat"] == format.rawValue else {
             throw LinkError.issue("Missing or incomplete virtual EEPROM reply.")
         }
-        let fd = destination.withUnsafeFileSystemRepresentation { path -> Int32 in
-            guard let path else { return -1 }
-            return Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        }
-        guard fd >= 0 else {
-            if errno == EEXIST { throw LinkError.issue("Choose a new file for the virtual EEPROM copy.") }
-            throw LinkError.issue("Could not create the virtual EEPROM file. " + String(cString: strerror(errno)))
-        }
-        let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        let file = try createPrivateOutput(destination)
         try file.write(contentsOf: data)
         try file.synchronize()
         try file.close()

@@ -64,7 +64,16 @@ final class Workbench: ObservableObject {
     @Published var onBootStop: String?
     @Published var onBootHistory = false
     @Published var fault: String?
-    @Published var paused = false
+    @Published var paused = false {
+        didSet {
+            if paused && !oldValue && connected {
+                // Snapshot throttling can leave the final packet off
+                // screen. The next poll requests it without consuming
+                // a guest step, so the frozen view is the real boundary.
+                pending.append("lcd")
+            }
+        }
+    }
     @Published var reading = Reading()
     @Published var waitingForFiles = false
     @Published var connected = false
@@ -73,6 +82,13 @@ final class Workbench: ObservableObject {
     let log = MonitorLog()
     private let serial = VirtualSerial()
     private var chipCopy: ChipCopy?
+    @Published private(set) var recorder: VirtualCapture?
+    private var captureNeedsHeader = false
+    @Published private(set) var savedRecording: (url: URL, rows: Int)?
+    var recordingLabel: String {
+        guard let recorder else { return "Record virtual CAN   ⌘L" }
+        return "Stop recording " + recorder.url.lastPathComponent + "   ⌘L"
+    }
     private var serialEpoch = 0
     @Published var serialPath = ""
     @Published var serialDetail = ""
@@ -145,6 +161,7 @@ final class Workbench: ObservableObject {
         selection = false
     }
     func disconnect() {
+        stopRecording()
         if serial.isOpen { serial.close() }
         let old = session
         old?.cancel()
@@ -264,6 +281,8 @@ final class Workbench: ObservableObject {
     }
     func restore() {
         guard let saved = checkpoint else { return }
+        // A replayable file must contain just one forward timeline.
+        stopRecording()
         keyUp()
         if serial.isOpen { serial.close("Reopen the adapter after restoring a checkpoint.") }
         inputs = saved
@@ -287,6 +306,47 @@ final class Workbench: ObservableObject {
     }
     func send(bus: Int, format: String, id: String, data: String) {
         if connected { pending.append("send \(bus) \(format) \(id) \(data)") }
+    }
+    func toggleRecording() {
+        if recorder != nil {
+            stopRecording()
+            return
+        }
+        guard let url = VirtualCapture.choose() else { return }
+        do { try record(to: url) }
+        catch { fault = error.localizedDescription }
+    }
+    func record(to url: URL) throws {
+        guard recorder == nil, !profile.containsInput(url) else {
+            throw LinkError.issue("Choose a new file for this recording.")
+        }
+        recorder = try VirtualCapture(destination: url)
+        savedRecording = nil
+        captureNeedsHeader = true
+        if connected {
+            // Request a header even when the CPU is paused.
+            poll()
+        }
+    }
+    func stopRecording() {
+        guard let file = recorder else { return }
+        recorder = nil
+        captureNeedsHeader = false
+        // A batch already handed to the worker finishes before this
+        // close. New batches cannot acquire the old destination.
+        worker.async {
+            do {
+                let count = try file.finish()
+                DispatchQueue.main.async { [weak self] in
+                    if self?.recorder == nil { self?.savedRecording = (file.url, count) }
+                }
+            } catch {
+                let reason = error.localizedDescription
+                DispatchQueue.main.async { [weak self] in
+                    self?.fault = "Could not finish the CAN recording. " + reason
+                }
+            }
+        }
     }
     func saveChip(_ format: ChipEncoding) {
         guard connected, chipCopy == nil else {
@@ -321,7 +381,7 @@ final class Workbench: ObservableObject {
     private func poll() {
         guard let pipe = session, !busy else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if paused && pending.isEmpty && stepping == nil {
+        if paused && pending.isEmpty && stepping == nil && !captureNeedsHeader {
             requestTime = now
             measureStart = 0
             return
@@ -335,6 +395,11 @@ final class Workbench: ObservableObject {
         remainder = due - Double(n)
         var commands = pending
         pending.removeAll(keepingCapacity: true)
+        let file = recorder
+        if file != nil {
+            commands.append("csv")
+            captureNeedsHeader = false
+        }
         if let count = stepping {
             commands.append("step \(count)")
             stepping = nil
@@ -346,12 +411,24 @@ final class Workbench: ObservableObject {
         let batch = commands
         busy = true
         worker.async { [weak self] in
-            let response = Result { try pipe.exchange(batch) }
+            let response = Result {
+                var result = try pipe.exchange(batch)
+                if let file {
+                    do { result.capturedRows = try file.append(result) }
+                    catch { result.recordingError = error.localizedDescription }
+                    result.csv = nil
+                }
+                return result
+            }
             DispatchQueue.main.async {
                 guard let self, self.generation == token else { return }
                 self.busy = false
                 switch response {
                 case .success(let frame):
+                    if let error = frame.recordingError {
+                        if self.recorder === file { self.stopRecording() }
+                        self.fault = "CAN recording stopped. " + error
+                    }
                     if self.waitingForFiles { self.waitingForFiles = false }
                     if frame.chip != nil, let copy = self.chipCopy {
                         self.chipCopy = nil

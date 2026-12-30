@@ -1,9 +1,11 @@
 //! Offline input for a classic CAN wire. A recording supplies attempts
 //! at observed times. It cannot complete a mailbox or grant a CPU state.
 mod parse;
+mod write;
 use crate::{Channel, Frame, Node};
 pub use parse::{Format, HEADER, ParseError};
 use std::{io::BufRead, sync::Arc};
+pub use write::write_csv;
 
 /// A release time is relative to the start of a recording, in reference
 /// ticks. Arbitration, bit stuffing and intermission can delay a frame.

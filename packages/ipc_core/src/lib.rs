@@ -12,3 +12,5 @@ pub use e200::{Exception, ExceptionEntry, StepError as ExecutionError};
 pub use can::{
     Channel, Frame, Node, Outcome, Recording, Sender, Traffic, recording::HEADER as CAN_HEADER,
 };
+
+pub use can::recording::write_csv as write_can_csv;

@@ -13,6 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
+| `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
 | `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
 | `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
@@ -29,6 +30,9 @@ Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switche
 2. The first line starts with `IPC1`. Each subsequent space-separated field on that line is `key=value`. Treat unknown fields as optional. Further lines are CAN records or an error line starting with `!`.
 3. Read exactly `pixels` bytes after the header. When present they are row-major RGBA8, top left first. If `pixels` is zero with nonzero dimensions, keep your previous frame. If dimensions are zero clear it. Never infer that a blank display implies an execution failure.
 4. Only after a chip request, read exactly `chipBytes` additional bytes after the pixels. The only supported length is 2048. `chipFormat` is `Logical` or `Physical`. This optional payload appears once and is never replayed by a checkpoint.
+5. Only after a `csv` request, read `csvBytes` bytes of UTF-8 after the pixels and any chip bytes. This includes the header line and `csvRows` timed events. To join batches, write the first complete CSV and skip the header on subsequent batches. This option is one-shot and independent of the visible CAN list.
+
+When started with `--session --can-report PATH`, the CLI writes one report of completed attempts across replies, flushing after each slice. CLI snapshots requested by `--frame`, `--save-logical`, `--save-physical`, `--eeprom-report`, `--pwm-report` and `--mmio-report` are written from the last state on clean quit or EOF. The client remains responsible for reading the reply stream. A restore can move the board clock backward, so for a replayable recording start a separate output when restoring. The desktop closes a recording before it restores.
 
 `chipDue` is the write or erase deadline in reference ticks, or zero if idle. `chipCycleUs` gives the timing assumption in microseconds. A snapshot contains only committed contents. See [EEPROM timing](eeprom.md).
 

@@ -4,11 +4,21 @@ The [classic CAN package](../packages/can/src/lib.rs) can play a local capture i
 
 ## Mac
 
+### Record
+
+Select a profile and use **File → Start or Stop CAN Recording** or ⌘L. Arm it before power on to include the complete boot. You can also start after ignition. A late capture uses the original session ticks and cannot reconstruct the earlier machine state. End the recording with the same control. The [writer](../full_emulator/macos/VirtualCapture.swift) appends complete replies in session order and closes after queued writes. Restore closes the recording to keep its timeline monotonic. Starting while paused records the column header and no extra traffic.
+
+The short **Hardware monitor** list is a separate observer. Filtering, freezing or clearing its rows does not alter the recording. Each completed attempt is included, even if the receiver ignored it or the transmission failed. A transfer still in flight at the last recorded boundary is not included. An abrupt process exit can discard an unfinished slice. The monitor shows the final count after a clean stop. Use a fresh, private destination.
+
+### Play
+
 Open **Firmware Profile → Timing and buses → Choose log**. Select an emulator CAN report CSV or a compact candump file. Choose **As recorded** or route a **single-channel** file to the desired bus. The Mac uses the two configured wire rates.
 
 With a file selected, **Mix generated frames** is off by default. The recording supplies external frames including any wheel messages. The start control begins or ends this session. The Signals page shows playback counts and the separate selector pin. When all inputs are released the processor continues to run. Use Pause, Step or a checkpoint to inspect events. In mixed mode the simulated modules and wheel remain available. Competing senders may produce duplicates.
 
 ## Portable bench
+
+Try the [six-frame fixture](../example_assets/synthetic/README.md) without any private inputs. The [canonical CSV writer](../packages/can/src/recording/write.rs) serves the bench, the desktop and streaming session clients. For a script, request `csv` before a run or start a session with `--can-report`. See [session framing](session.md).
 
 Create a fresh pair of file paths. Use the same inputs, profile and starting state in both commands.
 
@@ -46,3 +56,5 @@ Use `can::Recording::parse(reader, tick_hz)`. Call `Machine::set_recording` at t
 The [parser](../packages/can/src/recording/parse.rs), [format and scheduling tests](../packages/can/tests/recording.rs) and [controller tests](../packages/mpc5606s/tests/recorded.rs) are independent of vehicle firmware.
 
 Five development cases were recorded and played to their original instruction budgets. The first menu, Gauge Detail, Track Apps, Driver Assist and application-only VBF runs all reproduced the original final BMP, complete CAN report and PWM report byte for byte. In the first menu case 2,736 external releases reproduced all 221 guest transmissions. The EEPROM contents and timing report also agreed. Repeating without the discrete selector source changed 29 of 221 output identifier/data pairs despite identical LCD pixels. The match demonstrates repeatability within the model. No physical recording was available.
+
+A separate Mac worker test armed recording before ignition. The paused snapshot, closed file and writer each counted 3,560 rows. Feeding the 3,289 external rows to the CLI with the same machine setup reproduced all 271 outgoing frames and the full CSV. Counts in a live run vary with the host's stopping time.

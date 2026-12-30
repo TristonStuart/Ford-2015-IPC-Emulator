@@ -8,6 +8,7 @@ impl Runtime {
         last_scan: &mut Option<u64>,
         saved: bool,
         chip_request: Option<images::Encoding>,
+        csv: bool,
     ) -> io::Result<()> {
         let m = &self.bench.machine;
         let board = m.board();
@@ -51,6 +52,17 @@ impl Runtime {
             pixels.len(),
             u8::from(saved)
         )?;
+        let mut report = Vec::new();
+        if csv {
+            let events = self.bench.traffic.as_deref().unwrap_or_default();
+            ipc_core::write_can_csv(&mut report, events, true)?;
+            write!(
+                header,
+                " csvBytes={} csvRows={}",
+                report.len(),
+                events.len()
+            )?;
+        }
         let eeprom = board.eeprom();
         write!(
             header,
@@ -282,6 +294,7 @@ impl Runtime {
         if let Some(format) = chip_request {
             w.write_all(&eeprom.snapshot(format))?;
         }
+        w.write_all(&report)?;
         w.flush()
     }
 }

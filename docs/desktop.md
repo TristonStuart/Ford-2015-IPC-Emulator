@@ -29,6 +29,7 @@ Use **Timing and buses → Choose log** for [recorded CAN input](recordings.md).
 | Reset controller | ⌘R |
 | Save or restore one in-memory checkpoint | ⌘K, ⌘J |
 | Hardware monitor and virtual CAN | ⌘D |
+| Start or stop a CAN recording | ⌘L |
 | [Processor, one-shot stops and history](debugger.md) | ⌘B |
 | Save the native LCD to PNG | ⌘S |
 
@@ -37,6 +38,8 @@ Use the wheel to dismiss any key-on prompts. On the tested configuration, highli
 **Cluster** reads the four coil pairs, indicator pins and framebuffer. The GT350 switch changes the printed scale and red zone. It does not change the firmware or remap the motor positions to match the labels. **Display** fits the native picture without changing its aspect ratio. **Signals** controls independent senders for the PCM, BCM, ABS, RCM and SCCM. A switched-off sender stops transmitting. The firmware decides how to handle it.
 
 The [virtual FT adapter](adapter.md) is available through **Open serial** in the hardware monitor. It creates an opt-in local PTY. The hardware monitor shows current execution state and a rolling frame list. Freeze List holds the view while simulation continues. The list shows the newest 160 matches from a 1,200-row window. Use [the CLI CAN report](can.md) for the full log. Sending a frame queues it on a virtual wire. A wire with a disabled or mismatched receiver can still show transmitted traffic.
+
+To record a complete boot, select the profile and press ⌘L before switching on ignition. Choose a new CSV. **Armed** changes to **REC** when the session starts. Press ⌘L again to finish. The hardware monitor shows the final row count and a link to the file. See [recording and replay](recordings.md) for the recording boundary and privacy notes.
 
 The CAN selector also chooses the wire for **peer ACK**. Clear the checkbox to withhold acknowledgement from the cluster’s transmissions. The transmit error counter (TEC), missed attempts and receive FIFO losses are shown beside it. Select the checkbox again to let transmissions complete. A [repeatable peer-loss test](can.md#test-a-missing-acknowledgement) explains what this changes.
 
@@ -54,6 +57,9 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 | Tabs, navigation, start control | [Shell.swift](../full_emulator/macos/Shell.swift) |
 | Dial printing, pointers, telltales | [Cluster.swift](../full_emulator/macos/Cluster.swift) |
 | Profile editor and input controls | [Controls.swift](../full_emulator/macos/Controls.swift) |
+| Processor registers and stop controls | [Processor.swift](../full_emulator/macos/Processor.swift) |
+| Timing controls and CAN playback | [TimingSettings.swift](../full_emulator/macos/TimingSettings.swift) · [Playback.swift](../full_emulator/macos/Playback.swift) |
+| Private CAN and chip outputs | [VirtualCapture.swift](../full_emulator/macos/VirtualCapture.swift) · [ChipCopy.swift](../full_emulator/macos/ChipCopy.swift) |
 | Debug display and bus viewer | [Inspector.swift](../full_emulator/macos/Inspector.swift) |
 | GUI timing and interaction | [Workbench.swift](../full_emulator/macos/Workbench.swift) |
 | Image choices and process framing | [Session.swift](../full_emulator/macos/Session.swift) |

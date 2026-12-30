@@ -193,17 +193,52 @@ func startTest(_ app: App) {
             model.disconnect()
             model.profile = profile
             model.beginClock()
+            let logFile = dir.appendingPathComponent("live-can.csv")
+            try model.record(to: logFile)
             model.power()
+            if profile.boot == .pattern {
+                model.send(bus: 0, format: "s", id: "100", data: "1122")
+            }
             for _ in 0..<120 {
                 if model.reading.ms > (profile.boot == .pattern ? 40 : 3400) { break }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             guard model.reading.image != nil else { throw LinkError.issue("Live worker did not start") }
+            guard model.recorder != nil && model.reading.capturedRows > 0 else {
+                throw LinkError.issue("Live capture did not receive any rows.")
+            }
+            try capture("recording")
             model.monitor = true
             try await settle()
             try await serialCheck(model)
             model.monitor = false
+            model.paused = true
             try await settle()
+            let rowCount = model.reading.capturedRows
+            model.stopRecording()
+            for _ in 0..<60 {
+                if model.savedRecording?.url == logFile { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            let report = try String(contentsOf: logFile, encoding: .utf8)
+            let lines = report.split(separator: "\n")
+            print("Recording rows in final snapshot, writer and CSV", rowCount,
+                  model.savedRecording?.rows ?? -1, lines.count - 1)
+            guard rowCount == model.savedRecording?.rows,
+                lines.count == rowCount + 1, lines.first?.hasPrefix("start_tick,end_tick") == true,
+                lines.dropFirst().allSatisfy({ !$0.hasPrefix("start_tick") }),
+                profile.boot == .pattern || rowCount > 1200 else {
+                throw LinkError.issue("Live CAN capture length or header mismatch")
+            }
+            let another = dir.appendingPathComponent("pause-header.csv")
+            try model.record(to: another)
+            try await settle()
+            model.stopRecording()
+            try await settle()
+            guard try String(contentsOf: another, encoding: .utf8).split(separator: "\n").count == 1 else {
+                throw LinkError.issue("Recording while paused must produce just the header")
+            }
+            print("PASS live recording with", rowCount, "unfiltered rows and one CSV header")
             if let sheet=window.attachedSheet{window.endSheet(sheet)}
             model.disconnect()
             guard FR33VirtualPort.active()?.pid != getpid() else {

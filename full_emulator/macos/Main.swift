@@ -98,6 +98,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let file = group("File")
         add(file, "Firmware Profile…", "o", #selector(profile))
         add(file, "Save LCD Image…", "s", #selector(export))
+        add(file, "Start or Stop CAN Recording…", "l", #selector(recordCAN))
         add(file, "Save Virtual EEPROM (Logical)…", "", #selector(saveLogical))
         add(file, "Save Virtual EEPROM (Physical)…", "", #selector(savePhysical))
         file.addItem(.separator())
@@ -139,6 +140,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func profile() { if !model.monitor && !model.processorPanel { model.selection = true } }
     @objc func power() { if !model.selection { model.power() } }
     @objc func export() { model.exportLCD() }
+    @objc func recordCAN() { model.toggleRecording() }
     @objc func saveLogical() { model.saveChip(.logical) }
     @objc func savePhysical() { model.saveChip(.physical) }
     @objc func pause() { if model.connected { model.paused.toggle() } }

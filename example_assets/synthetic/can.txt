@@ -1,0 +1,7 @@
+# Synthetic classic CAN. Timestamps are relative to the first sample.
+(1.000000) can0 321#00112233
+(1.000000) can0 111#CAFE
+(1.000000) can1 00000111#0102
+(1.000050) can1 300#R4
+(1.001000) can0 123#
+(1.002000) can1 02A#55AA

@@ -198,3 +198,66 @@ fn estimated_board_timing_restores_the_pipeline_and_read_buffers() {
     assert!(s[1].0.contains(" flashWait=20 bridgeWait=20 "));
     assert!(!s[1].1.is_empty())
 }
+
+#[test]
+fn csv_capture_matches_streamed_report_across_variable_slices_and_chip_output() {
+    let mut stream = Vec::new();
+    let mut wire = Vec::new();
+    let script = b"chip physical\ncsv\nrun 8\ncsv\nrun 17\ncsv\nrun 4\nrun 0\nquit\n";
+    let last = session::serve_recorded(
+        make(&synthetic::pattern()),
+        script.as_slice(),
+        &mut wire,
+        Some(&mut stream),
+    )
+    .unwrap();
+    let mut bytes = wire.as_slice();
+    let mut joined = Vec::new();
+    for i in 0..4 {
+        let n = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+        let header = std::str::from_utf8(&bytes[4..4 + n])
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        let field = |key: &str| {
+            header
+                .split_whitespace()
+                .find_map(|x| x.strip_prefix(key))
+                .unwrap_or("0")
+                .parse::<usize>()
+                .unwrap()
+        };
+        let count = field("csvBytes=");
+        bytes = &bytes[4 + n + field("pixels=") + field("chipBytes=")..];
+        if i == 3 {
+            assert_eq!(count, 0);
+            assert!(!header.contains("csvRows="));
+            continue;
+        }
+        let csv = &bytes[..count];
+        let first = csv.iter().position(|b| *b == b'\n').unwrap();
+        assert_eq!(&csv[..first], ipc_core::CAN_HEADER.as_bytes());
+        assert_eq!(
+            csv.iter().filter(|&&b| b == b'\n').count(),
+            field("csvRows=") + 1
+        );
+        joined.extend_from_slice(if i == 0 { csv } else { &csv[first + 1..] });
+        bytes = &bytes[count..]
+    }
+    assert!(bytes.is_empty());
+    assert_eq!(joined, stream);
+    let log = ipc_core::Recording::parse(&stream[..], ipc_core::REFERENCE_HZ).unwrap();
+    assert!(log.len() > 5);
+    assert_eq!(last.machine.cycles(), 29 * 64000);
+}
+
+#[test]
+fn restoring_a_checkpoint_does_not_repeat_an_export_request() {
+    let mut wire = Vec::new();
+    let script = b"csv\nsave\nrun 4\nrestore\nrun 4\nquit\n";
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut wire).unwrap();
+    let raw = String::from_utf8_lossy(&wire);
+    assert_eq!(raw.matches(" csvBytes=").count(), 1);
+    assert_eq!(raw.matches(ipc_core::CAN_HEADER).count(), 1)
+}

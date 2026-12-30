@@ -35,7 +35,22 @@ impl Runtime {
         }
     }
 }
-pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> Result<(), String> {
+pub fn serve(bench: Bench, reader: impl BufRead, writer: impl Write) -> Result<(), String> {
+    serve_recorded(bench, reader, writer, None).map(|_| ())
+}
+/// A streaming report captures completed attempts from both wires at
+/// each reply boundary. The writer is external to guest checkpoints.
+pub fn serve_recorded(
+    mut bench: Bench,
+    reader: impl BufRead,
+    mut writer: impl Write,
+    mut report: Option<&mut dyn Write>,
+) -> Result<Bench, String> {
+    if let Some(output) = report.as_mut() {
+        ipc_core::write_can_csv(output, &[], true)
+            .and_then(|()| output.flush())
+            .map_err(|e| format!("CAN report: {e}"))?;
+    }
     bench.traffic = Some(Vec::new());
     let mut runtime = Runtime {
         bench,
@@ -47,6 +62,7 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
     // Export requests belong to the host. Restoring a guest checkpoint
     // cannot replay an earlier file request.
     let mut chip_request = None;
+    let mut csv = false;
     for line in reader.lines() {
         let line = line.map_err(|e| e.to_string())?;
         let parts: Vec<_> = line.split_ascii_whitespace().collect();
@@ -65,6 +81,7 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
                 last_scan = None;
             }
             ["lcd"] => last_scan = None,
+            ["csv"] => csv = true,
             ["chip", polarity] => {
                 if chip_request.is_some() {
                     return Err("one chip request per reply".into());
@@ -93,17 +110,24 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
             }
             _ => {
                 if runtime.command(&parts)? {
+                    if let Some(output) = report.as_mut() {
+                        let events = runtime.bench.traffic.as_deref().unwrap_or_default();
+                        ipc_core::write_can_csv(output, events, false)
+                            .and_then(|()| output.flush())
+                            .map_err(|e| format!("CAN report: {e}"))?;
+                    }
                     runtime
                         .packet(
                             &mut writer,
                             &mut last_scan,
                             saved.is_some(),
                             chip_request.take(),
+                            std::mem::take(&mut csv),
                         )
                         .map_err(|e| e.to_string())?;
                 }
             }
         }
     }
-    Ok(())
+    Ok(runtime.bench)
 }
