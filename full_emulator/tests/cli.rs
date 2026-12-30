@@ -162,3 +162,71 @@ fn profile_check_reports_normalized_slots_without_running_or_creating_output() {
             .success()
     );
 }
+
+#[test]
+fn validation_precedes_loading_or_announcing_a_guest() {
+    let help = run(&["--pbl", "missing/nonexistent.bin", "--help"]);
+    assert!(help.status.success());
+    assert_eq!(help.stdout, include_bytes!("../src/cli/help.txt"));
+    assert!(help.stderr.is_empty());
+    for (args, reason) in [
+        (&["--replay-on", "0"][..], "require --replay-can"),
+        (&["--quiet-after-ms", "1"], "requires the virtual vehicle"),
+        (
+            &[
+                "--pbl",
+                "missing/nonexistent.bin",
+                "--steps",
+                "3",
+                "--run-ms",
+                "10",
+            ],
+            "choose either",
+        ),
+        (
+            &["--session", "--scenario", "missing.ipc"],
+            "choose --session",
+        ),
+    ] {
+        let r = run(args);
+        assert!(!r.status.success());
+        assert!(r.stdout.is_empty());
+        assert!(String::from_utf8(r.stderr).unwrap().contains(reason))
+    }
+}
+#[test]
+fn the_same_wheel_tap_and_check_configuration_are_accepted_on_the_command_line() {
+    // No hardware is needed to confirm option parsing. Supply a
+    // temporary test PBL to select the generated vehicle profile.
+    let root = std::env::temp_dir().join(format!("ipc-cli-options-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let pbl = root.join("test pbl.bin");
+    let images = full_emulator::synthetic::pattern();
+    std::fs::write(&pbl, images.get(images::Slot::Pbl).unwrap()).unwrap();
+    for delay in ["never", "0", "13000"] {
+        let out = run(&[
+            "--check-inputs",
+            "--pbl",
+            pbl.to_str().unwrap(),
+            "--quiet-after-ms",
+            delay,
+            "--can0-rate",
+            "250000",
+            "--can1-rate",
+            "500000",
+            "--no-ack",
+            "0",
+            "--tx-fault",
+            "1",
+            "--keys",
+            "right,down,ok",
+        ]);
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.contains("CAN0    250000 bit/s"));
+        assert!(text.contains("CAN1    500000 bit/s"));
+        assert!(text.contains("PBL     Raw"));
+    }
+    std::fs::remove_file(pbl).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}

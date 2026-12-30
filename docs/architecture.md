@@ -15,6 +15,21 @@ full_emulator
           └─ display::Scanout → compositor → RGBA → host
 ```
 
+### Command-line entry points
+
+[main.rs](../full_emulator/src/main.rs) converts a process result to an exit code. [cli.rs](../full_emulator/src/cli.rs) selects a batch run, a check, a session or a scenario. The same application can embed [Bench](../full_emulator/src/bench.rs) or [Session](../full_emulator/src/session/mod.rs) without importing any command-line code.
+
+| Change | Start here |
+| --- | --- |
+| Add an option | [arguments.rs](../full_emulator/src/cli/arguments.rs) parses switches and native paths. Update [help.txt](../full_emulator/src/cli/help.txt) and [CLI tests](../full_emulator/tests/cli.rs). Put combinations and default policy in `Options::validate`. |
+| Load a new container | [load.rs](../full_emulator/src/load.rs) reads a local file. Pure byte decoders belong in [images](../packages/images/src/lib.rs). Update [input reports](../full_emulator/src/inputs.rs) if the user needs to distinguish a new source. |
+| Attach a peripheral or vehicle module | [setup.rs](../full_emulator/src/cli/setup.rs) maps launch options onto public board and bus interfaces. The devices own register behavior. |
+| Change batch stopping and reporting | [batch.rs](../full_emulator/src/cli/batch.rs) owns the slot or time budget, optional wheel taps, observer stops, classification and final result. |
+| Change a desktop or scenario request | [cli/session.rs](../full_emulator/src/cli/session.rs) owns process streams and [scenario](../full_emulator/src/scenario/mod.rs) owns text assertions. Live commands go through [Session::submit](../full_emulator/src/session/mod.rs). |
+| Add an output | [files.rs](../full_emulator/src/cli/files.rs) selects reports for both modes. [output.rs](../full_emulator/src/output.rs) owns their encodings. Keep desktop standard output free of progress messages. |
+
+Parsing and command validation finish before the host opens firmware files. An invalid combination can therefore report an argument error before a missing path. Input checking returns before opening output files or running a guest. A session streams CAN attempts to the selected writer while a batch buffers them until completion. Both preserve diagnostics through an early model stop.
+
 ### Single-instruction contract
 
 [Machine::step](../packages/ipc_core/src/machine.rs) fetches and executes one instruction and retires it only on success. The next boundary advances the virtual clock, services due peripheral events, handles reset or accepts an enabled external interrupt, then returns a small event record. Multi-register operations may already have produced partial bus effects when a subsequent transfer faults. Discard or inspect a stopped experiment rather than blindly retrying the instruction.

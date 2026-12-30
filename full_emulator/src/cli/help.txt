@@ -1,0 +1,59 @@
+Ford 2015 IPC emulator · Rust bench
+  cargo run --release                         Run the included synthetic LCD test
+  cargo run --release -- --pbl FILE [--exe FILE] [--data FILE]
+  cargo run --release -- --application-only --exe FILE [--data FILE]
+
+  --as-built FILE          12 IPC As-Built rows from a .abt or .ab file
+  --eeprom-logical FILE    Firmware-facing words (complemented once)
+  --eeprom-physical FILE   Bytes in physical chip order
+  --eeprom-cycle-us N      Word and array write or erase time (default 2000)
+  --eeprom-report PATH     Record Microwire command timing and commit counts
+  --save-logical PATH      Save committed virtual EEPROM in logical polarity
+  --save-physical PATH     Save committed virtual EEPROM in chip polarity
+  --dflash FILE            64 KiB internal data flash
+  --save-dflash PATH       Save committed virtual data flash to a new file
+  --boot-rom FILE          Optional 8 KiB MCU ROM or 16 KiB boot memory window
+  --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
+  --compat                 Log unknown MMIO and keep running through transfer errors
+                           Strict mode delivers transfer errors and stops on unknown MMIO
+  --check-inputs           Validate the selected inputs without running the guest
+  --session                Drive the bench over standard input and output
+  --scenario FILE          Run a text session with captures and expectations
+  --artifacts DIR          Create a new local scenario report directory
+  --silent                 No virtual vehicle
+  --quiet-after-ms N|never Simulated module delay after key-off (default 10000)
+  --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
+  --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
+  --pir HEX                Processor ID byte (single core default 00)
+  --pvr HEX                Processor version value if known
+  --svr HEX                System version value if known
+  --trace-clocks           Report observed clock phases and frequencies
+  --trace-aj               Print passive first-visit labels from the AJ reference
+  --trace-regions          Count attempts and retirements by executable region
+  --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N, bus-off@0, bus-off@1 or scan
+  --history N              Retain the last N attempted instruction positions
+  --no-decode-cache        Decode every instruction for comparison runs
+  --timing PROFILE         fixed (4 clocks), core, or board with estimated waits
+  --steps N                Initial execution slots (fixed timing default 64 million)
+  --run-ms N               Modeled duration instead (core and board default 4000 ms)
+  --until-screen           End the initial run at the first populated frame
+  --idle-ms N              Then apply 800 rpm for N virtual milliseconds
+  --keys right,down,ok     Then send comma-separated wheel taps
+  --speed FACTOR           Pace virtual time, e.g. 1 or 2 (default unrestricted)
+  --frame PATH.bmp         Save the last frame to a new BMP
+  --mmio-report PATH.csv   Save unknown registers and transfer errors by address
+  --can-report PATH.csv    Save timed classic CAN traffic on both virtual buses
+  --replay-can PATH        External nodes from a CAN report or compact candump log
+  --replay-on 0|1          Route a single-channel recording to this wire
+  --mix-vehicle            Keep the simulated modules running alongside the log
+  --no-ack 0|1             Suppress peer ACK of IPC transmissions on this wire
+  --tx-fault 0|1           Simulate a local CAN transmit readback fault on this wire
+  --can0-rate N            CAN0 wire rate in bit/s (default 500000)
+  --can1-rate N            CAN1 wire rate in bit/s (default 500000)
+  --i2c-device N:HH        Attach a test register file at bus N, hex address HH
+  --led-pair              Attach the modeled panel drivers on I2C1
+  --dimmer N              BCM illumination byte (0–255, 0–12 tested levels)
+  --lighting-report PATH   Save both drivers and white PWM levels (requires --led-pair)
+  --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
+
+Use raw images, .vbf or .zip packages for the PBL, EXE and DATA slots.

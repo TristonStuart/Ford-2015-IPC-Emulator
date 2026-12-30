@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Command-line source layout
+
+Moved argument parsing, hardware and link setup, batch execution, pipe and scenario setup, and exports out of the 851-line entry file. The [source map](architecture.md#command-line-entry-points) points to each owner. The portable core and GUI have no dependency on these launch types. Help and invalid option combinations now return before firmware access.
+
+All 369 Rust tests passed. A separate comparison against `a23e8cb` covered 49 commands including successful and stopped boots, binary session output, invalid inputs, replay, display files, chip copies and diagnostics. The comparison omitted nondeterministic host elapsed time. Two invalid command combinations retained the same exit code and error while dropping a premature synthetic-test banner. No other differences were observed in the comparison.
+
 ## 2026-12-30 · Ford ZIP input and checking a profile before power-on
 
 Added [direct ZIP import](load_firmware.md#direct-ford-zips) to the standalone image crate. It reads stored and DEFLATE members entirely in memory. Selection uses the VBF type. Duplicate roles fail, and unselected slots remain untouched. INPUT-03 lists the host limits. The [profile checker](load_firmware.md#check-a-set-before-boot) uses the same import path as a full run and returns before the first instruction or any capture file is created.
