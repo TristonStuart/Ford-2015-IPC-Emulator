@@ -40,6 +40,8 @@ The `timing` field names the [selected timing policy](timing.md). For the two es
 
 The four decimal [clock policy masks](clocks.md) are reported as `ps0` through `ps3`. A set bit describes a selected running policy. A missing upstream source can still prevent timing progress.
 
+For a [CAN recording](recordings.md), `loggedN` and `releasedN` give total external inputs and the number released to arbitration for each wire. `logExcluded` counts previous IPC rows. `simVehicle` and `simCAN` report the external vehicle model and its generated frames separately. A timeline and its cursors survive cloning.
+
 For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).
 
 The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.

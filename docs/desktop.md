@@ -14,6 +14,8 @@ The app starts with the ignition off. The first press starts the session with po
 
 **Timing and buses** selects [instruction costs](timing.md), oscillator and PLL timing, EEPROM cycle time, both peer rates and the synthetic I²C pair. Earlier profiles open with fixed timing and a 2,000 µs EEPROM cycle. Profile files and screenshots cannot replace a selected input path through the save panels.
 
+Use **Timing and buses → Choose log** for [recorded CAN input](recordings.md). A log-only session uses the start control to play or disconnect and displays its own input status on Signals.
+
 ## Controls
 
 | Action | Shortcut |

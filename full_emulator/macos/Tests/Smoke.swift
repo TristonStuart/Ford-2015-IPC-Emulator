@@ -154,6 +154,42 @@ func startTest(_ app: App) {
             print("PASS processor stop, history and single step")
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
+            if args.count > 3 && profile.boot == .reset {
+                var recording = profile
+                recording.canLog = args[3]
+                recording.mixCAN = false
+                model.profile = recording
+                let input = try Session(profile: recording, executable: engine)
+                defer { input.close() }
+                let mid = try input.exchange(["set selector -1", "run 3200"])
+                let result = try input.exchange(["save", "run 1800"])
+                let repeated = try input.exchange(["restore", "run 1800"])
+                guard mid["simCAN"] == 0, mid["released1"] > 0,
+                    mid["released1"] < mid["logged1"], result["released1"] == result["logged1"],
+                    result["logExcluded"] > 0, result["tx1"] > 0,
+                    result.traffic == repeated.traffic, result.image != nil else {
+                    throw LinkError.issue("Recorded CAN verification failed")
+                }
+                model.inputs.power = .on
+                model.reading = result
+                model.page = 0
+                model.gt350 = false
+                window.setContentSize(NSSize(width: 1200, height: 732))
+                try await settle()
+                try capture("replay-gauge")
+                model.page = 2
+                try await settle()
+                try capture("replay")
+                let settings = NSHostingView(rootView: ProfileEditor(
+                    model: model, selection: recording, advanced: true))
+                window.contentView = settings
+                window.setContentSize(settings.fittingSize)
+                try await settle()
+                try capture("replay-settings")
+                window.contentView = original
+                model.page = 0
+                print("PASS external CAN recording, firmware response and repeat from checkpoint")
+            }
             model.disconnect()
             model.profile = profile
             model.beginClock()

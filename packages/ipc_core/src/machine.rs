@@ -153,6 +153,15 @@ impl Machine {
     pub fn drain_eeprom(&mut self) -> impl Iterator<Item = crate::fr33::eeprom::Transaction> + '_ {
         self.board.chip.drain_transactions()
     }
+    /// Schedule a pair of external CAN tracks relative to this boundary.
+    pub fn set_recording(&mut self, recording: &can::Recording) {
+        for bus in can::Channel::ALL {
+            self.board
+                .mcu
+                .set_playback(bus, recording.playback(bus, self.board.now));
+        }
+        self.board.schedule();
+    }
     pub fn set_peer_ack(&mut self, bus: can::Channel, present: bool) {
         self.board.mcu.set_peer_ack(bus, present)
     }

@@ -52,6 +52,8 @@ pub struct Statistics {
     pub fifo_overflows: u64,
     pub ack_errors: u64,
     pub peer_ack: bool,
+    pub logged: usize,
+    pub released: usize,
     pub tx_error_count: u8,
     pub rx_error_count: u8,
 }
@@ -99,6 +101,8 @@ impl Port {
             rate: self.timer.rate,
             wire_rate: self.wire.rate(),
             peer_ack: self.link.ack,
+            logged: self.wire.playback().total(),
+            released: self.wire.playback().released(),
             tx_error_count: ecr as u8,
             rx_error_count: (ecr >> 8) as u8,
             ..self.stats
@@ -106,6 +110,18 @@ impl Port {
     }
     pub fn peer_ack(&mut self, present: bool) {
         self.link.ack = present
+    }
+    pub fn set_playback(&mut self, playback: can::Playback) {
+        self.wire.set_playback(playback)
+    }
+    pub fn restore_wire(&mut self, mut old: Self, now: u64) {
+        old.wire.controller_reset(now);
+        self.wire = old.wire;
+        self.link.ack = old.link.ack;
+        self.link.interrupted = self.wire.active().is_some();
+        if self.wire.pending() != 0 {
+            self.request(now)
+        }
     }
     pub fn set_rate(&mut self, hz: u32) -> bool {
         self.wire.set_rate(hz)
@@ -140,9 +156,10 @@ impl Port {
             .min(now.saturating_add(1).max(self.wire.next_idle()));
     }
     pub fn deadline(&self) -> u64 {
-        self.wire
-            .active()
-            .map_or(self.start, |tx| tx.end.min(self.link.ack_tick))
+        self.wire.active().map_or_else(
+            || self.start.min(self.wire.next_release()),
+            |tx| tx.end.min(self.link.ack_tick),
+        )
     }
     fn flag(&self, r: &mut Registers, irq: &mut Interrupts, i: u32) {
         let flags = self.base + if i < 32 { 48 } else { 44 };

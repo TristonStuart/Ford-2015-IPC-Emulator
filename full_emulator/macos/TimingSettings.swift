@@ -31,6 +31,7 @@ extension Profile {
     }
     var timingIssue: String? {
         if boot == .pattern { return nil }
+        if hasLog, let routeCAN, !(0...1).contains(routeCAN) { return "Select CAN0 or CAN1." }
         if [crystal, pll, writeMicros].contains(where: { UInt32(exactly: $0) == nil }) {
             return "Clock and chip settings require unsigned 32-bit values."
         }
@@ -43,7 +44,7 @@ extension Profile {
     func containsInput(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.resolvingSymlinksInPath()
         let id = try? path.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
-        return [pbl, exe, graphics, eeprom, flash, romPath].contains { input in
+        return [pbl, exe, graphics, eeprom, flash, romPath, canLog ?? ""].contains { input in
             guard !input.isEmpty else { return false }
             let current = URL(fileURLWithPath: input).standardizedFileURL.resolvingSymlinksInPath()
             if current == path { return true }
@@ -88,6 +89,7 @@ struct TimingSettings: View {
             }
             Text("A zero crystal removes the source. A zero EEPROM cycle commits immediately. The I²C test pair supplies synthetic register files at 0x60 and 0x61.")
                 .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundColor(.dim)
+            PlaybackSettings(selection: $profile)
             if let issue = profile.timingIssue {
                 Text(issue).foregroundColor(.amber).font(.caption)
             }

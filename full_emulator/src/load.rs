@@ -51,3 +51,26 @@ pub fn insert(
     }
     .map_err(|e| e.to_string())
 }
+
+/// Offline CAN input only. The parser retains timestamps and actual
+/// external frames. Guest outcomes come from the new execution.
+pub fn recording(
+    path: &Path,
+    route: Option<ipc_core::Channel>,
+) -> Result<ipc_core::Recording, String> {
+    if !path
+        .metadata()
+        .map_err(|e| format!("CAN input: {e}"))?
+        .is_file()
+    {
+        return Err("CAN input must be a regular recording file".into());
+    }
+    let file = File::open(path).map_err(|e| format!("CAN input: {e}"))?;
+    let mut recording =
+        ipc_core::Recording::parse(std::io::BufReader::new(file), ipc_core::REFERENCE_HZ)
+            .map_err(|e| e.to_string())?;
+    if let Some(target) = route {
+        recording.route(target)?
+    }
+    Ok(recording)
+}

@@ -98,6 +98,13 @@ impl Runtime {
                 c.flash_misses
             )?;
         }
+        write!(
+            header,
+            " logExcluded={} simVehicle={} simCAN={}",
+            self.bench.excluded_ipc,
+            u8::from(self.bench.vehicle.is_some()),
+            u8::from(self.bench.generated_can && self.bench.vehicle.is_some())
+        )?;
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?
@@ -184,6 +191,7 @@ impl Runtime {
             let n = bus as u8;
             let s = p.can_stats(bus);
             let tec = s.tx_error_count;
+            write!(header, " logged{n}={} released{n}={}", s.logged, s.released)?;
             write!(
                 header,
                 " ack{n}={} ackErr{n}={} tec{n}={tec} lost{n}={}",
@@ -236,6 +244,7 @@ impl Runtime {
                 let who = match tx.sender {
                     Sender::Controller(_) => "IPC",
                     Sender::Adapter => "Adapter",
+                    Sender::Recorded => "Recorded",
                     Sender::Vehicle => "Vehicle",
                 };
                 write!(

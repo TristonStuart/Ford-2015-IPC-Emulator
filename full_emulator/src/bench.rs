@@ -43,6 +43,10 @@ pub struct Bench {
     pub traffic: Option<Vec<ipc_core::Traffic>>,
     pub adapter: Option<Box<obdx_ft::Adapter>>,
     pub rate_rejections: u64,
+    pub excluded_ipc: usize,
+    /// Controls only the external module CAN senders. Hardwired pins
+    /// are independent. Set vehicle to None for a bare board.
+    pub generated_can: bool,
     pub sent: u64,
     pub first_lcd: Option<u64>,
     next_sample: u64,
@@ -63,11 +67,19 @@ impl Bench {
             traffic: None,
             adapter: None,
             rate_rejections: 0,
+            excluded_ipc: 0,
+            generated_can: true,
             sent: 0,
             first_lcd: None,
             next_sample: 0,
             timed_end: None,
         }
+    }
+    /// Start a recording relative to this boundary. The embedding
+    /// application chooses whether to attach its other vehicle nodes.
+    pub fn play(&mut self, recording: &ipc_core::Recording) {
+        self.excluded_ipc = recording.excluded_ipc;
+        self.machine.set_recording(recording)
     }
     /// Run the supplied number of execution slots unless the caller
     /// requests a display capture or the CPU reports a model gap.
@@ -181,7 +193,9 @@ impl Bench {
                     if ms % 40 == 28 {
                         m.drive_pin(0x7d, v.gear() != 0)
                     }
-                    if let Some(f) = v.frame(ms) {
+                    if self.generated_can
+                        && let Some(f) = v.frame(ms)
+                    {
                         m.enqueue(ipc_core::Channel::Can1, ipc_core::Node::Vehicle, f);
                     }
                 }

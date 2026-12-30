@@ -45,6 +45,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --frame PATH.bmp         Save the last frame to a new BMP
   --mmio-report PATH.csv   Save unknown registers and transfer errors by address
   --can-report PATH.csv    Save timed classic CAN traffic on both virtual buses
+  --replay-can PATH        External nodes from a CAN report or compact candump log
+  --replay-on 0|1          Route a single-channel recording to this wire
+  --mix-vehicle            Keep the simulated modules running alongside the log
   --no-ack 0|1             Suppress peer ACK of IPC transmissions on this wire
   --can0-rate N            CAN0 wire rate in bit/s (default 500000)
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
@@ -71,6 +74,10 @@ fn run() -> Result<(), String> {
     let mut can_log = None;
     let mut peers = std::collections::BTreeSet::new();
     let mut rates = [500_000; 2];
+    let mut explicit_rates = [false; 2];
+    let mut recording = None;
+    let mut route = None;
+    let mut mix = false;
     let mut peer_ack = [true; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
@@ -186,6 +193,25 @@ fn run() -> Result<(), String> {
                 frame = Some(PathBuf::from(value()?));
                 continue;
             }
+            "--replay-can" => {
+                if recording.is_some() {
+                    return Err("supply one recording per session".into());
+                }
+                recording = Some(PathBuf::from(value()?));
+                continue;
+            }
+            "--mix-vehicle" => {
+                mix = true;
+                continue;
+            }
+            "--replay-on" => {
+                route = Some(match number()?.as_str() {
+                    "0" => ipc_core::Channel::Can0,
+                    "1" => ipc_core::Channel::Can1,
+                    _ => return Err("expected replay wire 0 or 1".into()),
+                });
+                continue;
+            }
             "--can-report" => {
                 can_log = Some(PathBuf::from(value()?));
                 continue;
@@ -251,8 +277,9 @@ fn run() -> Result<(), String> {
                 continue;
             }
             "--can0-rate" | "--can1-rate" => {
-                rates[usize::from(flag == "--can1-rate")] =
-                    number()?.parse().map_err(|_| "invalid bus rate")?;
+                let n = usize::from(flag == "--can1-rate");
+                explicit_rates[n] = true;
+                rates[n] = number()?.parse().map_err(|_| "invalid bus rate")?;
                 continue;
             }
             "--pwm-report" => {
@@ -301,7 +328,14 @@ fn run() -> Result<(), String> {
             until = true;
         }
     }
-    if silent && (idle != 0 || !keys.is_empty()) {
+    if recording.is_none() && (mix || route.is_some()) {
+        return Err("--mix-vehicle and --replay-on require --replay-can".into());
+    }
+    if mix && silent {
+        return Err("mixing a CAN recording requires the virtual vehicle".into());
+    }
+    let external_only = recording.is_some() && !mix;
+    if (silent || external_only) && (idle != 0 || !keys.is_empty()) {
         return Err("wheel and idle inputs require the virtual vehicle".into());
     }
     if real && !session {
@@ -327,6 +361,31 @@ fn run() -> Result<(), String> {
     let mut bench = Bench::new(
         Machine::with_clocks(&images, mode, coverage, clocks).map_err(|e| e.to_string())?,
     );
+    if let Some(path) = recording {
+        let log = load::recording(&path, route)?;
+        for bus in ipc_core::Channel::ALL {
+            let i = bus as usize;
+            if let Some(rate) = log.rate(bus) {
+                if !explicit_rates[i] {
+                    rates[i] = rate;
+                } else if rates[i] != rate {
+                    eprintln!(
+                        "CAN{i} configured rate {} overrides recorded {} bit/s",
+                        rates[i], rate
+                    )
+                }
+            }
+        }
+        eprintln!(
+            "CAN input {:?}   {} external releases   {} previous IPC rows excluded [LOG-01]   generated CAN {}",
+            log.format,
+            log.len(),
+            log.excluded_ipc,
+            if mix { "on" } else { "off" }
+        );
+        bench.generated_can = mix;
+        bench.play(&log);
+    }
     if session && history > full_emulator::session::HISTORY_LIMIT {
         return Err("session history supports up to 4096 instruction positions".into());
     }

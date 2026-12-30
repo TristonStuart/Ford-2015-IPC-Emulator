@@ -38,6 +38,9 @@ struct Profile: Codable, Equatable {
     var i2cFixtures: Bool?
     var timing: Timing?
     var eepromCycle: Int?
+    var canLog: String?
+    var routeCAN: Int?
+    var mixCAN: Bool?
     enum Coverage: String, CaseIterable {
         case strict = "Strict"
         case slots = "Unused slots"
@@ -83,7 +86,7 @@ struct Profile: Codable, Equatable {
         ] where !path.isEmpty {
             result += [flag, path]
         }
-        return result + [
+        return result + playbackArguments + [
             "--timing", timingMode.rawValue, "--eeprom-cycle-us", String(writeMicros),
             "--crystal-hz", String(crystal), "--pll-lock-us", String(pll),
             "--can0-rate", String(rate0), "--can1-rate", String(rate1),

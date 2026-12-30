@@ -94,6 +94,10 @@ struct ProfileEditor: View {
                     Text(advanced ? "Timing and buses" : "Image files").font(.headline)
                     if !advanced {
                         Text(selection.timingMode.label).font(.caption).foregroundColor(.dim)
+                        if selection.hasLog {
+                            Text(selection.replayOnly ? "Log input" : "Log + generated")
+                                .font(.caption).foregroundColor(.signal)
+                        }
                     }
                     Spacer()
                     Button(advanced ? "Show image files" : "Timing and buses…") { advanced.toggle() }

@@ -74,6 +74,12 @@ pub fn report(bench: &Bench) {
             bus.overruns,
             bus.timing_errors
         );
+        if bus.logged != 0 {
+            println!(
+                "CAN{}   {} of {} recorded frames released",
+                channel as u8, bus.released, bus.logged
+            )
+        }
         if bus.ack_errors != 0 || !bus.peer_ack {
             println!(
                 "CAN{}   peer ACK {}   {} missing ACK slots   TEC {}",
@@ -323,10 +329,7 @@ pub fn screen(frame: &Framebuffer, path: &Path) -> io::Result<()> {
 
 pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
     let mut out = BufWriter::new(File::create_new(path)?);
-    writeln!(
-        out,
-        "start_tick,end_tick,channel,sender,wire_bps,controller_bps,id,format,rtr,dlc,data,mailbox,outcome"
-    )?;
+    writeln!(out, "{}", ipc_core::CAN_HEADER)?;
     for event in bench.traffic.as_deref().unwrap_or_default() {
         let tx = event.transfer;
         let f = tx.frame;
@@ -339,6 +342,7 @@ pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
             ipc_core::Sender::Controller(_) => "ipc",
             ipc_core::Sender::Vehicle => "vehicle",
             ipc_core::Sender::Adapter => "adapter",
+            ipc_core::Sender::Recorded => "recorded",
         };
         write!(
             out,

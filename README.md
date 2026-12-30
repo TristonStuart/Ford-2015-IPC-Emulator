@@ -57,7 +57,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
-| Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
+| Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) · [Recorded input](docs/recordings.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
 | Check instruction and exception coverage | [Processor package](docs/processor.md) |
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |

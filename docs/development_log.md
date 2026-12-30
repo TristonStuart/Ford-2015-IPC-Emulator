@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Offline CAN recording playback
+
+The [wire player](recordings.md) accepts external rows from an emulator report or compact candump files. The host can substitute or combine the recorded source with simulated module traffic. An independent selector input matters even when CAN traffic comes from a file. External traffic survives a board reset. LOG-01 reports exclusion of prior guest transmissions. No identifier, service or data allowlist is applied.
+
+253 Rust tests passed. The Mac test loaded a saved Gauge Detail recording, verified outgoing traffic and replayed from a checkpoint. Each of five reference recordings reproduced its BMP, CAN and PWM outputs. An isolated comparison also matched chip content and timing. This exercises software recordings. Physical wire and discrete-input measurements are still needed.
+
 ## 2026-12-30 · Integer exception flags and reversed transfers
 
 Moved integer operations into [alu.rs](../packages/e200/src/alu.rs). Implemented carrying and extended add/subtract families, overflow-enabled forms and sticky SO, CR0 recording order, `mcrxr`, and indexed byte-reversed data operations. Added a [processor guide](processor.md) for extension and regression checks.

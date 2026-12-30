@@ -2,6 +2,8 @@
 
 The two FlexCAN controllers use independent registers, mailbox RAM, timers, interrupt lines and wires. Only CAN1 gets the built-in vehicle traffic. The selected firmware configures its own filters. No service or payload allowlist is applied.
 
+[Recorded input](recordings.md) supports an earlier CAN report or timestamped compact candump data. The explicit replay rule for prior controller output is documented under LOG-01. The live wires never inspect diagnostic services.
+
 ## Run and inspect
 
 Add `--can-report traffic.csv` to a run. Use a new path. Change a virtual wire with `--can0-rate 250000` or `--can1-rate 500000`. The host setting controls the other nodes' bit rate. The processor sets its own rate. Changing a wire does not edit the guest's clock registers.

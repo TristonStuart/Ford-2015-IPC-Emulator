@@ -13,6 +13,8 @@
 *.rgba
 *.trace
 *.pcap*
+*.candump
+*.csv
 *.log
 *.app/
 .env*

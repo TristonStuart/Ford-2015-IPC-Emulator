@@ -1,7 +1,7 @@
 //! Deterministic, independent classic CAN links. A host supplies time in
 //! reference ticks. Nodes enqueue frames. The controller offers at most
 //! one local candidate each arbitration round.
-use crate::Frame;
+use crate::{Frame, Playback};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -14,11 +14,13 @@ impl Channel {
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
+    Recorded,
     Vehicle,
     Adapter,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sender {
+    Recorded,
     Vehicle,
     Adapter,
     Controller(u8),
@@ -88,6 +90,7 @@ pub struct Wire {
     idle: u64,
     active: Option<Transmission>,
     pending: Vec<(Sender, Frame)>,
+    playback: Playback,
 }
 impl Wire {
     pub fn new(ticks_per_second: u64, rate: u32) -> Self {
@@ -98,6 +101,7 @@ impl Wire {
             idle: 0,
             active: None,
             pending: Vec::new(),
+            playback: Default::default(),
         }
     }
     pub fn rate(&self) -> u32 {
@@ -113,9 +117,32 @@ impl Wire {
     pub fn queue(&mut self, node: Node, f: Frame) {
         let sender = match node {
             Node::Vehicle => Sender::Vehicle,
+            Node::Recorded => Sender::Recorded,
             Node::Adapter => Sender::Adapter,
         };
         self.pending.push((sender, f));
+    }
+    /// Change the sequence of future releases. Already queued frames
+    /// still take part in arbitration.
+    pub fn set_playback(&mut self, playback: Playback) {
+        self.playback = playback
+    }
+    pub fn playback(&self) -> &Playback {
+        &self.playback
+    }
+    pub fn next_release(&self) -> u64 {
+        self.playback.deadline().max(self.idle)
+    }
+    /// [ASSUMPTION CAN-05] The host vehicle and bus survive a board
+    /// reset. Interrupt an outgoing local attempt and allow intermission.
+    /// Keep queued peer traffic and any inbound frame on the wire.
+    pub fn controller_reset(&mut self, now: u64) {
+        if let Some(tx) = self.active
+            && matches!(tx.sender, Sender::Controller(_))
+        {
+            self.active = None;
+            self.idle = now.saturating_add((3 * self.hz).div_ceil(tx.rate.into()));
+        }
     }
     pub fn pending(&self) -> usize {
         self.pending.len()
@@ -150,6 +177,9 @@ impl Wire {
     ) -> Option<Transmission> {
         if self.active.is_some() || at < self.idle || local.is_some() && local_rate == 0 {
             return None;
+        }
+        while let Some(sample) = self.playback.pop_due(at) {
+            self.queue(sample.source, sample.frame);
         }
         let winner = self
             .pending

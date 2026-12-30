@@ -28,6 +28,7 @@ struct ControlIcon: View {
 struct IgnitionButton: View {
     let power: Power
     let test: Bool
+    var replay = false
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -55,7 +56,7 @@ struct IgnitionButton: View {
                         .fill(power == .off ? Color(white: 0.09) : power == .on ? Color.amber : Color.green)
                         .shadow(color: power == .off ? .clear : power == .on ? .orange : .green, radius: 3)
                         .frame(width: 17, height: 3).padding(.bottom, 4)
-                    Text(test ? "DISPLAY" : "ENGINE").font(.system(size: 8, weight: .semibold)).tracking(0.6)
+                    Text(replay ? "LOG" : test ? "DISPLAY" : "ENGINE").font(.system(size: 8, weight: .semibold)).tracking(0.6)
                     Text("START").font(.system(size: 12, weight: .bold))
                     Rectangle().fill(Color.white.opacity(0.65)).frame(width: 35, height: 0.7)
                     Text("STOP").font(.system(size: 11, weight: .bold))
@@ -146,7 +147,9 @@ struct Shell: View {
             }
             switch model.page {
             case 1: lcd
-            case 2: SignalsView(model: model)
+            case 2:
+                if model.profile.replayOnly { PlaybackPanel(model: model) }
+                else { SignalsView(model: model) }
             default: panel
             }
             footer
@@ -253,14 +256,18 @@ struct Shell: View {
                     }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 5) {
-                        Text(model.profile.boot == .pattern ? "LCD self-test" : model.inputs.power.rawValue)
+                        Text(model.profile.replayOnly ? "CAN recording" :
+                             model.profile.boot == .pattern ? "LCD self-test" : model.inputs.power.rawValue)
                             .font(.system(size: 16, weight: .medium))
                         Text(hint).font(.system(size: 12)).foregroundColor(.dim)
                     }.padding(.trailing, 10)
                     IgnitionButton(
-                        power: model.inputs.power, test: model.profile.boot == .pattern, action: model.power)
+                        power: model.inputs.power, test: model.profile.boot == .pattern,
+                        replay: model.profile.replayOnly, action: model.power)
                 }
-                WheelPad(model: model)
+                if model.profile.replayOnly {
+                    ReplayProgress(state: model.reading, name: model.profile.logName).frame(width: 218)
+                } else { WheelPad(model: model) }
             }.frame(height: 96).padding(.horizontal, 34).padding(.bottom, 14)
         }.background(
             LinearGradient(
@@ -269,6 +276,7 @@ struct Shell: View {
     }
     var hint: String {
         if !model.profile.complete { return "Select firmware to start" }
+        if model.profile.replayOnly { return model.connected ? "Press to end session" : "Press to play" }
         if model.profile.boot == .pattern { return model.connected ? "Press to stop" : "Press to start" }
         switch model.inputs.power {
         case .off: return "Press for power"
@@ -283,7 +291,7 @@ struct Shell: View {
                 Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(
                     contentMode: .fit)
             } else if !model.connected {
-                Button("Switch on ignition") { model.power() }.controlSize(.large)
+                Button(model.profile.replayOnly ? "Play CAN recording" : "Switch on ignition") { model.power() }.controlSize(.large)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -299,7 +307,7 @@ struct Shell: View {
                 !model.connected
                     ? "Off"
                     : model.reading.error != nil
-                        ? "Stopped" : model.paused ? "Paused" : model.inputs.power.rawValue)
+                        ? "Stopped" : model.paused ? "Paused" : model.profile.replayOnly ? "Log session" : model.inputs.power.rawValue)
             Divider().frame(height: 13)
             Text(model.coverage).foregroundColor(model.coverage == "Strict" ? .dim : .amber)
             if model.connected {

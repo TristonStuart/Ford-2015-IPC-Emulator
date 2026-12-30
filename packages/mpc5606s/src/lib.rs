@@ -272,7 +272,7 @@ impl Peripherals {
         let errors = std::mem::take(&mut self.transfer_errors);
         let assumed = std::mem::take(&mut self.assumed_writes);
         let dma = self.dma_count;
-        let links = self.can.each_ref().map(|port| port.stats(&self.r));
+        let links = std::mem::replace(&mut self.can, Channel::ALL.map(flexcan::Port::new));
         let mut i2c = std::mem::take(&mut self.i2c);
         for port in &mut i2c {
             port.reset();
@@ -283,9 +283,8 @@ impl Peripherals {
         let analog = self.adc.inputs;
         let disable = self.disable;
         *self = Self::new(self.mode);
-        for (port, link) in self.can.iter_mut().zip(links) {
-            port.set_rate(link.wire_rate);
-            port.peer_ack(link.peer_ack);
+        for (port, previous) in self.can.iter_mut().zip(links) {
+            port.restore_wire(previous, now);
         }
         self.i2c = i2c;
         self.quad = quad;
@@ -442,6 +441,9 @@ impl Peripherals {
     /// by this controller. In-flight transfers retain the sampled value.
     pub fn set_peer_ack(&mut self, bus: Channel, present: bool) {
         self.can[bus as usize].peer_ack(present)
+    }
+    pub fn set_playback(&mut self, bus: Channel, playback: can::Playback) {
+        self.can[bus as usize].set_playback(playback);
     }
     pub fn can_stats(&self, bus: Channel) -> CanStatistics {
         self.can[bus as usize].stats(&self.r)

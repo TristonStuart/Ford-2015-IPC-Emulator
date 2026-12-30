@@ -125,7 +125,7 @@ final class Workbench: ObservableObject {
     private var keyHeld = false
     var hardwareGap: Bool { reading["stops"] > 0 || reading.error != nil }
     var canDrive: Bool {
-        connected && profile.boot != .pattern && inputs.power != .off && reading.error == nil
+        connected && profile.boot != .pattern && !profile.replayOnly && inputs.power != .off && reading.error == nil
     }
     var coverage: String { profile.boot == .pattern ? "Strict" : profile.coverage.rawValue }
 
@@ -195,14 +195,16 @@ final class Workbench: ObservableObject {
                     onBootStop = nil
                 }
                 if onBootHistory { pending.append("history 48") }
-                if profile.boot != .pattern { pending += inputs.initial }
+                if profile.replayOnly {
+                    pending.append(inputs.command("selector"))
+                } else if profile.boot != .pattern { pending += inputs.initial }
                 paused = false
                 requestTime = 0
                 poll()
             } catch { fault = error.localizedDescription }
             return
         }
-        if profile.boot == .pattern {
+        if profile.boot == .pattern || profile.replayOnly {
             disconnect()
             return
         }
