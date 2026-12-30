@@ -28,3 +28,27 @@ The calculation is 64,000,000 ÷ 7 ÷ 598 ÷ 305, about 50.1281 Hz. All inputs c
 LCD-01 and LCD-04 in the [accuracy register](restrictions.md) describe timing and coverage. The model places the line threshold relative to blanking following section 12.5.1. The field table also mentions VSYNC. The reference images cannot resolve this discrepancy. The last fetch is estimated at the start of the last visible line. No output FIFO, contention, pixel-by-pixel memory fetch, external PDI input or calibrated panel response is present. An image match cannot validate sync timing, tearing, dropped frames or brightness.
 
 The [raster tests](../packages/mpc5606s/tests/raster.rs) exercise small panels with exact deadlines, masked events, source loss, reset, latches and protected registers. The [pixel tests](../packages/display/tests/pixels.rs) exercise the compositor without a CPU or vehicle.
+
+## Pixel path
+
+The [layer validator](../packages/mpc5606s/src/dcu/validation.rs) flags unaligned layer widths, unsupported encodings, internal tiles exceeding the CLUT and invalid cursor geometry at PROG_END. A parameter error interrupt can remain pending after a valid replacement is programmed. The next scan uses the corrected descriptor regardless of that sticky flag. A cleared error flag does not repair an invalid descriptor.
+
+The [layer reader](../packages/display/src/compositor.rs) accepts a `Scanout` object. An application can implement this small interface with a register snapshot and slices of addressable memory, with no emulator or GUI dependency. The current selection mask suppresses invalid layers, and the cursor blink state counts guest refreshes. Layer 0 has highest priority. When enough planes overlap to fill the blend stack, its bottom plane is opaque.
+
+| Encoding | Data |
+| --- | --- |
+| 0–3 | 1, 2, 4 and 8 bits per pixel indexing the selected CLUT |
+| 4–6 | RGB565, RGB888 and ARGB8888 |
+| 7–8 | 4-bit or 8-bit coverage between two layer colors, or a foreground-only mask |
+| 9–10 | Signed 4-bit or 8-bit luminance added to the underlying color with saturation |
+| 11–12 | ARGB1555 and ARGB4444 |
+| Direct internal tile | Repeated RGB words from the CLUT at the descriptor’s offset. No external pointer required. |
+
+See the [blend operations](../packages/display/src/blend.rs), [cursor and output tables](../packages/display/src/panel.rs) and [synthetic pixel examples](../packages/display/tests/layers.rs). The reference is [PXD10RM sections 12.4.5–12.4.8](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=412). Exposure of the full DISP_SIZE field range does not establish the electrical limits of a panel. There is no host resolution cap below that field range.
+
+### Assumptions to verify
+
+- Packed pixels are read starting with the low bits in a byte. This produced coherent text on the local images. The column order of the preliminary manual's packed-pixel tables is ambiguous. Signed positioning and 16-bit color promotion also need a known-pixel capture.
+- The controller equations shift the weighted sum right eight and add one. The implementation handles fully clear and opaque alpha as exact endpoints. Pixel alpha multiplied by layer alpha is rounded to the nearest byte. Reserved AB=3 uses the register description’s unblended setting. Clocked FIFO errors, safety signatures and electrical inversion timing have no pixel-level validation.
+- The cursor starts its on interval at the first latch and restarts after a blink-setting change. An empty period displays continuously. A partly off-screen cursor is hidden. The output stage applies the cursor before gamma and then applies NEG. Color-bar test mode reads its own colors directly.
+- Changing the rounding from division by 255 altered 2,594 pixels of the reference menu, 4,511 in Gauge Detail, 4,029 in Track Apps, 943 in Driver Assist and 2,677 in the application-only VBF menu. In each case the largest change per component was one out of 255. The old and new runs agreed byte-for-byte on the corresponding CAN and PWM reports. These are regression comparisons between models.

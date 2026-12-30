@@ -2,6 +2,7 @@
 //! synchronization, line threshold and interrupt masks (PXD10RM ch. 12).
 //! Pixel composition belongs to the passive display package.
 mod registers;
+mod validation;
 use crate::{
     clocks::{Clock, REFERENCE_HZ},
     interrupts::Interrupts,
@@ -121,6 +122,7 @@ pub(crate) struct ScanClock {
     source: Clock,
     frame: Option<Frame>,
     latched: Box<[u8; 0x4000]>,
+    pub(super) selection: validation::Selection,
     last: u64,
     next: u64,
     // Remainder in undivided source clocks times REFERENCE_HZ.
@@ -134,6 +136,7 @@ impl Default for ScanClock {
             source: Clock::OFF,
             frame: None,
             latched: Box::new([0; 0x4000]),
+            selection: Default::default(),
             last: 0,
             next: u64::MAX,
             remaining: 0,
@@ -217,6 +220,7 @@ impl ScanClock {
             self.frame = None;
             self.next = u64::MAX;
             self.latched.fill(0);
+            self.selection = Default::default();
         } else {
             store(r, a, v);
             if self.frame.is_none() && matches!(offset, MODE | H | V | SIZE | DIV) {
@@ -235,6 +239,7 @@ impl ScanClock {
         let f = self.frame.as_mut().unwrap();
         let edge = f.edges[f.index];
         if edge.flags & PROG_END != 0 {
+            self.selection.latch(r);
             r.copy_panel(&mut self.latched)
         }
         r.put(DCU + STATUS, r.word(DCU + STATUS) | edge.flags);

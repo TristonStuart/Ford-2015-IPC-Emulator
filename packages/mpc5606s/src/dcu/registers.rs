@@ -113,7 +113,17 @@ pub(super) fn store(r: &mut Registers, a: u32, v: u32) {
             };
             v & 0x000ffff7 | blend << 20
         }
-        0x1d4 => v & 0xffffff,
+        0..=0x1bc => match offset % 28 {
+            0 | 4 => v & 0x03ff0fff,
+            16 | 20 => v & 0xffffff,
+            24 => v & 0x03ff00ff,
+            _ => v,
+        },
+        0x1c0 | 0x1c4 => v & 0x03ff03ff,
+        0x1c8 => v & 0x80ffffff,
+        0x1cc => v & 0x00ff01ff,
+        0x800..=0x13fc => v & 255,
+        0x1d4 | 0x250..=0x2cc | 0x2000..=0x3ffc => v & 0xffffff,
         SIZE => v & 0x03ff00ff,
         H | V => v & (511 << 22 | 511 << 11 | 511),
         0x1e4 => v & 0x7ff,

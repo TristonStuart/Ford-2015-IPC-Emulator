@@ -1,6 +1,10 @@
 //! [MODEL LCD-03] FR33 layer clipping, indexed pixels, alpha, tiling,
 //! chroma keying and priority. Unhandled encodings are counted as skipped.
-use super::{Framebuffer, Scanout};
+use super::{
+    Framebuffer, Scanout,
+    blend::{Blend, Color, rgb},
+    panel,
+};
 struct Layer<'a> {
     data: &'a [u8],
     stride: usize,
@@ -14,22 +18,17 @@ struct Layer<'a> {
     y1: usize,
     tw: usize,
     th: usize,
-    ctrl: u32,
-    hi: [u8; 3],
-    lo: [u8; 3],
-    palette: Vec<[u8; 3]>,
-    ink: [u8; 3],
-}
-fn rgb(v: u32) -> [u8; 3] {
-    [(v >> 16) as u8, (v >> 8) as u8, v as u8]
+    blend: Blend,
+    palette: Vec<Color>,
+    internal: bool,
 }
 fn five(v: u16) -> u8 {
     let n = (v & 31) as u8;
-    n << 3 | n >> 2
+    n << 3 | if n & 16 != 0 { 7 } else { 0 }
 }
 fn six(v: u16) -> u8 {
     let n = (v & 63) as u8;
-    n << 2 | n >> 4
+    n << 2 | if n & 32 != 0 { 3 } else { 0 }
 }
 impl<'a> Layer<'a> {
     fn read(bus: &'a impl Scanout, i: u32, ctrl: u32, width: usize, height: usize) -> Option<Self> {
@@ -52,37 +51,44 @@ impl<'a> Layer<'a> {
         } else {
             (w as usize, h as usize)
         };
-        if x1 <= x0
-            || y1 <= y0
-            || tw == 0
-            || th == 0
-            || addr == 0
-            || ctrl & 0x20008000 != 0
-            || ctrl & 3 == 3
-        {
+        if x1 <= x0 || y1 <= y0 || tw == 0 || th == 0 || tw > w as usize || th > h as usize {
             return None;
         }
         let format = ctrl >> 16 & 15;
-        let bits = match format {
-            0..=3 => 1 << format,
-            4 | 11 | 12 => 16,
-            5 => 24,
-            6 => 32,
-            7 => 4,
-            _ => return None,
+        let internal = ctrl & 0x60000000 == 0x60000000;
+        let bits = if internal {
+            32
+        } else {
+            match format {
+                0..=3 => 1 << format,
+                4 | 11 | 12 => 16,
+                5 => 24,
+                6 => 32,
+                7 | 9 => 4,
+                8 | 10 => 8,
+                _ => return None,
+            }
         };
         let stride = (tw * bits).div_ceil(8);
-        let data = bus.pixels(addr)?.get(..stride * th)?;
-        let mut palette = Vec::new();
-        if format < 4 {
-            let lut = ctrl >> 4 & 2047;
-            if lut + (1 << bits) > 2048 {
-                return None;
-            }
-            for k in 0..1 << bits {
-                palette.push(rgb(bus.register(0x2000 + 4 * (lut + k))))
-            }
+        let data = if internal {
+            &[][..]
+        } else {
+            bus.pixels(addr)?.get(..stride * th)?
+        };
+        let entries = if internal {
+            tw * th
+        } else if format < 4 {
+            1 << bits
+        } else {
+            0
+        };
+        let lut = (ctrl >> 4 & 2047) as usize;
+        if lut + entries > 2048 {
+            return None;
         }
+        let palette = (lut..lut + entries)
+            .map(|k| rgb(bus.register(0x2000 + 4 * k as u32)))
+            .collect();
         Some(Self {
             data,
             stride,
@@ -96,23 +102,34 @@ impl<'a> Layer<'a> {
             y1,
             tw,
             th,
-            ctrl,
-            hi: rgb(bus.register(offset + 16)),
-            lo: rgb(bus.register(offset + 20)),
             palette,
-            ink: rgb(bus.register(0x250 + 8 * i)),
+            internal,
+            blend: Blend {
+                mode: if internal {
+                    ctrl & !0xf0000 | 0x50000
+                } else {
+                    ctrl
+                },
+                hi: rgb(bus.register(offset + 16)),
+                lo: rgb(bus.register(offset + 20)),
+                ink: rgb(bus.register(0x250 + 8 * i)),
+                paper: rgb(bus.register(0x254 + 8 * i)),
+            },
         })
     }
     fn sample(&self, row: usize, col: usize) -> ([u8; 3], u8) {
+        if self.internal {
+            return (self.palette[row * self.tw + col], 255);
+        }
         let at = row * self.stride + ((col * self.bits) >> 3);
         let s = &self.data[at..];
         match self.bits {
             1 | 2 | 4 | 8 => {
                 let v = (s[0] >> ((col * self.bits) & 7)) & (255 >> (8 - self.bits));
-                if self.format == 7 {
-                    (self.ink, v * 17)
-                } else {
-                    (self.palette[v as usize], 255)
+                match self.format {
+                    7 => ([0; 3], v * 17),
+                    8..=10 => ([0; 3], v),
+                    _ => (self.palette[v as usize], 255),
                 }
             }
             16 => {
@@ -146,7 +163,7 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
     let dims = bus.register(0x1d8);
     let width = (dims as usize & 255) * 16;
     let height = (dims as usize >> 16) & 1023;
-    if width == 0 || height == 0 || width > 1024 || height > 512 {
+    if width == 0 || height == 0 {
         return None;
     }
     let bg = rgb(bus.register(0x1d4));
@@ -168,6 +185,7 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
             ..Default::default()
         });
     }
+    let invalid = bus.invalid_layers();
     let mut layers = Vec::new();
     let mut skipped = 0;
     for i in 0..16 {
@@ -175,7 +193,9 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
         if control & 0x80000000 == 0 {
             continue;
         }
-        if let Some(l) = Layer::read(bus, i, control, width, height) {
+        if invalid & (1 << i) == 0
+            && let Some(l) = Layer::read(bus, i, control, width, height)
+        {
             layers.push(l)
         } else {
             skipped += 1
@@ -185,7 +205,10 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel[..3].copy_from_slice(&bg)
     }
-    let planes = ((mode >> 20) & 7).clamp(1, 4) as u8;
+    let planes = match (mode >> 20) & 7 {
+        n @ 2..=4 => n as u8,
+        _ => 2,
+    };
     let mut depth = vec![0u8; width * height];
     for l in &layers {
         for y in l.y0..l.y1 {
@@ -204,22 +227,17 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
                     continue;
                 }
                 let (src, alpha) = l.sample(row, (x as i32 - l.x) as usize % l.tw);
-                let keyed = (0..3).all(|i| src[i] >= l.lo[i] && src[i] <= l.hi[i]);
-                if l.ctrl & 4 != 0 && keyed {
-                    continue;
-                }
-                let blend = l.ctrl & 3;
-                let a = if blend == 2 || blend == 1 && keyed {
-                    (u32::from(alpha) * (l.ctrl >> 20 & 255) + 127) / 255
-                } else {
-                    255
-                };
-                for (dst, src) in rgba[4 * p..4 * p + 3].iter_mut().zip(src) {
-                    *dst = ((u32::from(src) * a + u32::from(*dst) * (255 - a) + 127) / 255) as u8;
-                }
+                l.blend.pixel(
+                    &mut rgba[4 * p..4 * p + 3],
+                    src,
+                    alpha,
+                    depth[p] + 1 == planes,
+                );
             }
         }
     }
+    panel::cursor(bus, &mut rgba, width, height);
+    let bg = panel::output(bus, mode, &mut rgba, bg);
     let non_background = rgba
         .as_chunks::<4>()
         .0

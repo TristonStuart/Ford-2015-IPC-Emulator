@@ -179,6 +179,12 @@ impl display::Scanout for Board {
     fn register(&self, offset: u32) -> u32 {
         self.mcu.scan_register(offset)
     }
+    fn invalid_layers(&self) -> u16 {
+        self.mcu.scan_invalid_layers()
+    }
+    fn cursor_visible(&self) -> bool {
+        self.mcu.scan_cursor_visible()
+    }
     fn pixels(&self, address: u32) -> Option<&[u8]> {
         self.mem.region(address)
     }

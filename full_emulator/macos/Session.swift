@@ -201,7 +201,7 @@ final class Session: @unchecked Sendable {
         let size = result["pixels"]
         if width == 0 || height == 0 { last = nil }
         if size > 0 {
-            guard width > 0, height > 0, width <= 1024, height <= 512, size == width * height * 4 else {
+            guard width > 0, height > 0, width <= 4080, height <= 1023, size == width * height * 4 else {
                 throw LinkError.issue("Invalid LCD buffer dimensions.")
             }
             let bytes = try readBytes(size)

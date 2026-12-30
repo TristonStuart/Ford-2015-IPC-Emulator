@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Descriptor validation and pixel operations
+
+[Display](display.md) now supports direct internal tiles, both transparency and luminance sizes, selected-pixel alpha, blend stack limits, gamma, inversion and a frame-counted hardware cursor. Programming errors are latched independently of scan selection. Removed the 1024 × 512 host cap from both rendering and desktop receipt. The ordinary LCD pipeline handles any nonzero dimensions representable by DISP_SIZE. The PDI source and per-pixel bus arbitration still need implementation.
+
+All five reference BMPs changed, with maximum absolute difference one per component. Their CAN and PWM reports matched the pre-change runs. The first populated frame remained at the same retired instruction count with 11 rendered layers and no skipped layers. Added manually checkable pixels, width errors and blink-phase snapshot tests.
+
 ## 2026-12-30 · Firmware-programmed display timing
 
 Replaced the nominal 60 Hz scan with the [DCU raster](display.md). The CPU now sees held interrupts, status and masking, register locks, configuration latching and five timing events. AC0 follows source availability. The synthetic VLE program selects its own clock. The desktop inspector and CLI report the modeled panel rate.

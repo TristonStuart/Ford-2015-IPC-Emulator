@@ -170,3 +170,79 @@ fn register_holes_width_and_soft_lock_do_not_behave_as_scratch_ram() {
     m.write(DCU + 0x1d8, Word, 0, 2).unwrap();
     assert_eq!(m.read(DCU + 0x1d8, Word, 2).unwrap(), 0x40001);
 }
+
+#[test]
+fn width_errors_are_sticky_but_rechecked_for_each_scan() {
+    let mut m = panel();
+    // Room for a sixteen-pixel layer on the panel. A 4 bpp layer
+    // programmed to 7 pixels cannot fill the final word.
+    let base = DCU + 28 * 7;
+    m.write(DCU + 0x230, Word, 0, 0).unwrap();
+    m.write(base, Word, 1 << 16 | 7, 0).unwrap();
+    m.write(base + 12, Word, 0x80020000, 0).unwrap();
+    m.advance(320);
+    assert_eq!(m.interrupt(), Some(186));
+    assert_eq!(m.scan_invalid_layers(), 1 << 7);
+    assert_eq!(m.read(DCU + 0x22c, Word, 320).unwrap(), 1 << 7);
+    m.write(base, Word, 1 << 16 | 8, 321).unwrap();
+    assert!(m.advance(960).frame_due);
+    assert_eq!(m.scan_invalid_layers(), 1 << 7);
+    m.advance(1600);
+    assert_eq!(m.scan_invalid_layers(), 0);
+    assert_eq!(m.read(DCU + 0x22c, Word, 1600).unwrap(), 1 << 7);
+    m.write(DCU + 0x22c, Word, 1 << 7, 1600).unwrap();
+    m.write(EOI, Word, 0, 1600).unwrap();
+    assert_eq!(m.interrupt(), None)
+}
+
+#[test]
+fn internal_tile_and_cursor_addresses_must_fit_their_respective_memories() {
+    let mut m = panel();
+    for (offset, v) in [
+        (0, 2 << 16 | 16),
+        (12, 0xe0000000 | (2048 - 31) << 4),
+        (24, 2 << 16 | 1),
+        (0x1c0, 1 << 16 | 2),
+        (0x1c4, 15),
+        (0x1c8, 1 << 31 | 0x123456),
+    ] {
+        m.write(DCU + offset, Word, v, 0).unwrap()
+    }
+    m.advance(320);
+    assert_eq!(m.scan_invalid_layers(), 1);
+    assert!(!m.scan_cursor_visible());
+    assert_eq!(m.read(DCU + 0x22c, Word, 320).unwrap(), 0x40001);
+    m.write(DCU + 12, Word, 0xe0000000 | (2048 - 32) << 4, 321)
+        .unwrap();
+    m.write(DCU + 0x1c4, Word, 14, 321).unwrap();
+    m.advance(1600);
+    assert_eq!(m.scan_invalid_layers(), 0);
+    assert!(m.scan_cursor_visible());
+}
+
+#[test]
+fn cursor_blink_is_driven_by_program_end_and_survives_snapshot() {
+    let mut m = panel();
+    for (offset, v) in [
+        (0x1c0, 1 << 16 | 2),
+        (0x1c8, 1 << 31),
+        (0x1cc, 1 << 16 | 256 | 2),
+    ] {
+        m.write(DCU + offset, Word, v, 0).unwrap()
+    }
+    let mut restored = None;
+    for (n, visible) in [true, true, false, true, true, false]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 320 + n as u64 * 1280;
+        m.advance(at);
+        assert_eq!(m.scan_cursor_visible(), visible);
+        if n == 1 {
+            restored = Some(m.clone())
+        }
+    }
+    let mut copy = restored.unwrap();
+    copy.advance(2880);
+    assert!(!copy.scan_cursor_visible());
+}

@@ -280,6 +280,12 @@ impl Peripherals {
     pub fn scan_register(&self, offset: u32) -> u32 {
         self.display.register(offset)
     }
+    pub fn scan_invalid_layers(&self) -> u16 {
+        self.display.selection.invalid
+    }
+    pub fn scan_cursor_visible(&self) -> bool {
+        self.display.selection.cursor
+    }
     pub fn raster(&self) -> Option<dcu::Raster> {
         self.display.raster()
     }
