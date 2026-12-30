@@ -12,6 +12,7 @@ enum Power: String {
 struct Inputs {
     var power = Power.off
     var sensors = SensorInputs()
+    var drive = DriveSettings()
     var values: [String: Int] = [
         "rpm": 800, "speed": 0, "coolant": 90, "intake": 25, "afr": 147, "consumption": 100,
         "turn": 0, "lat": 0, "lon": 0, "lf": 220, "rf": 225, "lr": 235, "rr": 230, "selector": -1,
@@ -21,6 +22,7 @@ struct Inputs {
         "pcm": 1, "bcm": 1, "sccm": 1, "abs": 1, "rcm": 1,
         "quietAfter": 10000,
         "holdDimmer": 0,
+        "ground": -1, "speedStatus": 1, "pedalStatus": 1,
     ]
     init(lighting: Bool = false) {
         // [ASSUMPTION VEH-05] A user-adjustable night level on the
@@ -30,7 +32,8 @@ struct Inputs {
     func command(_ key: String) -> String {
         var v = values[key, default: 0]
         if key == "rpm" && power != .running { v = 0 }
-        if key == "speed" { v = Int((Double(v) * 160.9344).rounded()) }
+        if key == "ground" && v < 0 { return "set ground auto" }
+        if key == "speed" || key == "ground" { v = DriveSettings.centikph(v) }
         return "set \(key) \(v)"
     }
     var initial: [String] {
@@ -73,7 +76,7 @@ final class Workbench: ObservableObject {
         inputs = Inputs(lighting: profile.litPanel)
     }
     @Published var page = 0
-    @Published var sensorPage = false
+    @Published var signalPage = SignalPage.modules
     @Published var gt350 = false
     @Published var speed = 1.0
     @Published var selection = false
@@ -260,6 +263,31 @@ final class Workbench: ObservableObject {
     func set(_ name: String, _ value: Int) {
         inputs.values[name] = value
         if connected && profile.boot != .pattern { pending.append(inputs.command(name)) }
+    }
+    func startRamp() {
+        guard canDrive, inputs.power == .running else { return }
+        pending.append(inputs.drive.command)
+    }
+    func holdSpeed() {
+        if canDrive { pending.append("ramp stop") }
+    }
+    // A ramp lives in Rust, including its clock and checkpoint.
+    // Keep the ordinary sliders aligned with the most recent sample
+    // without turning a rendered value back into a vehicle command.
+    private func displayRamp(_ frame: Reading, commands: [String]) {
+        guard frame.fields["road"] != nil, inputs.power != .off,
+            frame["rampLeft"] > 0 || reading["rampLeft"] > 0
+                || commands.contains(where: { $0.hasPrefix("ramp ") || $0 == "restore" })
+        else { return }
+        guard !pending.contains("restore") else { return }
+        let mph = DriveSettings.mph(frame["road"])
+        if inputs.values["speed"] != mph && !pending.contains(where: { $0.hasPrefix("set speed ") }) {
+            inputs.values["speed"] = mph
+        }
+        if inputs.power == .running && inputs.values["rpm"] != frame["rpm"]
+            && !pending.contains(where: { $0.hasPrefix("set rpm ") }) {
+            inputs.values["rpm"] = frame["rpm"]
+        }
     }
     func updateSensors(_ change: (inout SensorInputs) -> Void) {
         let before = inputs.sensors.commands
@@ -492,6 +520,7 @@ final class Workbench: ObservableObject {
                         || frame["saved"] != self.reading["saved"]
                         || frame.fields["armed"] != self.reading.fields["armed"]
                     {
+                        self.displayRamp(frame, commands: batch)
                         self.reading = frame
                         self.lastDraw = time
                     }

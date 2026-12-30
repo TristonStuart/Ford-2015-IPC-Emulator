@@ -1,0 +1,63 @@
+# AJ/RH reference. Select Track Apps, Brake Performance, 60–0 MPH.
+run 3500
+set rpm 850
+set belt 1
+tap ok
+run 1700
+tap down
+tap down
+tap right
+run 1900
+tap down
+tap down
+tap right
+run 1800
+tap right
+run 950
+capture ready
+expect road == 0
+expect pedal == 0
+save
+set pedalStatus 0
+run 5700
+tap ok
+run 1250
+capture no-pedal
+expect pedalStatus == 0
+restore
+tap ok
+run 1300
+capture armed
+expect pedalStatus == 1
+expect lcd != @no-pedal
+expect lcd != @ready
+
+# Allow the IPC to see a speed above the selected threshold.
+ramp 11265 4800 6400
+run 7500
+capture cruising
+expect road == 11265
+expect rampLeft == 0
+expect pedal == 0
+expect m0 > @armed
+expect lcd != @armed
+ramp 0 850 4000 brake
+run 2200
+capture braking
+expect road == 5069
+expect ground == 5069
+expect lon == -80
+expect pedal == 1
+expect rampLeft == 1800
+expect m0 < @cruising
+expect lcd != @cruising
+run 3500
+capture done
+expect road == 0
+expect rpm == 850
+expect pedal == 0
+expect lon == 0
+expect rampLeft == 0
+expect m0 == @armed
+expect lcd != @braking
+expect resets == 0

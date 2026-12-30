@@ -55,7 +55,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         else { return event }
         // Sliders retain the unmodified arrows on the Signals page.
         // Always release a held key, even if Option was released first.
-        if model.page == 2 && !(model.sensorPage && event.modifierFlags.contains(.option))
+        if model.page == 2 && !(model.signalPage != .modules && event.modifierFlags.contains(.option))
             && !(event.type == .keyUp && !model.key.isEmpty) { return event }
         let name: String
         switch event.keyCode {

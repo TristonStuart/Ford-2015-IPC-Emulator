@@ -213,14 +213,13 @@ struct SignalsView: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: model.sensorPage ? 8 : 14) {
+            VStack(alignment: .leading, spacing: model.signalPage == .modules ? 14 : 8) {
                 HStack {
                     Text("Virtual vehicle").font(.title2.weight(.semibold))
                     Text("CAN1").font(.system(size: 12, design: .monospaced)).foregroundColor(.dim)
-                    Picker("Signal view", selection: $model.sensorPage) {
-                        Text("Modules").tag(false)
-                        Text("Sensors").tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 172)
+                    Picker("Signal view", selection: $model.signalPage) {
+                        ForEach(SignalPage.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 235)
                     Spacer()
                     Text(model.inputs.power.rawValue).foregroundColor(.dim)
                     Button(
@@ -230,16 +229,16 @@ struct SignalsView: View {
                     Button("Restore defaults") {
                         for (name, defaultValue) in Inputs(lighting: model.profile.litPanel).values { model.set(name, defaultValue) }
                         model.updateSensors { $0 = SensorInputs() }
-                        model.updateSensors { $0 = SensorInputs() }
+                        model.inputs.drive = DriveSettings()
                     }
                 }
                 Divider()
-                if model.sensorPage {
-                    SensorsView(model: model)
-                } else {
-                    modules
+                switch model.signalPage {
+                case .modules: modules
+                case .sensors: SensorsView(model: model)
+                case .drive: DriveView(model: model)
                 }
-            }.padding(.horizontal, 30).padding(.vertical, model.sensorPage ? 12 : 20)
+            }.padding(.horizontal, 30).padding(.vertical, model.signalPage == .modules ? 20 : 12)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel).font(.system(size: 13))
             .tint(.signal)
     }

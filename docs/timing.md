@@ -31,14 +31,14 @@ The two estimates are experiments. No physical reference establishes which profi
 
 ## Measured effects
 
-For the supplied PBL, installed AJ/RH pair and logical chip under the [Unused slots profile](board_profiles.md), all three first-menu BMPs matched byte for byte. Differences in counters show why screenshots are insufficient to validate timing.
+For the supplied PBL, installed AJ/RH pair, logical chip and [generated ABS messages](driving.md) under the [Unused slots profile](board_profiles.md) with I²C1 open, all three first-menu BMPs matched byte for byte. Differences in counters show why screenshots are insufficient to validate timing.
 
 | Profile | Retirements to menu | Modeled ms | Scan | CAN1 overruns | Completed EEPROM writes |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Fixed | 49,779,715 | 3,125.619 | 87 | 39 | 3 |
-| CPU estimate | 155,003,495 | 2,953.178 | 86 | 5 | 2 |
-| Board estimate | 108,826,084 | 2,980.834 | 86 | 13 | 2 |
+| Fixed | 49,779,614 | 3,125.612 | 87 | 40 | 2 |
+| CPU estimate | 155,015,422 | 2,953.211 | 86 | 5 | 2 |
+| Board estimate | 108,827,699 | 2,980.836 | 86 | 13 | 2 |
 
-A second trial added 4,200 ms of idle and the three wheel taps `right,down,down`. The final Gauge Detail BMP also matched across all profiles. The two board-estimate runs measured 1.17× and 1.21× modeled time on this Apple Silicon host. CPU estimates measured 1.12× and 1.13×. Fixed measured 3.23× and 3.31×. This trial included command-line output observers. The [Mac window test](../full_emulator/macos/Tests/Smoke.swift) separately reached the live firmware menus, replayed a CAN peer reconnect and restored chip and processor observations on the board estimate.
+A second trial added 4,200 ms of idle and the three wheel taps `right,down,down`. The final Gauge Detail BMP also matched across all profiles. The two board-estimate runs measured 1.12× and 1.13× modeled time on this Apple Silicon host. CPU estimates measured 1.06× both times. Fixed measured 2.98× and 3.56×. This trial included command-line output observers. The [Mac window test](../full_emulator/macos/Tests/Smoke.swift) separately reached the live firmware menus, replayed a CAN peer reconnect and restored chip and processor observations on the board estimate.
 
 The [CPU tests](../packages/e200/src/timing.rs), [flash tests](../packages/mpc5606s/src/flash/timing.rs), [session tests](../full_emulator/tests/session.rs) and [replay tests](../full_emulator/tests/replay.rs) check individual costs and hold timing choices constant while varying host slice length and decode policy.

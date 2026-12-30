@@ -379,3 +379,88 @@ fn out_of_field_sensor_values_are_reported_to_the_session_host() {
         assert!(result.is_err(), "{command}");
     }
 }
+
+#[test]
+fn drive_checkpoint_holds_the_actual_timeline_and_restores_the_same_wire() {
+    use session::{Session, Update};
+    let mut ui = Session::new(make(&synthetic::pattern()));
+    for cmd in [
+        "set rpm 1000",
+        "set lon 35",
+        "set ground 1212",
+        "ramp 4000 1600 40 brake",
+        "run 20",
+        "save",
+    ] {
+        ui.submit(cmd).unwrap();
+    }
+    let car = ui.bench().vehicle.as_ref().unwrap();
+    assert_eq!(
+        (car.speed_centi_kph, car.rpm, car.ground_speed(), car.pedal),
+        (2000, 1300, 1212, true)
+    );
+    for cmd in [
+        "ramp 1 1 0",
+        "ramp bad 6 10",
+        "set speed -1",
+        "set ground 70000",
+        "set pedal -1",
+    ] {
+        assert!(ui.submit(cmd).is_err());
+    }
+    assert!(ui.bench().vehicle.as_ref().unwrap().ramp().is_some());
+    let mut finish = |restore: bool| {
+        if restore {
+            ui.submit("restore").unwrap();
+        }
+        ui.submit("csv").unwrap();
+        let Update::Reply(reply) = ui.submit("run 20").unwrap() else {
+            panic!()
+        };
+        assert!(
+            reply
+                .header
+                .contains(" road=4000 rpm=1600 ground=1212 groundAuto=0 ")
+        );
+        assert!(reply.header.contains(" pedal=0 lat=0 lon=35 "));
+        assert!(reply.header.contains(" rampLeft=0 "));
+        assert!(!reply.csv.is_empty());
+        reply.csv
+    };
+    assert_eq!(finish(false), finish(true));
+}
+#[test]
+fn manual_drive_edits_stop_only_the_inputs_owned_by_a_ramp() {
+    let mut ui = session::Session::new(make(&synthetic::pattern()));
+    for cmd in [
+        "set rpm 1200",
+        "set lon 11",
+        "ramp 8000 2800 80 brake",
+        "run 20",
+        "set ground 900",
+        "set pedalStatus 0",
+        "set speedStatus 0",
+        "set lat -30",
+        "set belt 1",
+    ] {
+        ui.submit(cmd).unwrap();
+    }
+    assert!(ui.bench().vehicle.as_ref().unwrap().ramp().is_some());
+    ui.submit("set speed 1250").unwrap();
+    ui.submit("set ground auto").unwrap();
+    ui.submit("run 80").unwrap();
+    let v = ui.bench().vehicle.as_ref().unwrap();
+    assert!(v.ramp().is_none());
+    assert_eq!(
+        (v.ground_speed(), v.rpm, v.pedal, v.longitudinal_centi_g),
+        (1250, 1600, false, 11)
+    );
+    assert!(!v.abs.speed_status && !v.abs.pedal_status && v.belt);
+    ui.submit("ramp 0 800 60 brake").unwrap();
+    ui.submit("ramp stop").unwrap();
+    assert!(!ui.bench().vehicle.as_ref().unwrap().pedal);
+    ui.submit("ramp 0 800 60 brake").unwrap();
+    ui.submit("set ignition 0").unwrap();
+    assert!(ui.bench().vehicle.as_ref().unwrap().ramp().is_none());
+    assert!(ui.submit("ramp 1 800 60").is_err());
+}

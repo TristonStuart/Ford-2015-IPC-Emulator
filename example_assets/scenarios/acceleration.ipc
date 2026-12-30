@@ -1,0 +1,67 @@
+# AJ/RH, reference EEPROM, Unused slots and generated vehicle.
+# Open Track Apps, Acceleration Timer, 0–60 MPH, Automatic Start.
+run 3500
+set rpm 850
+set belt 1
+tap ok
+run 1700
+tap down
+tap down
+tap right
+run 1900
+tap down
+tap right
+run 1450
+tap down
+tap right
+run 1250
+tap right
+run 1500
+capture ready
+expect road == 0
+expect ground == 0
+expect populated == 1
+# With an invalid estimate the firmware stays on its prompt.
+save
+set speedStatus 0
+run 5700
+tap ok
+run 1400
+capture no-speed
+expect speedStatus == 0
+expect lcd == @ready
+restore
+tap ok
+run 1400
+capture armed
+expect speedStatus == 1
+expect lcd != @ready
+
+# A 65 mph endpoint after 6.5 virtual seconds.
+ramp 10461 5800 6500
+run 3250
+capture mid
+expect rampLeft == 3250
+expect road == 5231
+expect ground == 5231
+expect rpm == 3325
+expect lon == 46
+expect m0 > @armed
+expect lcd != @armed
+save
+csv
+run 5500
+capture done
+expect rampLeft == 0
+expect road == 10461
+expect rpm == 5800
+expect lon == 0
+expect m0 > @mid
+expect lcd != @mid
+expect resets == 0
+restore
+csv
+run 5500
+expect csv == @done
+expect lcd == @done
+expect tick == @done

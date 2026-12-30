@@ -27,6 +27,9 @@ These files contain inputs and checks only. They do not contain the program unde
 | [gauges](../example_assets/scenarios/gauges.ipc) | AJ/RH, Unused slots | Wheel input, a pressure change, comparison after restore and supply-dependent display behavior |
 | [lighting](../example_assets/scenarios/lighting.ipc) | Same with LED drivers, initial Purple selection | Color change, chip writes, independently driven white channels and dimmer |
 | [can-ack](../example_assets/scenarios/can-ack.ipc) | AJ/RH, Unused slots | Isolated CAN1 transmit, error counter, restored peer and deterministic retry |
+| [acceleration](../example_assets/scenarios/acceleration.ipc) | AJ/RH, Unused slots | Invalid speed status, Automatic Start, 0–60 and a mid-run checkpoint |
+| [countdown](../example_assets/scenarios/countdown.ipc) | Same | Staging, countdown displays and a timed launch |
+| [braking](../example_assets/scenarios/braking.ipc) | Same | Missing pedal status, brake request, deceleration and return to rest |
 | [bus-off](../example_assets/scenarios/bus-off.ipc) | AJ/RH, Unused slots | CAN1 transmit error, bus-off stop, distinct FlexCAN reset and deterministic replay |
 | [pbl-link](../example_assets/scenarios/pbl-link.ipc) | Reference PBL alone, Strict, `--silent` | Healthy reply, transmit fault, MCU reset and fresh reply from the restarted PBL |
 | [virtual-port](../example_assets/scenarios/virtual-port.ipc) | PBL alone, or working AJ/RH | Local virtual adapter and firmware-produced Tester Present reply |

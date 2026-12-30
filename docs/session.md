@@ -25,6 +25,10 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
 | `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
 | `tx-fault 1 1`, `tx-fault 1 0` | Turn the optional local transmit readback fault on or off. Each virtual controller has its own setting, retained across guest resets. |
+| `ramp 10461 5800 6500` | Change road speed (hundredths of km/h) and RPM linearly over a positive duration in ms. Requires virtual ignition on. |
+| `ramp 0 850 4000 brake`, `ramp stop` | Apply the pedal during a ramp. Stop holds current RPM and speed and restores temporary controls. |
+| `set ground 9750`, `set ground auto` | Independent ground-speed estimate or follow road speed. |
+| `set speedStatus 0`, `set pedalStatus 0` | Change the assumed incoming status bits independently of the values. Restore each with 1. |
 | `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
 | `save`, `restore` | Replace or restore one in-memory checkpoint. Explicit restore resends the LCD. |
 | `reset`, `lcd`, `quit` | Functional reset, force the next response to include available pixels, or terminate. |
@@ -42,6 +46,8 @@ Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switche
 5. Only after a `csv` request, read `csvBytes` bytes of UTF-8 after the pixels and any chip bytes. This includes the header line and `csvRows` timed events. To join batches, write the first complete CSV and skip the header on subsequent batches. This option is one-shot and independent of the visible CAN list.
 
 When started with `--session --can-report PATH`, the CLI writes one report of completed attempts across replies, flushing after each slice. CLI snapshots requested by `--frame`, `--save-logical`, `--save-physical`, `--save-dflash`, `--eeprom-report`, `--pwm-report` and `--mmio-report` are written from the last state on clean quit or EOF. The client remains responsible for reading the reply stream. A restore can move the board clock backward, so for a replayable recording start a separate output when restoring. The desktop closes a recording before it restores.
+
+[Drive](driving.md) reports `road`, `ground` and `rpm`. The first two use hundredths of km/h. `groundAuto`, `speedStatus` and `pedalStatus` describe ABS inputs. `lat` and `lon` use hundredths of a g. A segment reports `rampLeft` and `rampMs` in virtual milliseconds and its endpoints as `rampTo` and `rampRpm`. `rampBrake` is the segment request, `pedal` is the current switch. The five ramp fields return to zero on completion or hold.
 
 The [data flash](data_flash.md) reports `dflashPhase`, `dflashDue` (zero without a scheduled deadline) and `dflashChanged` (latest changed tick, absent until a change). `dflashPrograms` and `dflashErases` count processed double words and writable erased sectors. Check `dflashProtected`, `dflashFailures`, `dflashInterrupted`, `dflashSuspends`, `dflashWaits`, `dflashBlocked` and `dflashUnknown` for exceptions to ordinary completion. `busHeld` and `busWaitTicks` show a held CPU read and cumulative reference ticks spent waiting. Inspect the phase even if the deadline is zero. Staged and suspended operations have no deadline.
 

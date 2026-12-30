@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-30 · Timed drives and Track Apps
+
+[Signals → Drive](driving.md) sends timed inputs to virtual modules. The public driver interpolates speed and RPM, calculates acceleration and integrates distance. Its checkpoint includes the starting values and temporary pedal input. The virtual ABS model adds a speed estimate and a separate pedal message. Disabling each status reproduced a missing or canceled test on the supplied AJ/RH files. The host never calls a firmware function or writes to guest RAM to arm an app.
+
+Three [new scenarios](scenarios.md) passed 60 checks. Automatic Start and Countdown Start displayed 6.0 seconds for 60 mph under the default test settings. Brake Performance returned 3.5 seconds, 145 feet and 0.81 g. The numbers are visual observations. The scenarios assert signal transitions and compare complete images and traffic. The Mac worker also passed pause, hold, manual edit, restore and ignition-off checks.
+
+The project now passes 361 automated Rust tests. All twelve text scenarios passed 183 checks. The native smoke run included CAN bus-off, drive controls, sensors, lighting, virtual standby, recording and serial transport. A separate CLI replay matched all 3,642 events. The 12-case [boot comparison](boot_cases.md) was repeated. All five previous LCD references matched. The added message changed the wire trace, CPU counts and chip activity. Repeated traces, paced execution and fresh decoding matched their corresponding updated baselines. See [timing](timing.md), [DMA](dma.md) and [EEPROM](eeprom.md).
+
+The new inputs are based on guest observations. Sender assignment, health bit semantics and cadence need independent physical measurements. The speed ramp is a configurable stimulus without a drivetrain or tire model.
+
 ## 2026-12-30 · CAN bus-off and two distinct firmware responses
 
 The optional [transmitter fault](can.md#bus-off-and-recovery) affects only outgoing attempts by one virtual controller. A local readback failure ends a frame during the control field. The separate missing-ACK case remains error passive. The wire observer counts actual idle groups and handles early, late and automatic release. New [debugger stops](debugger.md) freeze the bench at the entry boundary before software can clear the status. The hardware monitor shows the entry count and three distinct exit paths.

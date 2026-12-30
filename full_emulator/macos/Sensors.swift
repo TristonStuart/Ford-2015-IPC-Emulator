@@ -142,12 +142,7 @@ struct SensorsView: View {
                 Text(model.reading["standby"] == 1 ? "Standby" : model.reading.image == nil ? "No active scan" :
                     "Scan \(model.reading["scans"])").font(.caption.monospacedDigit()).foregroundColor(.dim)
             }
-            Color.black.aspectRatio(480.0/272, contentMode: .fit).overlay {
-                if let image = model.reading.image {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
-                }
-            }.overlay(Rectangle().stroke(Color.white.opacity(0.12)))
-                .frame(maxWidth: 480).frame(maxWidth: .infinity)
+            FirmwarePreview(reading: model.reading)
         }.frame(maxWidth: .infinity, alignment: .topLeading)
     }
     var body: some View {
@@ -156,5 +151,18 @@ struct SensorsView: View {
             Divider()
             hardware
         }.padding(.vertical, 3)
+    }
+}
+
+/// Present the worker's last scan. A stopped or blank display has no substitute pixels.
+struct FirmwarePreview: View {
+    let reading: Reading
+    var body: some View {
+        Color.black.aspectRatio(480.0/272, contentMode: .fit).overlay {
+            if let image = reading.image {
+                Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
+            }
+        }.overlay(Rectangle().stroke(Color.white.opacity(0.12)))
+            .frame(maxWidth: 480).frame(maxWidth: .infinity)
     }
 }

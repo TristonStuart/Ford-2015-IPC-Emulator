@@ -112,10 +112,10 @@ func startTest(_ app: App) {
             model.page = 2
             try await settle()
             try capture("signals")
-            model.sensorPage = true
+            model.signalPage = .sensors
             try await settle()
             try capture("sensors")
-            model.sensorPage = false
+            model.signalPage = .modules
             model.page = 0
             window.setContentSize(NSSize(width: 960, height: 645))
             try await settle()
@@ -231,6 +231,10 @@ func startTest(_ app: App) {
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
 
+            if args.contains("--drive") && profile.boot == .reset {
+                try await driveChecks(model, profile, engine, window, capture)
+            }
+
             if args.contains("--sensors") && profile.boot == .reset {
                 let gauge = try Session(profile: profile, executable: engine)
                 defer { gauge.close() }
@@ -241,7 +245,7 @@ func startTest(_ app: App) {
                 let initial = try gauge.exchange(["tap right", "tap down", "tap down", "run 2750"])
                 _ = try gauge.exchange(["save", "run 0"])
                 model.page = 2
-                model.sensorPage = true
+                model.signalPage = .sensors
                 model.paused = false
                 car.power = .running
                 car.sensors.pressure = -600
@@ -284,7 +288,7 @@ func startTest(_ app: App) {
                     throw LinkError.issue("Expected panel suspension and recovery with the CPU running")
                 }
                 model.inputs = Inputs(lighting: profile.litPanel)
-                model.sensorPage = false
+                model.signalPage = .modules
                 model.page = 0
                 print("PASS PCM gauge inputs, low pressure, supply loss and scan recovery")
             }
@@ -489,6 +493,9 @@ func startTest(_ app: App) {
             }
             print("PASS live recording with", rowCount, "unfiltered rows and one CSV header")
             if let sheet=window.attachedSheet{window.endSheet(sheet)}
+            if args.contains("--drive") && profile.boot == .reset {
+                try await liveDriveChecks(model)
+            }
             model.disconnect()
             guard FR33VirtualPort.active()?.pid != getpid() else {
                 throw LinkError.issue("Virtual port was not released")

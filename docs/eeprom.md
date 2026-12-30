@@ -36,7 +36,7 @@ For library use, enable `machine.trace_eeprom(true)`. Read `machine.board().eepr
 
 EEPROM-01 assumes a two-millisecond write or erase cycle. Use `--eeprom-cycle-us N` to vary it. Zero completes on deselection. One duration applies to single-word and whole-array operations. An already scheduled operation retains its original deadline. A controller reset leaves chip power applied. A complete machine restart reads the selected input again. This does not model wear, torn writes or removal of chip power.
 
-The AJ/RH run with the supplied logical image and Unused slots reached the same first menu at each setting below. All four made 715 reads.
+The AJ/RH run at `62954e2` with the supplied logical image and Unused slots reached the same first menu at each setting below. All four made 715 reads. This table predates the additional ABS traffic.
 
 | Cycle | Completed writes | Busy at capture | Changed words from input |
 | ---: | ---: | --- | ---: |
@@ -46,5 +46,9 @@ The AJ/RH run with the supplied logical image and Unused slots reached the same 
 | 10,000 µs | 2 | Yes | 0 |
 
 At 2,000 µs the first two writes repeated existing values. The third started at tick 199,908,812 and completed at 200,036,812. Loading the resulting physical snapshot in a new machine produced the same first BMP. This does not measure the real chip's timing or validate the semantics of individual stored values.
+
+With [generated road and brake inputs](driving.md) and I²C1 open, a new run at the same four durations again made 715 reads and produced identical first-screen BMPs. This time each run completed two writes, had no pending operation and changed no stored word by that scan. The 2 ms case committed at ticks 21,480,892 and 22,133,788. Even a modest change in external traffic can change when guest storage activity appears.
+
+In a separate LED-pair run at `62954e2`, the car traveled at about 60 mph for 84 virtual seconds, parked and shut down through the ordinary ignition path. The distance increased continuously across the 0.6 mile point. After the firmware reached standby, the LCD footer on wake matched the parked value. A cold boot in a new process with a copy of the guest-written chip reproduced the parked Gauge Detail frame byte for byte. The image on disk was untouched. This is an observation of firmware behavior, with no host counter painted over the display.
 
 See the [synthetic pin tests](../packages/ipc_core/tests/eeprom.rs) for enable, disable, wrapping reads, pending work, full-array operations and snapshot behavior.

@@ -5,6 +5,7 @@ use super::Vehicle;
 #[derive(Clone, Debug, Default)]
 pub struct Network {
     pub(crate) last_ms: Option<u64>,
+    pub(super) ramp: Option<crate::Ramp>,
     key_since: Option<u64>,
     quiet_since: Option<u64>,
     body: [bool; 6],
@@ -37,6 +38,7 @@ impl Vehicle {
     /// Advance exactly once for a host timestamp. Positions are integrated
     /// independently of the receiving cluster and wrap on the wire.
     pub fn advance(&mut self, ms: u64) {
+        let travel = self.sample_ramp(ms);
         let illumination = self.dimmer_request();
         let n = &mut self.network;
         let dt = ms.saturating_sub(n.last_ms.unwrap_or(ms));
@@ -65,7 +67,8 @@ impl Vehicle {
             // [ASSUMPTION VEH-02] Provisional wheel and fuel counter units
             // from the development vehicle profile. No idle burn model.
             if self.pcm_online {
-                let delta = u128::from(self.speed_centi_kph) * u128::from(dt);
+                let delta =
+                    travel.unwrap_or_else(|| u128::from(self.speed_centi_kph) * u128::from(dt));
                 n.distance = ((u128::from(n.distance) + delta) % (72_000 * 256)) as u64;
                 if self.rpm > 0 {
                     n.fuel = ((u128::from(n.fuel) + delta * u128::from(self.consumption_tenths))

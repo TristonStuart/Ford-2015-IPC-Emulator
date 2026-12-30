@@ -31,7 +31,7 @@ For comparison of equal time windows use the [session protocol](session.md) with
 
 ## Local comparison
 
-The table describes one local set of user-supplied files. Internal data flash was absent. All runs began on a fresh virtual board, normally with the parked vehicle. A session sampled four modeled seconds before a separate 200 ms Tester Present observation via the virtual adapter. The counts in the table precede that request. "Unused" is the [Unused slots experiment](board_profiles.md). "Application" in the retirements column means the application flash address range.
+The table describes one local set of user-supplied files. Internal data flash was absent. All runs began on a fresh virtual board, normally with the parked vehicle, [ABS speed and switch inputs](driving.md) and I²C1 open. A session sampled four modeled seconds before a separate 200 ms Tester Present observation via the virtual adapter. The counts in the table precede that request. "Unused" is the [Unused slots experiment](board_profiles.md). "Application" in the retirements column means the application flash address range.
 
 | Images and inputs | Path | Application retirements | LCD scans | EEPROM reads / writes | Reply |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -39,16 +39,16 @@ The table describes one local set of user-supplied files. Internal data flash wa
 | PBL, RH DATA and logical chip, EXE absent | Strict | 0 | 0 | 0 / 0 | Yes |
 | PBL, AJ/RH and logical chip | Strict | 16,367,368 | 0 | 0 / 0 | None observed |
 | Same images, crystal absent | Strict | 0 | 0 | 0 / 0 | None observed |
-| PBL, AJ/RH and logical chip | Unused | 63,356,300 | 130 | 715 / 4 | Yes |
+| PBL, AJ/RH and logical chip | Unused | 63,356,300 | 130 | 715 / 2 | Yes |
 | Same images, no virtual vehicle | Unused | 63,356,300 | 130 | 715 / 2 | Yes |
 | PBL, AJ/RH and erased chip | Unused | 63,356,300 | 126 | 1,091 / 73 | Yes |
 | PBL, AJ/RH and As-Built | Unused | 63,356,300 | 126 | 1,091 / 61 | Yes |
 | PBL, AK/RJ VBF and logical chip | Unused | 0 | 0 | 0 / 0 | Yes |
 | PBL, AK/RJ VBF and As-Built | Unused | 0 | 0 | 0 / 0 | Yes |
 | AK/RJ VBF and As-Built | Application only, Unused | 63,122,364 | 125 | 1,091 / 61 | Yes |
-| PBL, AJ and logical chip, DATA absent | Unused | 21,611,452 | 0 | 715 / 2 | Host stopped early |
+| PBL, AJ and logical chip, DATA absent | Unused | 21,611,351 | 0 | 715 / 2 | Host stopped early |
 
-The early model stop occurred after 1,390.947 ms at a halfword read from 0xFFFFFFFF. The emulator had supplied erased bytes for the absent graphics image. The original model classified the whole read as unmapped. [Split transfer handling](architecture.md#scalar-and-multiple-transfers) now reports MissingImage on the first byte, which belongs to the [unconfirmed upper boot window](load_firmware.md#optional-mcu-boot-memory). No conclusion about physical recovery or communications after that point is possible. In the strict AJ/RH case the guest experienced 73 [modeled checkstop resets](emios.md). A reply outside the observation window was not tested. A single benign exchange cannot establish support for other services.
+The early model stop occurred after 1,390.941 ms at a halfword read from 0xFFFFFFFF. The emulator had supplied erased bytes for the absent graphics image. The original model classified the whole read as unmapped. [Split transfer handling](architecture.md#scalar-and-multiple-transfers) now reports MissingImage on the first byte, which belongs to the [unconfirmed upper boot window](load_firmware.md#optional-mcu-boot-memory). No conclusion about physical recovery or communications after that point is possible. In the strict AJ/RH case the guest experienced 73 [modeled checkstop resets](emios.md). A reply outside the observation window was not tested. A single benign exchange cannot establish support for other services.
 
 ### Distribution VBF versus installed bytes
 

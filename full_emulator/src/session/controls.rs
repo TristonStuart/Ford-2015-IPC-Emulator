@@ -69,6 +69,9 @@ fn set_signal(s: &mut Vehicle, name: &str, v: i32) -> Result<(), String> {
         "holdDimmer" => s.hold_dimmer = switch(v)?,
         "quietAfter" if v >= -1 => s.quiet_after_ms = u32::try_from(v).ok(),
         "rpm" => s.rpm = v.try_into().map_err(|_| invalid())?,
+        "ground" => s.abs.ground_speed = Some(v.try_into().map_err(|_| invalid())?),
+        "speedStatus" => s.abs.speed_status = switch(v)?,
+        "pedalStatus" => s.abs.pedal_status = switch(v)?,
         "speed" => s.speed_centi_kph = v.try_into().map_err(|_| invalid())?,
         "boost" if (-2068..=6123).contains(&v) => s.gauges.manifold_deci_kpa = v as i16,
         "oilLow" => s.gauges.oil_pressure_low = switch(v)?,
@@ -136,14 +139,58 @@ impl Runtime {
             .as_mut()
             .ok_or("no vehicle in this session".into())
     }
+    fn start_ramp(
+        &mut self,
+        speed: &str,
+        rpm: &str,
+        duration: &str,
+        brake: bool,
+    ) -> Result<(), String> {
+        let ms = self.bench.machine.cycles() / ipc_core::CYCLES_PER_MS;
+        let car = self.car()?;
+        if !car.ignition {
+            return Err("turn on virtual ignition before a ramp".into());
+        }
+        let target = vehicle::RampTarget {
+            speed_centi_kph: speed
+                .parse()
+                .map_err(|_| "expected target speed in hundredths of km/h")?,
+            rpm: rpm.parse().map_err(|_| "expected target RPM")?,
+            duration_ms: duration
+                .parse()
+                .map_err(|_| "expected positive duration in ms")?,
+            brake,
+        };
+        car.start_ramp(ms, target);
+        Ok(())
+    }
+    fn manual_signal(&mut self, name: &str, value: i32) -> Result<(), String> {
+        let car = self.car()?;
+        if car.ramp().is_some()
+            && (matches!(name, "speed" | "rpm" | "lon" | "pedal")
+                || name == "ignition" && value == 0)
+        {
+            // A malformed edit must not cancel the active drive.
+            let mut updated = car.clone();
+            updated.stop_ramp();
+            set_signal(&mut updated, name, value)?;
+            *car = updated;
+            Ok(())
+        } else {
+            set_signal(car, name, value)
+        }
+    }
     pub(super) fn command(&mut self, parts: &[&str]) -> Result<bool, String> {
         match parts {
+            ["set", "ground", "auto"] => self.car()?.abs.ground_speed = None,
             ["set", name, "auto"] => temperature(self.car()?, name, None)?,
-            ["set", name, v] => set_signal(
-                self.car()?,
-                name,
-                v.parse().map_err(|_| "expected integer")?,
-            )?,
+            ["set", name, v] => {
+                self.manual_signal(name, v.parse().map_err(|_| "expected integer")?)?
+            }
+            ["ramp", "stop"] => self.car()?.stop_ramp(),
+            ["ramp", speed, rpm, ms] => self.start_ramp(speed, rpm, ms, false)?,
+            ["ramp", speed, rpm, ms, "brake"] => self.start_ramp(speed, rpm, ms, true)?,
+            ["ramp", ..] => return Err("expected ramp SPEED RPM MS [brake] or ramp stop".into()),
             ["break", "off"] => self.bench.debug.arm(None),
             ["break", target] => self
                 .bench

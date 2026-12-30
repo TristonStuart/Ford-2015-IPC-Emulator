@@ -2,7 +2,10 @@
 //! simulator's observations. Identifiers are fixed here independently
 //! of the running firmware. No physical CAN back end.
 mod abs;
+pub use abs::AbsInputs;
 mod bcm;
+mod drive;
+pub use drive::{Ramp, RampTarget};
 mod gauges;
 pub use gauges::{Gauges, IdleStatus, Temperatures};
 mod network;
@@ -24,6 +27,7 @@ pub struct Vehicle {
     pub quiet_after_ms: Option<u32>,
     pub rpm: u16,
     pub speed_centi_kph: u16,
+    pub abs: AbsInputs,
     pub network: Network,
     pub selector: Option<u8>,
     pub turn: u8,
@@ -69,6 +73,7 @@ impl Default for Vehicle {
             quiet_after_ms: Some(DEFAULT_QUIET_MS),
             rpm: 0,
             speed_centi_kph: 0,
+            abs: AbsInputs::default(),
             network: Default::default(),
             selector: None,
             turn: 0,

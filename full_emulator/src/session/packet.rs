@@ -159,6 +159,30 @@ impl Runtime {
             u8::from(self.bench.generated_can && self.bench.vehicle.is_some())
         )?;
         if let Some(car) = &self.bench.vehicle {
+            write!(
+                header,
+                " road={} rpm={} ground={} groundAuto={} speedStatus={} pedalStatus={} pedal={} lat={} lon={}",
+                car.speed_centi_kph,
+                car.rpm,
+                car.ground_speed(),
+                u8::from(car.abs.ground_speed.is_none()),
+                u8::from(car.abs.speed_status),
+                u8::from(car.abs.pedal_status),
+                u8::from(car.pedal),
+                car.lateral_centi_g,
+                car.longitudinal_centi_g
+            )?;
+            let ramp = car.ramp();
+            let target = ramp.map(|r| r.target());
+            write!(
+                header,
+                " rampLeft={} rampMs={} rampTo={} rampRpm={} rampBrake={}",
+                ramp.map_or(0, |r| r.remaining_ms(m.cycles() / ipc_core::CYCLES_PER_MS)),
+                target.map_or(0, |t| t.duration_ms.get()),
+                target.map_or(0, |t| t.speed_centi_kph),
+                target.map_or(0, |t| t.rpm),
+                u8::from(target.is_some_and(|t| t.brake))
+            )?;
             let t = car.temperatures();
             write!(
                 header,

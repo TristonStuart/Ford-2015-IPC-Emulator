@@ -166,6 +166,23 @@ impl Bench {
         stop_on_frame: bool,
         until: Option<u64>,
     ) -> Result<Progress, ipc_core::ExecutionError> {
+        let result = self.execute_until(budget, stop_on_frame, until);
+        // A deadline can end immediately before the next sender tick.
+        // Settle a ramp to the actual boundary without queuing a frame.
+        // The next sample at the same ms contributes zero more travel.
+        if let Some(v) = &mut self.vehicle
+            && v.ramp().is_some()
+        {
+            v.advance(self.machine.cycles() / CYCLES_PER_MS);
+        }
+        result
+    }
+    fn execute_until(
+        &mut self,
+        budget: u64,
+        stop_on_frame: bool,
+        until: Option<u64>,
+    ) -> Result<Progress, ipc_core::ExecutionError> {
         self.sample_clock();
         if budget == 0 || until == Some(self.machine.cycles()) {
             return Ok(Progress::Budget);

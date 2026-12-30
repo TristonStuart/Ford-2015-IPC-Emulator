@@ -49,7 +49,7 @@ The reference AJ/RH compatibility run produced the following counts through the 
 | 0x60 only | 1,131 | 9,797 | 565 |
 | 0x60 and 0x61 | 1,130 | 18,441 | 0 |
 
-At [scan 87](display.md) both fixtures together gave 1,415 DMA transfers and two completed EEPROM writes. With neither fixture there were 286 transfers and three writes. Counts at a screen boundary depend on event order. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
+With [generated ABS traffic](driving.md), both fixtures together gave 1,415 DMA transfers and three completed EEPROM writes at [scan 87](display.md). With neither fixture there were 286 transfers and two writes. Counts at a screen boundary depend on event order. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
 
 ## Cancellation
 

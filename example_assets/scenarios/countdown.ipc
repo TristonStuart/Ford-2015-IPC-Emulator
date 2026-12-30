@@ -1,0 +1,43 @@
+# Track Apps, Acceleration Timer, 0–60 MPH, Countdown Start.
+run 3500
+set rpm 850
+set belt 1
+tap ok
+run 1700
+tap down
+tap down
+tap right
+run 1900
+tap down
+tap right
+run 1450
+tap down
+tap right
+run 1250
+tap down
+tap right
+run 1900
+capture pre-stage
+tap ok
+run 1200
+capture stage
+expect lcd != @pre-stage
+tap ok
+run 1100
+capture amber
+expect lcd != @stage
+run 1720
+capture green
+expect lcd != @amber
+ramp 10461 5800 6500
+run 3000
+capture recording
+expect rampLeft == 3500
+expect m0 > @green
+expect lcd != @green
+run 4700
+capture done
+expect rampLeft == 0
+expect road == 10461
+expect lcd != @recording
+expect resets == 0
