@@ -221,7 +221,7 @@ func startTest(_ app: App) {
             }
             print("PASS 64 KiB data flash and CSV boundary")
             print("PASS chip polarity and snapshot timing")
-            let boundary = try pipe.exchange(["history 48", "break scan", "run 60"])
+            let boundary = try pipe.exchange(["devices on", "history 48", "break scan", "run 60"])
             let one = try pipe.exchange(["step 1"])
             guard boundary.fields["stopped"] == "scan", boundary.fields["recent"] != nil,
                 one["ops"] == boundary["ops"] + 1, one.fields["stopped"] == nil else {
@@ -235,11 +235,27 @@ func startTest(_ app: App) {
             window.setContentSize(screen.fittingSize)
             try await settle()
             try capture("processor")
-            let events = NSHostingView(rootView: ProcessorView(model: model, showEvents: true))
+            let events = NSHostingView(rootView: ProcessorView(model: model, page: .events))
             window.contentView = events
             window.setContentSize(events.fittingSize)
             try await settle()
             try capture("events")
+            let samples = DeviceSnapshot(boundary)
+            guard Set(samples.rows.map(\.group)) == Set(DeviceGroup.allCases),
+                samples.rows.count == samples.values.count, samples.values["ADC_CDR71"] != nil,
+                samples.values["ADC_CDR42"] == nil, samples.values["RGM_FERD"] != nil else {
+                throw LinkError.issue("Device register layout is missing or inconsistent")
+            }
+            for (key, group) in [("inputs", DeviceGroup.inputs), ("timers", .timers), ("can", .can)] {
+                let registers = NSHostingView(rootView: ProcessorView(model: model, page: .devices, deviceGroup: group))
+                window.contentView = registers
+                window.setContentSize(registers.fittingSize)
+                try await settle()
+                try capture("devices-" + key)
+            }
+            try samples.csv(comparedTo: nil).write(to: dir.appendingPathComponent("devices.csv"),
+                options: .withoutOverwriting)
+            print("PASS read-only device layout", samples.rows.count)
             guard !boundary.events.isEmpty, boundary.events.contains(where: {
                 $0.kind == "LCD" && $0.reason == "Populated"
             }) else { throw LinkError.issue("Missing event history in processor window") }
@@ -256,17 +272,34 @@ func startTest(_ app: App) {
                 strict.canLog = nil
                 let early = try Session(profile: strict, executable: engine)
                 defer { early.close() }
-                let result = try early.exchange(["break reset", "step 2000000"])
+                let issue = try early.exchange(["devices on", "break 0x884ee", "step 2000000"])
+                let reference = DeviceSnapshot(issue)
+                let result = try early.exchange(["break reset", "step 1"])
+                let reset = DeviceSnapshot(result)
+                guard reference.values["RGM_FES"] == 0, reset.values["RGM_FES"] == 8,
+                    reference.values["GATE_EMIOS0"] == 1, reference.values["GATE_EMIOS1"] == 1,
+                    reference.values["EMIOS0_MCR"] == 0, reference.tick == reset.tick,
+                    issue["pc"] == 0x884ee, result["pc"] == 8 else {
+                    throw LinkError.issue("Device comparison did not bracket the issuing store")
+                }
                 guard let stop = result.events.last(where: { $0.kind == "Checkstop" }),
                     stop.value == 0xc3fa0020, stop.instruction == 0x884ee, stop.pc == 8,
                     result.events.contains(where: { $0.kind == "Reset" && $0.reason == "Checkstop" })
                 else { throw LinkError.issue("Missing checkstop timeline") }
                 model.reading = result
-                let view = NSHostingView(rootView: ProcessorView(model: model, showEvents: true))
+                let view = NSHostingView(rootView: ProcessorView(model: model, page: .events))
                 window.contentView = view
                 window.setContentSize(view.fittingSize)
                 try await settle()
                 try capture("events-reset")
+                let devices = NSHostingView(rootView: ProcessorView(model: model, page: .devices, devicePin: reference))
+                window.contentView = devices
+                window.setContentSize(devices.fittingSize)
+                try await settle()
+                try capture("devices-reset")
+                try reset.csv(comparedTo: reference).write(to: dir.appendingPathComponent("devices-reset.csv"),
+                    options: .withoutOverwriting)
+                print("PASS separate device values before and after reset")
                 window.contentView = original
                 try result.eventCSV.write(to: dir.appendingPathComponent("events-reset.csv"),
                     options: .withoutOverwriting)

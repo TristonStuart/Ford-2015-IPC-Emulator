@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Peripheral inspection on a single step
+
+[Processor → Devices](debugger.md#device-registers) and [session device fields](session.md#device-snapshots) now observe the same 114 values across six groups. A pin is held by the open inspector. CSV retains both ticks and PCs, even when a model reset consumes zero time. The [strict reference script](../example_assets/scenarios/first-reset.ipc) checks clock gates and RGM state on either side of one issued instruction.
+
+414 workspace tests passed. Enabling device observation on the synthetic workload left CPU, event, CAN and display output unchanged. The Mac exported 114 current and 114 pinned values matching the two independent CLI captures. The 39 reset checks passed under each timing profile. This compares two clients using the same board model. It does not validate that model against a physical IPC.
+
 ## 2026-12-30 · ADC sequencing and DMA timing
 
 Added [injection, aborts, power-up delay and external selection](sensors.md#conversion-order-and-timing) with independent result tags and mask groups. A regression test caught DMA arbitration starting at the sample instead of the completed result when both phases fell in one host advance. That case used to report tick 28. Coarse and fine advances now both give tick 112.

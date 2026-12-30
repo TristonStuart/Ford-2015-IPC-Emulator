@@ -13,6 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Drive a [converter input](sensors.md#conversion-order-and-timing) in raw 10-bit codes. Accepts 32–41, 43–48 and 64–71. |
+| `devices on`, `devices off` | Add or remove [passive device fields](#device-snapshots) on subsequent replies. Off by default. |
 | `events 64`, `events 0` | Set retained system event depth. Zero releases the timeline. Re-enabling starts at the current machine boundary. See [event history](debugger.md#event-history). |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `bus-off@0`, `bus-off@1`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
@@ -93,6 +94,23 @@ Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of s
 ### Sensor inputs
 
 The [sensor guide](sensors.md) separates board ADC readings from CAN messages. `headC`, `oilC`, `transC`, `boost`, `oilLow` and `idleStatus` are effective virtual sender settings whenever that vehicle exists. They do not indicate that a message was accepted or displayed. `analog 36 600` restores the default supply code. Fuel channels 33 and 34 each start at 300.
+
+### Device snapshots
+
+Send `devices on` followed by `run 0`. Each later reply carries `deviceMap` and named decimal values until `devices off`. This is a host subscription, independent of checkpoint save and restore. The Mac app subscribes while the Processor sheet is open.
+
+Each comma-separated descriptor is `group@name@address@bits`. Address and bit width are decimal. The name is also a header key. For example, `RGM_FES` is a 16-bit status value. `GATE_EMIOS0` is a one-bit effective clock enable with address zero to indicate a derived signal. An absent key means the observation is unavailable. [The table](../full_emulator/src/session/devices.rs) is the source of names. Device values can be used in scenarios, for example
+
+```text
+devices on
+run 0
+capture previous
+step 1
+expect RGM_DES == @previous
+devices off
+```
+
+The [desktop guide](debugger.md#device-registers) describes the six groups, pinning and the difference between a snapshot and a bus read.
 
 ### CPU identity and register snapshot
 

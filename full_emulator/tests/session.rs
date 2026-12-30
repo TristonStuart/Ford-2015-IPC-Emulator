@@ -512,3 +512,82 @@ fn an_event_observer_does_not_change_the_processor_scanout_or_wire() {
     assert_eq!(a.display.unwrap().rgba, b.display.unwrap().rgba);
     assert_eq!(a.traffic, b.traffic);
 }
+
+#[test]
+fn device_observation_is_opt_in_and_matches_without_changing_execution() {
+    let run = |prefix: &str| {
+        let mut output = Vec::new();
+        let script = format!("{prefix}events 16\nhistory 8\nrun 0\nrun 25\nrun 25\nquit\n");
+        session::serve(make(&synthetic::pattern()), script.as_bytes(), &mut output).unwrap();
+        output
+    };
+    let observed = run("devices on\n");
+    let plain = run("");
+    let fields = |h: &str| {
+        h.lines()
+            .next()
+            .unwrap()
+            .split_ascii_whitespace()
+            .skip(1)
+            .map(|pair| {
+                let (k, v) = pair.split_once('=').unwrap();
+                (k.to_owned(), v.to_owned())
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let samples = packets(&observed);
+    let base = packets(&plain);
+    assert_eq!(samples.len(), 3);
+    assert_eq!(samples.len(), base.len());
+    for ((header, pixels), (reference, original)) in samples.into_iter().zip(base) {
+        assert_eq!(pixels, original);
+        assert_eq!(
+            header.lines().skip(1).collect::<Vec<_>>(),
+            reference.lines().skip(1).collect::<Vec<_>>()
+        );
+        let mut f = fields(header);
+        let map = f.remove("deviceMap").unwrap();
+        for row in map.split(',') {
+            let mut items = row.split('@');
+            assert!(!items.next().unwrap().is_empty());
+            let key = items.next().unwrap();
+            let addr = items.next().unwrap().parse::<u32>().unwrap();
+            let bits = items.next().unwrap().parse::<u8>().unwrap();
+            assert!(items.next().is_none());
+            assert_eq!(key.starts_with("GATE_"), bits == 1);
+            assert_eq!(addr == 0, bits == 1);
+            assert!(matches!(bits, 1 | 16 | 32));
+            let value = f
+                .remove(key)
+                .unwrap_or_else(|| panic!("missing or duplicate {key}"));
+            assert!(value.parse::<u64>().unwrap() < (1_u64 << bits));
+        }
+        assert_eq!(f, fields(reference));
+    }
+}
+
+#[test]
+fn device_layout_survives_restore_and_skips_the_unavailable_adc_slot() {
+    let script = b"save\ndevices on\nrestore\nrun 0\ndevices off\nrestore\nrun 0\nquit\n";
+    let mut data = vec![];
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut data).unwrap();
+    let frames = packets(&data);
+    let (on, off) = (frames[0].0, frames[1].0);
+    for key in [
+        "RGM_DES=32768",
+        "ADC_MCR=1",
+        "ADC_CDR41=0",
+        "ADC_CDR43=0",
+        "ADC_CDR71=0",
+        "GATE_EMIOS0=",
+        "CAN1_ECR=",
+        "PIT3_CVAL=",
+        "deviceMap=",
+    ] {
+        assert!(on.contains(key), "{key}");
+        assert!(!off.contains(key), "{key}");
+    }
+    assert!(!on.contains("ADC_CDR42"));
+    assert!(!on.contains("ADC_CDR72"));
+    assert!(!on.contains("ADC_CDR63"));
+}

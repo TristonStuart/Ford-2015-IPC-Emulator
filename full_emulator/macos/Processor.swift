@@ -33,9 +33,13 @@ private enum StopKind: String, CaseIterable, Identifiable {
     }
 }
 
+enum ProcessorPage { case registers, events, devices }
+
 struct ProcessorView: View {
     @ObservedObject var model: Workbench
-    @State var showEvents = false
+    @State var page: ProcessorPage = .registers
+    @State var deviceGroup: DeviceGroup = .reset
+    @State var devicePin: DeviceSnapshot? = nil
     @State private var kind = StopKind.pc
     @State private var input = ""
     private var r: Reading { model.reading }
@@ -135,10 +139,11 @@ struct ProcessorView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Text("Processor").font(.title2.weight(.semibold))
-                Picker("View", selection: $showEvents) {
-                    Text("Registers").tag(false)
-                    Text("Events").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 182)
+                Picker("View", selection: $page) {
+                    Text("Registers").tag(ProcessorPage.registers)
+                    Text("Events").tag(ProcessorPage.events)
+                    Text("Devices").tag(ProcessorPage.devices)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 245)
                 Spacer()
                 if model.connected {
                     Button(model.paused ? "Resume" : "Pause") { model.paused.toggle() }
@@ -172,12 +177,18 @@ struct ProcessorView: View {
             HStack {
                 Text(status).lineLimit(1).foregroundColor(r.error != nil ? .amber : .signal)
                 Spacer()
+                if page == .devices && r.fields["pc"] != nil {
+                    Text("PC 0x" + r.hex("pc"))
+                }
                 Text("Retired \(r["ops"])    Tick \(r["tick"])")
             }.font(.system(size: 12, design: .monospaced))
             Divider()
-            if showEvents {
+            switch page {
+            case .events:
                 EventsView(r: r)
-            } else {
+            case .devices:
+                DevicesView(r: r, group: $deviceGroup, pin: $devicePin)
+            case .registers:
                 HStack(alignment: .top, spacing: 18) {
                     registers
                     Divider().frame(height: 360)
@@ -185,7 +196,9 @@ struct ProcessorView: View {
                 }
             }
             Divider()
-            Text("PC stops before fetch. Event stops follow delivery. CHKPC is the last checkstop address. Registers are read-only.")
+            Text(page == .devices
+                ? "Read-only at the displayed tick. Pin a reference, then step or resume. Changed values appear in amber."
+                : "PC stops before fetch. Event stops follow delivery. CHKPC is the last checkstop address. Registers are read-only.")
                 .font(.caption).foregroundColor(.dim)
         }.padding(22).frame(width: 850)
             .background(Color.panel).preferredColorScheme(.dark)

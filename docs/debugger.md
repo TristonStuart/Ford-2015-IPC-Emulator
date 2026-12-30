@@ -40,6 +40,25 @@ In the local AJ/RH experiment the first guest reset entered PC `0x00000008` afte
 
 The CLI prints recent attempts in chronological order. The [session protocol](session.md) accepts 0–4096 positions per reply. That bound is a transport decision, recorded under DBG-01 in [the ledger](restrictions.md). The debugger package and standalone CLI use the requested depth without a fixed history cap. A large history costs memory and execution time. A target that the run did not reach produces an inconclusive CLI result. A successful break reports the selected boundary only.
 
+## Device registers
+
+Use **Devices** to compare the state at two stops. **Pin values** holds a copy from every group, so switching groups preserves the same reference. **Save CSV** records name, address, bit width and decimal values with the current and pinned PC and reference tick. Clock gates are derived signals and have a blank address in the CSV. Empty values indicate unavailable observations. **Events** records recent transitions. Two device snapshots alone cannot show everything that happened between them.
+
+| Group | Useful for |
+| --- | --- |
+| Reset | RGM reset flags, mode entry, wake and interrupt state |
+| eMIOS | Module clocks, global flags and channel disables on each bank |
+| PIT | Timer lengths, current counts, control bits and expiration flags |
+| CAN | The two controller clocks, counters, flags, masks and free-running timers |
+| ADC | Active sampling phase, triggers, completion and threshold controls |
+| Inputs | Raw result registers and ADC codes interpreted with the current alignment setting |
+
+The [device list](../full_emulator/src/session/devices.rs) reads the passive board view. No observation acknowledges an interrupt, clears ADC validity, unlocks a mailbox, delivers a frame or runs a CPU instruction. A register's passive storage can differ from what a side-effecting read would return. The ADC detail column can also differ from the original sample if the program has changed alignment since conversion. A cleared valid bit alone cannot distinguish an old result from an unused channel.
+
+### Compare one strict reset
+
+Use the reference AJ/RH files with PBL reset and Strict. This observation is specific to that pair. Before power-on, choose **Program counter**, enter `884ee` and click **Arm once**. Power on and wait for the stop. In **Devices** choose **Pin values**. Select **Guest reset**, arm it and click **Step**. On the reference run, PC moved from `0x000884EE` to `0x00000008`. RGM_FES gained bit `0x0008`. The peripheral gates at the issuing instruction had already opened. The new board state closed them. The [first-reset script](../example_assets/scenarios/first-reset.ipc) checks these values from the [same protocol](session.md#device-snapshots). See the [model uncertainty](emios.md#reproduce-the-failing-store) before interpreting the result.
+
 ## Event history
 
 Choose **Processor → Events**. This view keeps the most recent 64 transitions. It works independently of PC history. The latest event appears first. Hover over a row to see when the host observed it and how many instructions had retired. **Save CSV** writes a copy in chronological order to a new file.

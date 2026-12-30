@@ -8,6 +8,7 @@ impl Runtime {
         saved: bool,
         chip_request: Option<Snapshot>,
         csv: bool,
+        devices: bool,
     ) -> io::Result<Reply<'_>> {
         let m = &self.bench.machine;
         let board = m.board();
@@ -51,6 +52,9 @@ impl Runtime {
             pixels.len(),
             u8::from(saved)
         )?;
+        if devices {
+            super::devices::append(&mut header, board)?;
+        }
         let mut report = Vec::new();
         if csv {
             let events = self.bench.traffic.as_deref().unwrap_or_default();

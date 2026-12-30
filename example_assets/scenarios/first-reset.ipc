@@ -1,5 +1,6 @@
 # Observe the current AJ strict transfer-error hypothesis.
 history 12
+devices on
 # Verify the guest reached this point with machine checks and external
 # interrupts disabled. The PC is a debugger target only.
 break 0x884ee
@@ -13,6 +14,19 @@ expect hid1 == 0
 expect r6 == 0xc3fa0020
 expect r7 == 0
 expect hz == 64000000
+expect GATE_EMIOS0 == 1
+expect GATE_EMIOS1 == 1
+expect EMIOS0_MCR == 0
+expect EMIOS0_GFLAG == 0
+expect EMIOS0_OUDIS == 0
+expect EMIOS0_UCDIS == 0
+expect EMIOS1_MCR == 0
+expect EMIOS1_GFLAG == 0
+expect EMIOS1_OUDIS == 0
+expect EMIOS1_UCDIS == 0
+expect RGM_FERD == 0
+expect RGM_FES == 0
+expect RGM_DES == 0x8000
 expect resets == 0
 expect stops == 0
 expect assumed == 0
@@ -28,6 +42,11 @@ expect stopPC == 0x884ee
 expect pc == 8
 expect tick == @issue
 expect ops == @issue
+expect RGM_FERD == @issue
+expect RGM_FES == 8
+expect RGM_DES == @issue
+expect GATE_EMIOS0 == 0
+expect GATE_EMIOS1 == 0
 expect stops == 1
 expect stopAddress == 0xc3fa0020
 expect assumed == 0

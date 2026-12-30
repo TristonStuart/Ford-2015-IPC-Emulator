@@ -1,6 +1,7 @@
 //! Local desktop/automation protocol over stdin and stdout. The caller
 //! chooses the experiment and cadence. No UI code runs inside the CPU.
 mod controls;
+mod devices;
 mod packet;
 use crate::Bench;
 use std::io::{BufRead, Write};
@@ -59,6 +60,7 @@ pub struct Session {
     // These are host requests, deliberately outside the checkpoint.
     chip_request: Option<Snapshot>,
     csv: bool,
+    devices: bool,
 }
 impl Session {
     pub fn new(mut bench: Bench) -> Self {
@@ -73,6 +75,7 @@ impl Session {
             last_scan: None,
             chip_request: None,
             csv: false,
+            devices: false,
         }
     }
     pub fn bench(&self) -> &Bench {
@@ -99,6 +102,8 @@ impl Session {
             }
             ["lcd"] => self.last_scan = None,
             ["csv"] => self.csv = true,
+            ["devices", "on"] => self.devices = true,
+            ["devices", "off"] => self.devices = false,
             ["chip", polarity] => {
                 if self.chip_request.is_some() {
                     return Err("one chip request per reply".into());
@@ -135,6 +140,7 @@ impl Session {
                             self.saved.is_some(),
                             self.chip_request.take(),
                             std::mem::take(&mut self.csv),
+                            self.devices,
                         )
                         .map_err(|e| e.to_string())?;
                     return Ok(Update::Reply(reply));

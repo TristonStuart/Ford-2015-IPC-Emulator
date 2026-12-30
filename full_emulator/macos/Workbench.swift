@@ -81,7 +81,13 @@ final class Workbench: ObservableObject {
     @Published var speed = 1.0
     @Published var selection = false
     @Published var monitor = false
-    @Published var processorPanel = false
+    @Published var processorPanel = false {
+        didSet {
+            if connected && oldValue != processorPanel {
+                pending.append(processorPanel ? "devices on" : "devices off")
+            }
+        }
+    }
     @Published var onBootStop: String?
     @Published var onBootHistory = false
     @Published var fault: String?
@@ -240,6 +246,7 @@ final class Workbench: ObservableObject {
                     onBootStop = nil
                 }
                 if onBootHistory { pending.append("history 48") }
+                if processorPanel { pending.append("devices on") }
                 if profile.replayOnly {
                     pending.append(inputs.command("selector"))
                 } else if profile.boot != .pattern { pending += inputs.initial }

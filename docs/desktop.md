@@ -64,6 +64,7 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 | Dial printing, pointers, telltales | [Cluster.swift](../full_emulator/macos/Cluster.swift) |
 | Profile editor and input controls | [Controls.swift](../full_emulator/macos/Controls.swift) |
 | Processor registers and stop controls | [Processor.swift](../full_emulator/macos/Processor.swift) |
+| Peripheral groups, pinned comparisons and CSV | [Devices.swift](../full_emulator/macos/Devices.swift) |
 | Timing controls and CAN playback | [TimingSettings.swift](../full_emulator/macos/TimingSettings.swift) · [Playback.swift](../full_emulator/macos/Playback.swift) |
 | Private CAN and chip outputs | [VirtualCapture.swift](../full_emulator/macos/VirtualCapture.swift) · [ChipCopy.swift](../full_emulator/macos/ChipCopy.swift) |
 | Debug display and bus viewer | [Inspector.swift](../full_emulator/macos/Inspector.swift) |
@@ -81,6 +82,10 @@ Open **Signals → Sensors** for independent PCM gauge samples, oil pressure, id
 ### Review a reset or an outage
 
 Open **View → Processor** with ⌘B and select **Events**. The [event log](debugger.md#event-history) shows the source tick, processor position and, for faults, the instruction that made the request. Choose **Save CSV** to keep the visible history. Exports from a live machine may include local run information.
+
+### Compare registers across a reset
+
+Open **Processor → Devices** and choose **Pin values**. Step or resume to a second stop. Changes appear in amber, with both sets of values side by side. **Save CSV** exports all six groups for comparison. [Repeat a single-instruction reset](debugger.md#device-registers) using the AJ application and Strict, or compare two of your own stops. Closing Processor removes the pin. Checkpoints are separate.
 
 ### Drive a timed speed change
 
