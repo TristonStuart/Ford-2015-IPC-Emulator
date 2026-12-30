@@ -27,7 +27,7 @@ cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --ee
 cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-built IPC.abt --compat --until-screen --frame application.bmp
 ```
 
-**Current boot coverage.** The original PBL reaches AJ application main in strict mode. The host stops on a modeled bus transfer error at `0xC3FA0020`. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-stops). Delivery of this error to the CPU is incomplete. The test does not establish how the physical cluster reacts.
+**Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
 
 **First screen.** With `--compat`, the AJ/RH menu renders. That experiment used 280 unmodeled addresses and continued past 206 transfer errors. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
 

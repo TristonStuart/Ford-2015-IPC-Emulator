@@ -17,6 +17,11 @@ impl Registers {
             Special::Xer => &mut self.xer,
             Special::Srr0 => &mut self.srr0,
             Special::Srr1 => &mut self.srr1,
+            Special::Csrr0 => &mut self.csrr0,
+            Special::Csrr1 => &mut self.csrr1,
+            Special::Dear => &mut self.dear,
+            Special::Esr => &mut self.esr,
+            Special::Mcsr => &mut self.mcsr,
             Special::Ivpr => &mut self.ivpr,
         }
     }
@@ -132,8 +137,12 @@ impl Processor {
                     next = dest
                 }
             }
+            ReturnFromCritical => {
+                next = r.csrr0 & !1;
+                r.msr = r.csrr1;
+            }
             ReturnFromInterrupt => {
-                next = r.srr0;
+                next = r.srr0 & !1;
                 r.msr = r.srr1
             }
             Transfer {
@@ -191,6 +200,7 @@ impl Processor {
                 }
             }
             ReadSpecial(dst, s) => r.gpr[dst as usize] = *r.special(s),
+            WriteSpecial(Special::Mcsr, src) => r.mcsr &= !r.gpr[src as usize],
             WriteSpecial(s, src) => *r.special(s) = r.gpr[src as usize],
             SetInterrupts(enabled) => {
                 r.msr = (r.msr & !Registers::EXTERNAL_ENABLE)

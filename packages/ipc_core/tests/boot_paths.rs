@@ -127,11 +127,16 @@ fn an_absent_channel_stops_before_the_faulting_store_retires() {
     ops.extend([0x54830000, 0xe8000000]);
     let input = program(&ops, 8);
     let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
-    let Err(ExecutionError::Bus(fault)) = m.run(8) else {
-        panic!("expected transfer error")
-    };
-    assert_eq!(fault.kind, FaultKind::TransferError);
-    assert_eq!((m.regs().pc, m.retired(), m.resets()), (16, 2, 0));
+    m.run(2).unwrap();
+    let event = m.step().unwrap();
+    assert_eq!(event.reset, Some(ipc_core::ResetCause::Checkstop));
+    let stopped = m.last_checkstop().unwrap();
+    assert_eq!(stopped.fault.kind, FaultKind::TransferError);
+    assert_eq!((stopped.pc, m.retired(), m.resets()), (16, 2, 1));
+    assert_eq!((m.regs().pc, m.checkstops()), (8, 1));
+    assert_eq!(m.board().peek(0xc3fe4000, Width::Half), Some(8));
+    m.run(3).unwrap();
+    assert_eq!((m.resets(), m.retired(), m.checkstops()), (2, 4, 2));
     let mut compat = Machine::new(&input, Boot::Reset, Coverage::Compatibility).unwrap();
     compat.run(8).unwrap();
     assert_eq!(compat.retired(), 8);
@@ -139,4 +144,24 @@ fn an_absent_channel_stops_before_the_faulting_store_retires() {
         compat.board().peripherals().transfer_errors[&0xc3fa0020].writes,
         1
     );
+}
+
+#[test]
+fn disabled_checkstop_reset_stays_latched_without_replaying_the_store() {
+    let mut ops = literal(3, 0xc3fe4000).to_vec();
+    ops.extend(literal(4, 8));
+    ops.push(0x5c830004);
+    ops.extend(literal(3, 0xc3fa0020));
+    ops.push(0x54830000);
+    let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
+    assert!(matches!(m.run(8), Err(ExecutionError::Checkstop(_))));
+    let fault = m.checkstop().unwrap();
+    assert!(matches!(m.step(), Err(ExecutionError::Checkstop(_))));
+    assert_eq!(
+        m.board().peripherals().transfer_errors[&fault.address].writes,
+        1
+    );
+    assert_eq!(m.checkstops(), 1);
+    m.functional_reset();
+    assert_eq!(m.checkstop(), None);
 }

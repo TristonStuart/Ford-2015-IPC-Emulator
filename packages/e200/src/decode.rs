@@ -45,6 +45,11 @@ pub enum Special {
     Xer,
     Srr0,
     Srr1,
+    Csrr0,
+    Csrr1,
+    Dear,
+    Esr,
+    Mcsr,
     Ivpr,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +90,7 @@ pub enum Instruction {
         link: bool,
     },
     ReturnFromInterrupt,
+    ReturnFromCritical,
     Transfer {
         load: bool,
         reg: u8,
@@ -212,6 +218,7 @@ pub fn short(w: u16) -> Option<Instruction> {
             link: w & 1 != 0,
         },
         8 => ReturnFromInterrupt,
+        9 => ReturnFromCritical,
         0x20..=0x2f => imm(Nor, 0),
         0x30..=0x3f => imm(ReverseSub, 0),
         0x80..=0x8f => ReadSpecial(x, Special::Lr),
@@ -461,7 +468,12 @@ pub fn long(w: u32) -> Option<Instruction> {
                         9 => Special::Ctr,
                         26 => Special::Srr0,
                         27 => Special::Srr1,
+                        58 => Special::Csrr0,
+                        59 => Special::Csrr1,
+                        61 => Special::Dear,
+                        62 => Special::Esr,
                         63 => Special::Ivpr,
+                        572 => Special::Mcsr,
                         _ => return None,
                     };
                     if l == 0x2a6 {

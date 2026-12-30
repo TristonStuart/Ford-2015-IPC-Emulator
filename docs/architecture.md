@@ -36,7 +36,9 @@ The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the h
 
 ### Peripheral access outcomes
 
-`UnsupportedRegister` means a register or operation lacks an implementation. `TransferError` means a peripheral model asserted a bus error. Both stop strict execution while CPU exception delivery remains incomplete. The [MMIO and PWM reports](emios.md#reading-a-run) separate the two classes and expose internal channel state. Compatibility mode counts both. A missing eMIOS slot has no register storage even in compatibility mode. See BUS-01 and BUS-02 in the [ledger](restrictions.md).
+`UnsupportedRegister` means a register or operation lacks an implementation and strict execution stops at the host. `TransferError` means a peripheral model asserted a bus error. Strict mode delivers the latter to the core. Compatibility counts the event and substitutes zero reads and discarded writes for absent slots. The [MMIO report](emios.md#reading-a-run) distinguishes the two.
+
+The [e200z0 termination path](../packages/e200/src/exceptions.rs) models precise errors following the [core interrupt table](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=84). With external exceptions enabled, a data access enters IVOR2 and an instruction fetch enters IVOR3. With EE clear and machine checks enabled, the processor saves CSRR0/1, updates MCSR and enters IVOR1. With both enables clear, the core latches [checkstop](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=94). The [reset controller](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=1102) normally restarts it. The bench counts execution attempts separately from retired instructions so a recurring error cannot invalidate the host budget. Check `last_checkstop()`, `last_exception()`, `last_reset()` and the counts. A completed budget can include repeated resets.
 
 ### Starting and resetting
 

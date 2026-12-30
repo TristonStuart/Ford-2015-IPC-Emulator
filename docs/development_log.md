@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-29 · Transfer errors through the core and reset controller
+
+**Change.** Modeled precise instruction and data storage exceptions, machine check, critical return and checkstop. A missing hardware implementation remains a host error. Added RGM checkstop reset and preserved the last failing PC, MSR, tick and bus response for inspection.
+
+**Result.** Strict AJ reset reached the same contested eMIOS address three times in two million attempts. The first checkstop occurred after 635,719 retirements. The board restarted the original PBL on each occurrence. The PBL alone ran 16 million instructions. The compatibility first menu and MMIO report remained byte-identical to `44ae481`. Synthetic tests cover the vector selection matrix, critical return, disabled resets and a double fault. The physical device map and bus response still need independent evidence.
+
 ## 2026-12-29 · eMIOS and sound logic
 
 **Strict boot result.** The original PBL still reaches AJ application main. After 635,719 retired instructions, the next word store targets `0xC3FA0020` at PC `0x000884EE`. That slot is absent in the provisional device map. The host returns `TransferError` before the store retires. The [map discrepancy](emios.md#why-strict-mode-stops) and missing e200 exception delivery remain open. No physical bus error has been observed.

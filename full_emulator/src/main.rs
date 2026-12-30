@@ -18,13 +18,13 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --eeprom-physical FILE   Bytes in physical chip order
   --dflash FILE            64 KiB internal data flash
   --compat                 Log unknown MMIO and keep running through transfer errors
-                           Default strict mode stops on either condition
+                           Strict mode delivers transfer errors and stops on unknown MMIO
   --silent                 No virtual vehicle
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
-  --steps N                Initial instruction budget (default 64 million)
+  --steps N                Initial execution slots (default 64 million)
   --until-screen           End the initial run at the first populated frame
   --idle-ms N              Then apply 800 rpm for N virtual milliseconds
   --keys right,down,ok     Then send comma-separated wheel taps
@@ -244,6 +244,16 @@ fn run() -> Result<(), String> {
         output::pwm(&bench, &path).map_err(|e| format!("PWM export: {e}"))?
     }
     match result {
+        Err(ExecutionError::Checkstop(e)) => {
+            return Err(format!(
+                "GUEST CHECKSTOP  {:?} {:?} at {:#010x}, PC {:#010x}, MSR {:#010x}",
+                e.access,
+                e.width,
+                e.address,
+                bench.machine.regs().pc,
+                bench.machine.regs().msr
+            ));
+        }
         Err(ExecutionError::Bus(e)) => {
             return Err(format!(
                 "MODEL STOP {:?} {:?} {:?} at {:#010x}, PC {:#010x}",
@@ -265,6 +275,11 @@ fn run() -> Result<(), String> {
         }
         _ => {}
     }
+    if bench.machine.checkstops() != 0 {
+        println!(
+            "GUEST CHECKSTOP observed. Reset controller restarted the core. Hardware response unverified."
+        );
+    }
     if let Some(path) = frame {
         let screen = bench
             .display
@@ -279,13 +294,14 @@ fn run() -> Result<(), String> {
             return Err("self-test framebuffer mismatch".into());
         }
         println!("PASS synthetic CPU and LCD. Use --help for firmware options.");
-    } else if !bench.machine.board().peripherals().unmodeled.is_empty()
-        || !bench
-            .machine
-            .board()
-            .peripherals()
-            .transfer_errors
-            .is_empty()
+    } else if coverage == Coverage::Compatibility
+        && (!bench.machine.board().peripherals().unmodeled.is_empty()
+            || !bench
+                .machine
+                .board()
+                .peripherals()
+                .transfer_errors
+                .is_empty())
     {
         println!("INCONCLUSIVE for hardware equivalence. Compatibility handling was used.");
     } else {

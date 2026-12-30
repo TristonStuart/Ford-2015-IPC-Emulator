@@ -52,7 +52,7 @@ impl Bench {
             next_sample: 0,
         }
     }
-    /// Run exactly the supplied number of instructions unless the caller
+    /// Run the supplied number of execution slots unless the caller
     /// requests a display capture or the CPU reports a model gap.
     pub fn run(
         &mut self,

@@ -46,6 +46,7 @@ pub struct Hits {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ResetCause {
     Software,
+    Checkstop,
     WatchdogExpired,
     WatchdogAccess,
     Host,
@@ -60,6 +61,7 @@ pub struct Peripherals {
     r: Registers,
     clocks: mode_entry::ModeEntry,
     watchdog: watchdog::Watchdog,
+    disable: reset::Disable,
     irq: interrupts::Interrupts,
     timers: timers::Timers,
     stm: stm::SystemTimer,
@@ -85,6 +87,7 @@ impl Peripherals {
             r: Registers::cold(),
             clocks: mode_entry::ModeEntry::new(profile, 0),
             watchdog: Default::default(),
+            disable: Default::default(),
             irq: Default::default(),
             timers: Default::default(),
             stm: Default::default(),
@@ -119,6 +122,9 @@ impl Peripherals {
     pub fn ticks_for_cpu(&mut self, cycles: u32) -> u64 {
         self.clocks.domain.elapsed_ticks(cycles)
     }
+    pub fn checkstop_resets(&self) -> bool {
+        self.r.half(reset::FERD) & reset::CHECKSTOP == 0
+    }
     pub fn functional_reset(&mut self) {
         self.reset_at(ResetCause::Host, 0)
     }
@@ -130,8 +136,11 @@ impl Peripherals {
         let errors = std::mem::take(&mut self.transfer_errors);
         let dma = self.dma_count;
         let analog = self.adc.inputs;
+        let disable = self.disable;
         *self = Self::new(self.mode);
         self.adc.inputs = analog;
+        self.disable = disable;
+        disable.restore(&mut self.r);
         self.unmodeled = counts;
         self.transfer_errors = errors;
         self.dma_count = dma;
@@ -180,11 +189,10 @@ impl Peripherals {
             self.peek(a, w)
         }
     }
-    /// [UNIMPLEMENTED BUS-01] Transfer errors are distinct from unknown
-    /// registers. Exception delivery for this e200 bus response is pending.
-    /// [MODEL BUS-02] Strict returns a fault at the offending instruction.
-    /// In compatibility mode, count the event, discard writes and supply
-    /// zero on reads. Never allocate backing storage for a missing channel.
+    /// [MODEL BUS-01] Transfer errors from this profile reach the CPU in
+    /// strict mode. Unknown operations remain distinct host coverage stops.
+    /// [MODEL BUS-02] Compatibility explicitly suppresses the response,
+    /// records the address, discards writes and returns zero on reads.
     fn register_fault(
         &mut self,
         a: u32,
@@ -319,7 +327,8 @@ impl Peripherals {
         if aligned
             && ((ME..ME + 0x4000).contains(&a) && mode_entry::readable(a, w)
                 || (CGM..CGM + 0x4000).contains(&a) && clocks::readable(a & !3)
-                || (reset::FES..reset::FES + 4).contains(&a))
+                || (reset::FES..reset::FES + 4).contains(&a)
+                || ((reset::FERD..reset::FERD + 2).contains(&a) && w != Width::Word))
         {
             return Ok(self.r.read(a, w));
         }
@@ -422,6 +431,12 @@ impl Peripherals {
                     self.sync_aux_clocks(now);
                     return Ok(None);
                 }
+            }
+            if (reset::FERD..reset::FERD + 2).contains(&a)
+                && w != Width::Word
+                && self.disable.write(&mut self.r, a, w, v)
+            {
+                return Ok(None);
             }
             if (reset::FES..reset::FES + 4).contains(&a) {
                 reset::clear(&mut self.r, a, w, v);

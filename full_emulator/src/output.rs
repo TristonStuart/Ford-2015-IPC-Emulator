@@ -52,6 +52,26 @@ pub fn report(bench: &Bench) {
     if p.system_hz() > 64_000_000 {
         println!("Warning: nominal clock exceeds the profile's 64 MHz range. Timing unverified.")
     }
+    if let Some(c) = m.last_checkstop() {
+        println!(
+            "CPU    {} checkstops   last {:?} {:#010x}, PC {:#010x}, MSR {:#010x}, tick {}",
+            m.checkstops(),
+            c.fault.access,
+            c.fault.address,
+            c.pc,
+            c.msr,
+            c.tick
+        );
+    }
+    if let Some(x) = m.last_exception() {
+        println!(
+            "CPU    {} exceptions   last {:?} at {:#010x} to {:#010x}",
+            m.exceptions(),
+            x.kind,
+            x.pc,
+            x.vector
+        );
+    }
     if let Some((cycles, cause)) = m.last_reset() {
         println!("Reset  {cause:?} at reference tick {cycles} (most recent)");
     }
@@ -98,9 +118,7 @@ pub fn report(bench: &Bench) {
                 "       [BUS-02] Compatibility discarded these writes and supplied zero on reads."
             );
         } else {
-            println!(
-                "       Peripheral asserted a bus error. CPU exception delivery is incomplete."
-            );
+            println!("       The CPU models precise external termination for this device profile.");
         }
     }
 }

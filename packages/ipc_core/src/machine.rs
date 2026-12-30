@@ -4,9 +4,17 @@ use e200::{Processor, Registers, StepError};
 use images::{Boot, ImageError, ImageSet};
 use mpc5606s::{Coverage, ResetCause};
 
+#[derive(Clone, Copy, Debug)]
+pub struct Checkstop {
+    pub pc: u32,
+    pub msr: u32,
+    pub tick: u64,
+    pub fault: e200::BusFault,
+}
 #[derive(Default, Debug)]
 pub struct Event {
     pub scan: bool,
+    pub exception: Option<crate::ExceptionEntry>,
     pub reset: Option<ResetCause>,
     pub interrupt: Option<u16>,
     pub transmitted: Vec<Frame>,
@@ -17,7 +25,11 @@ pub struct Machine {
     entry: u32,
     retired: u64,
     resets: u64,
+    checkstops: u64,
+    last_checkstop: Option<Checkstop>,
     last_reset: Option<(u64, ResetCause)>,
+    exceptions: u64,
+    last_exception: Option<crate::ExceptionEntry>,
     interrupts: u64,
     scans: u64,
     received: u64,
@@ -39,7 +51,11 @@ impl Machine {
             entry,
             retired: 0,
             resets: 0,
+            checkstops: 0,
+            last_checkstop: None,
             last_reset: None,
+            exceptions: 0,
+            last_exception: None,
             interrupts: 0,
             scans: 0,
             received: 0,
@@ -57,6 +73,21 @@ impl Machine {
     }
     pub fn retired(&self) -> u64 {
         self.retired
+    }
+    pub fn checkstops(&self) -> u64 {
+        self.checkstops
+    }
+    pub fn last_checkstop(&self) -> Option<Checkstop> {
+        self.last_checkstop
+    }
+    pub fn checkstop(&self) -> Option<e200::BusFault> {
+        self.processor.checkstop()
+    }
+    pub fn exceptions(&self) -> u64 {
+        self.exceptions
+    }
+    pub fn last_exception(&self) -> Option<crate::ExceptionEntry> {
+        self.last_exception
     }
     pub fn resets(&self) -> u64 {
         self.resets
@@ -99,9 +130,21 @@ impl Machine {
     /// There is deliberately no test here for a PC, screen or adapter state.
     #[inline]
     pub fn step(&mut self) -> Result<Event, StepError> {
-        self.processor.step(&mut self.board)?;
-        self.retired += 1;
-        let mut event = Event::default();
+        let exception = match self.processor.step_event(&mut self.board) {
+            Ok(event) => event,
+            Err(StepError::Checkstop(fault)) => return self.handle_checkstop(fault),
+            Err(other) => return Err(other),
+        };
+        let mut event = Event {
+            exception,
+            ..Event::default()
+        };
+        if let Some(entry) = exception {
+            self.exceptions += 1;
+            self.last_exception = Some(entry);
+        } else {
+            self.retired += 1;
+        }
         // [ASSUMPTION CLOCK-01] Four active system clocks per instruction.
         if let Some(tick) = self.board.tick(4) {
             event.scan = tick.frame_due;
@@ -111,7 +154,8 @@ impl Machine {
         if let Some(cause) = self.board.mcu.reset_requested {
             self.reset(cause);
             event.reset = Some(cause);
-        } else if self.processor.regs.msr & Registers::EXTERNAL_ENABLE != 0
+        } else if event.exception.is_none()
+            && self.processor.regs.msr & Registers::EXTERNAL_ENABLE != 0
             && let Some(n) = self.board.mcu.interrupt()
         {
             if self.board.mcu.hardware_vectors() {
@@ -123,6 +167,31 @@ impl Machine {
             self.interrupts += 1;
         }
         Ok(event)
+    }
+    #[cold]
+    fn handle_checkstop(&mut self, fault: e200::BusFault) -> Result<Event, StepError> {
+        if self
+            .last_checkstop
+            .is_none_or(|previous| previous.tick != self.cycles() || previous.pc != self.regs().pc)
+        {
+            self.last_checkstop = Some(Checkstop {
+                pc: self.regs().pc,
+                msr: self.regs().msr,
+                tick: self.cycles(),
+                fault,
+            });
+            self.checkstops += 1;
+        }
+        if !self.board.mcu.checkstop_resets() {
+            return Err(StepError::Checkstop(fault));
+        }
+        // [MODEL RESET-03] RGM checkstop reset is enabled on power-on.
+        // Retire no instruction. No additional analog reset latency yet.
+        self.reset(ResetCause::Checkstop);
+        Ok(Event {
+            reset: Some(ResetCause::Checkstop),
+            ..Event::default()
+        })
     }
     /// Run a finite budget regardless of the state of the display.
     pub fn run(&mut self, count: u64) -> Result<(), StepError> {

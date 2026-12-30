@@ -43,7 +43,7 @@ These observations apply to the local FR33 AJ/RH pair and logical EEPROM at this
 
 | Experiment | Expected in this model |
 | --- | --- |
-| Full reset, strict | PBL main, handoff, AJ entry, AJ main, then a failing exit after 635,719 retired instructions. The only CSV entry is a transfer error on a word write at `0xC3FA0020`, PC `0x000884EE`. This is an absent eMIOS0 channel in the selected profile. |
+| Full reset, strict | In 2,000,000 attempts expect 1,999,997 retired instructions and 3 checkstop resets. The only transfer-error address is `0xC3FA0020` at PC `0x000884EE`, MSR zero. A completed budget here represents a repeating reset path. |
 | PBL only, strict | The 16 million instruction budget completes with one clock transition, zero resets, no active LCD, and a header-only MMIO CSV. |
 | External crystal absent, strict | After one million instructions, 16 MHz and `WaitingForSource`. No completed transition or application entry. The modeled wait could be affected by a different watchdog configuration. |
 | Full reset, compatibility | Populated scan 104 with 11 layers. 49,614,389 retired instructions in 3,115.286 modeled ms. 280 unmodeled addresses and 206 transfer errors. Expect nine active PWM rows and SGL output assigned to pad 40. |

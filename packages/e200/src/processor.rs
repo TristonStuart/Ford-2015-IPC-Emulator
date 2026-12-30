@@ -1,8 +1,9 @@
-use crate::{Bus, BusFault, Registers, decode};
+use crate::{Bus, BusFault, ExceptionEntry, FaultKind, Registers, decode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StepError {
     Bus(BusFault),
+    Checkstop(BusFault),
     UnknownInstruction { bits: u32, bytes: u8 },
     // [UNIMPLEMENTED CPU-01] No guest trap model for this case.
     UndefinedDivision,
@@ -17,6 +18,7 @@ impl From<BusFault> for StepError {
 pub struct Processor {
     pub regs: Registers,
     pub retired: u64,
+    pub(crate) checkstop: Option<BusFault>,
 }
 impl Processor {
     pub fn new(entry: u32) -> Self {
@@ -26,6 +28,7 @@ impl Processor {
                 ..Default::default()
             },
             retired: 0,
+            checkstop: None,
         }
     }
 
@@ -38,6 +41,9 @@ impl Processor {
         self.enter_external(0x40)
     }
     fn enter_external(&mut self, offset: u32) {
+        if self.checkstop.is_some() {
+            return;
+        }
         let r = &mut self.regs;
         r.srr0 = r.pc;
         r.srr1 = r.msr;
@@ -49,6 +55,30 @@ impl Processor {
     /// at its own PC. Counting only retired instructions makes budgets precise.
     #[inline]
     pub fn step(&mut self, bus: &mut impl Bus) -> Result<(), StepError> {
+        self.step_event(bus).map(|_| ())
+    }
+
+    pub fn checkstop(&self) -> Option<BusFault> {
+        self.checkstop
+    }
+
+    /// An exception entry consumes an execution slot without retiring the
+    /// faulting instruction. Retrying a latched checkstop never touches MMIO.
+    #[inline]
+    pub fn step_event(&mut self, bus: &mut impl Bus) -> Result<Option<ExceptionEntry>, StepError> {
+        if let Some(fault) = self.checkstop {
+            return Err(StepError::Checkstop(fault));
+        }
+        match self.execute_one(bus) {
+            Ok(()) => Ok(None),
+            Err(StepError::Bus(fault)) if fault.kind == FaultKind::TransferError => {
+                self.transfer_error(fault).map(Some)
+            }
+            Err(other) => Err(other),
+        }
+    }
+    #[inline]
+    fn execute_one(&mut self, bus: &mut impl Bus) -> Result<(), StepError> {
         let pc = self.regs.pc;
         let hi = bus.fetch16(pc)?;
         let (op, bits, bytes) = if decode::is_long(hi) {

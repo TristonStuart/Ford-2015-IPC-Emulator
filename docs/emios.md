@@ -2,7 +2,7 @@
 
 The FR33 board currently uses the MPC5606S register map as a working hypothesis. These notes separate what the local application wrote, how that device is documented and how the emulator responds. We have no physical measurement of these signals or of the response to the disputed writes.
 
-## Why strict mode stops
+## Why strict mode restarts
 
 The local AJ application writes the global registers of both eMIOS modules, then initializes six register offsets in each of 28 slots per module. The first slot write is a word store of zero to `0xC3FA0020`, at PC `0x000884EE`. Offset `0x20` would be channel 0 register A. No read or test of a known firmware address is involved in classifying this access.
 
@@ -15,7 +15,7 @@ The [MPC5606S manual, §9.1](https://www.manualslib.com/manual/1484408/Nxp-Semic
 | eMIOS0 channels 9–15, B and CNT | 14 | Optional register presence inferred from channel capabilities. See EMIOS-02. |
 | Total | 206 | All were writes in this run. |
 
-In **strict mode** the host stops at the first transfer error. The CPU has retired 635,719 instructions. The offending store has not retired. The peripheral model reports a bus response. Delivering that response through the e200 exception machinery remains open. This result cannot establish whether the real cluster would raise an exception, reset or continue.
+In **strict mode** the first error follows 635,719 retired instructions. The offending store does not retire. With MSR[EE] and MSR[ME] both clear the modeled CPU enters checkstop. RGM_FERD defaults to zero, so the board sets F_CHKSTOP and restarts the PBL. Within two million execution slots AJ reaches this same write three times. This outcome depends on the assumed bus response. The actual cluster reaches its LCD, which leaves a concrete discrepancy to investigate. See [processor and reset behavior](architecture.md#peripheral-access-outcomes).
 
 In **compatibility mode** the host records the transfer error, ignores the write and returns zero for a read. It never allocates a working timer or a storage register for the missing slot. This is a deliberate experiment behavior documented as BUS-02 in the [ledger](restrictions.md). Changing the input image, access value or instruction address does not exempt it from the same handling.
 

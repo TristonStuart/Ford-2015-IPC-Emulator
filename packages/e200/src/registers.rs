@@ -9,11 +9,17 @@ pub struct Registers {
     pub cr: u32,
     pub srr0: u32,
     pub srr1: u32,
+    pub csrr0: u32,
+    pub csrr1: u32,
+    pub dear: u32,
+    pub esr: u32,
+    pub mcsr: u32,
     pub ivpr: u32,
 }
 
 impl Registers {
     pub const EXTERNAL_ENABLE: u32 = 0x8000;
+    pub const MACHINE_CHECK_ENABLE: u32 = 0x1000;
     pub const CARRY: u32 = 1 << 29;
     pub fn flag(&self, bit: u8) -> bool {
         self.cr & (0x8000_0000 >> bit) != 0
