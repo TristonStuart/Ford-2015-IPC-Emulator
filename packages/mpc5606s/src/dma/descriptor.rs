@@ -121,6 +121,9 @@ impl Job {
             biter,
         })
     }
+    pub fn between_groups(&self) -> bool {
+        self.read == self.written && self.written.is_multiple_of(self.group)
+    }
     pub fn beat(&self) -> Option<Beat> {
         if self.written == self.bytes {
             return None;

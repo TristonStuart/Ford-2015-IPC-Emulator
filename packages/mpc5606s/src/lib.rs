@@ -308,6 +308,9 @@ impl Peripherals {
     pub fn emios_channel(&self, module: u8, channel: u8, now: u64) -> Option<EmiosChannel> {
         self.emios.state(module, channel, now)
     }
+    pub fn invalid_pwm_reloads(&self) -> u64 {
+        self.emios.invalid_reloads()
+    }
     /// Active SIUL alternate output as (module, channel, level).
     pub fn emios_pin(&self, pin: u8) -> Option<(u8, u8, bool)> {
         self.emios.output(&self.r, pin)

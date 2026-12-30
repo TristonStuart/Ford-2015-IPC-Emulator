@@ -139,7 +139,7 @@ final class Workbench: ObservableObject {
     private var measureMS = 0.0
     private var pendingHold: DispatchWorkItem?
     private var keyHeld = false
-    var hardwareGap: Bool { reading["stops"] > 0 || reading.error != nil }
+    var hardwareGap: Bool { reading["stops"] > 0 || reading["invalidPWM"] > 0 || reading.error != nil }
     var canDrive: Bool {
         connected && profile.boot != .pattern && !profile.replayOnly && inputs.power != .off && reading.error == nil
     }

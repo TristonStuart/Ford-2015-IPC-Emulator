@@ -27,6 +27,10 @@ The reference AJ/RH compatibility run produced the following counts through the 
 
 At [scan 87](display.md) both fixtures together gave 1,415 DMA transfers and two completed EEPROM writes. With neither fixture there were 286 transfers and three writes. Counts at a screen boundary depend on event order. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
 
+## Cancellation
+
+The [two control strobes](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=481) act on the executing channel. An idle request clears immediately in this model. An active channel completes its current read/write group. CX then takes the normal minor-loop completion path. ECX instead latches the cancellation error and participates in the configured error interrupt. DMA-05 records the handling of mixed operand widths and overlapping cancel requests.
+
 ## Verification
 
 The [ordered tests](../packages/mpc5606s/tests/dma.rs) cover arbitration, copy state, odd-width staging, minor links, error routing, reset, I²C acknowledgements and transfer handoff. The control path follows [PXD10RM chapter 13](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=454), [chapter 15](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=471) and [chapter 20](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=731). The [manual's timing examples](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=514) inform the model. See the [ledger](restrictions.md) for unmodeled contention and incomplete modes.

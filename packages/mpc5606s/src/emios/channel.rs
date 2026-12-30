@@ -47,6 +47,7 @@ pub(super) struct Channel {
     divisor: u32,
     transitions: VecDeque<Transition>,
     periods: u64,
+    pub invalid_reloads: u64,
     edges: u64,
 }
 impl Channel {
@@ -83,7 +84,7 @@ impl Channel {
         }
     }
     pub fn set_clock(&mut self, clock: Clock, now: u64) {
-        let rate = if self.pwm() && self.control & PRESCALE_ENABLE != 0 {
+        let rate = if self.pwm() && self.active.b >= 2 && self.control & PRESCALE_ENABLE != 0 {
             clock.hz
         } else {
             0
@@ -138,6 +139,13 @@ impl Channel {
         self.counter = 1;
         if !hold {
             self.active = self.buffer;
+            // [MODEL EMIOS-06] Only an invalid active B1 value has
+            // unpredictable behavior. Do not invent a period. Hold the
+            // previous level, stop this counter and expose the incident.
+            if self.active.b < 2 {
+                self.rate = 0;
+                self.invalid_reloads += 1;
+            }
         }
     }
     fn deliver(&mut self, now: u64) {
@@ -169,6 +177,12 @@ impl Channel {
                 if is_b {
                     self.periods += 1;
                     self.boundary(hold);
+                    if self.rate == 0 {
+                        self.at = now;
+                        self.fraction = 0;
+                        self.deliver(now);
+                        return;
+                    }
                 } else {
                     self.counter = a + 1;
                 }
@@ -218,7 +232,9 @@ impl Channel {
             // priority if both are requested. Natural matches are delayed.
             if value & FORCE_B != 0 {
                 self.boundary(hold);
-                self.drive(!self.polarity());
+                if self.active.b >= 2 {
+                    self.drive(!self.polarity())
+                }
             } else if value & FORCE_A != 0 {
                 self.drive(self.polarity());
             }
@@ -234,9 +250,9 @@ impl Channel {
                 }
             }
             4 => {
-                if self.pwm() && (value as u16) < 2 {
-                    return false;
-                }
+                // Table 9-13. In OPWFMB this is a B2 write. While
+                // stopped, firmware can clear B2 then leave PWM without
+                // ever transferring the new value into B1.
                 self.buffer.b = value as u16;
                 if !self.pwm() {
                     self.active.b = self.buffer.b;
@@ -284,6 +300,7 @@ impl Channel {
             source_hz: self.rate,
             divisor: self.divisor,
             periods: self.periods,
+            invalid_reloads: self.invalid_reloads,
             edges: self.edges,
             high: self.high(),
         }

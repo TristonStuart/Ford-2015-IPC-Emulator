@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Long key-off regression
+
+A longer run reached a previously unobserved shutdown sequence. The former PWM validation stopped on an inactive shadow-period write. [Buffered period handling](emios.md#shutdown-writes) now preserves the active value until its actual transfer. The [DMA engine](dma.md#cancellation) accepts idle, normal and error cancellation. Five new tests cover both changes. 261 workspace tests passed.
+
+At fixed timing after 4.5 seconds ignition, 3.5 seconds running, then key-off, the firmware reached its STANDBY mode request at reference tick 6,670,170,624 with zero invalid PWM reloads. This uncovered a distinct power-mode gap. The firmware armed a falling edge on WKUP5. The long-run observation uses Unused slots and has no independent electrical capture.
+
 ## 2026-12-30 · Streaming CAN recording and session exports
 
 The Mac app can [arm or end recording](recordings.md#record) with ⌘L. The CLI, desktop and interactive stream share the same writer. The session accepts a one-reply CSV request and can export final device reports on clean exit. A pause now requests a fresh view at the same tick so the displayed counters agree with the final completed slice.

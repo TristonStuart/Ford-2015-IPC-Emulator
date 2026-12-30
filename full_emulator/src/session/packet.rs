@@ -117,6 +117,7 @@ impl Runtime {
             u8::from(self.bench.vehicle.is_some()),
             u8::from(self.bench.generated_can && self.bench.vehicle.is_some())
         )?;
+        write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

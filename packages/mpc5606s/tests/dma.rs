@@ -254,3 +254,61 @@ fn peer_ack_moves_one_byte_per_request_through_real_i2c_data_register() {
     m.reset_at(ResetCause::Host, 3000);
     assert_eq!(m.i2c_memory(1, 0x60).unwrap()[0x24], 0x25);
 }
+
+#[test]
+fn idle_control_cancel_is_a_self_clearing_request() {
+    let mut m = controller();
+    write(&mut m, DMA, 0x1e400);
+    assert_eq!(m.peek(DMA, Word), Some(0xe400));
+    assert_eq!(m.peek(DMA + 4, Word), Some(0));
+    assert_eq!(m.peek(DMA + 44, Word), Some(0));
+    assert_eq!(m.interrupt(), None);
+}
+#[test]
+fn cancellation_finishes_only_the_current_read_write_group() {
+    let mut m = controller();
+    descriptor(&mut m, 0, 0x10, 0x100, 10, 1, 3);
+    assert_eq!(until(&mut m, 24).len(), 1);
+    let mut faulted = m.clone();
+    m.write(DMA, Word, 1 << 17, 24).unwrap();
+    faulted.write(DMA + 20, Word, 1, 24).unwrap();
+    faulted.write(DMA, Word, 1 << 16, 24).unwrap();
+    for c in [&mut m, &mut faulted] {
+        assert_eq!(
+            until(c, 200),
+            [Beat::Write {
+                address: 0x100,
+                width: Byte,
+                value: 0x10
+            }]
+        );
+        assert_eq!(c.peek(DMA, Word).unwrap() & 0x30000, 0);
+        assert_eq!(c.peek(TCD + 30, Half).unwrap() & 64, 0)
+    }
+    assert_eq!(m.interrupt(), Some(11));
+    assert_eq!(m.peek(DMA + 4, Word), Some(0));
+    assert_eq!(m.peek(TCD + 16, Word), Some(0x101));
+    assert_eq!(faulted.interrupt(), Some(10));
+    assert_eq!(faulted.peek(DMA + 4, Word), Some(0x80010000));
+    assert_eq!(faulted.peek(DMA + 44, Word), Some(1))
+}
+#[test]
+fn mixed_width_cancel_never_leaves_a_partial_destination_group() {
+    let mut m = controller();
+    descriptor(&mut m, 0, 0x10, 0x200, 8, 1, 0);
+    m.write(TCD + 4, Half, 2, 0).unwrap();
+    m.write(TCD + 22, Half, 4, 0).unwrap();
+    m.write(DMA + 30, Byte, 0, 0).unwrap();
+    assert_eq!(until(&mut m, 24).len(), 1);
+    m.write(DMA, Word, 1 << 17, 24).unwrap();
+    let beats = until(&mut m, 150);
+    assert_eq!(beats.len(), 4);
+    assert_eq!(
+        beats.last(),
+        Some(&Beat::Write {
+            address: 0x200,
+            width: Word,
+            value: 0x10111213
+        })
+    )
+}

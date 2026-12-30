@@ -340,3 +340,41 @@ fn optional_missing_slot_experiment_never_adds_general_storage_or_swallows_reads
     assert_eq!(m.peek(0xffe44042, Half), Some(0));
     assert_eq!(m.peek(ch(A, 0), Word), None);
 }
+
+#[test]
+fn zero_in_stopped_shadow_register_is_not_an_invalid_active_period() {
+    let mut m = board();
+    let a = ch(A, 18);
+    setup(&mut m, a, 3, 20, PWM);
+    write(&mut m, A, 0, 8);
+    write(&mut m, a, 0, 10);
+    write(&mut m, a + 4, 0, 12);
+    let staged = m.emios_channel(0, 18, 15).unwrap();
+    assert_eq!(
+        (staged.a, staged.b, staged.pending_a, staged.pending_b),
+        (3, 20, 0, 0)
+    );
+    assert_eq!(staged.source_hz, 0);
+    write(&mut m, a + 8, 0, 16);
+    write(&mut m, a + 12, 0, 18);
+    m.advance(200000);
+    assert_eq!(m.invalid_pwm_reloads(), 0);
+    assert!(m.unmodeled.is_empty());
+    assert_eq!(m.deadline(), u64::MAX)
+}
+
+#[test]
+fn active_invalid_period_is_reported_only_at_the_boundary_and_never_spins() {
+    let mut m = board();
+    let c = ch(A, 16);
+    setup(&mut m, c, 2, 4, PWM);
+    write(&mut m, c + 4, 0, 1);
+    m.advance(15);
+    assert_eq!(m.invalid_pwm_reloads(), 0);
+    m.advance(16);
+    assert_eq!(m.invalid_pwm_reloads(), 1);
+    assert_eq!(m.emios_channel(0, 16, 16).unwrap().source_hz, 0);
+    m.advance(1_000_000);
+    assert_eq!(m.invalid_pwm_reloads(), 1);
+    assert_eq!(m.deadline(), u64::MAX);
+}

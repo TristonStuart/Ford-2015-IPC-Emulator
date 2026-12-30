@@ -140,6 +140,8 @@ struct Shell: View {
                     Button("Processor   ⌘B") { model.processorPanel = true }
                     Button("Resume") { model.paused = false }
                 }.padding(.horizontal, 15).frame(height: 34)
+            } else if model.reading["invalidPWM"] > 0 {
+                notice("Invalid active PWM period. Affected counters are held. See EMIOS-06.")
             } else if model.reading["stops"] > 0 {
                 notice(
                     "Checkstop reset at 0x" + model.reading.hex("stopAddress") + "   ·   "

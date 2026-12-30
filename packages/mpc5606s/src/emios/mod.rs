@@ -29,6 +29,7 @@ pub struct ChannelState {
     pub source_hz: u32,
     pub divisor: u32,
     pub periods: u64,
+    pub invalid_reloads: u64,
     pub edges: u64,
     pub high: bool,
 }
@@ -202,6 +203,13 @@ impl Default for Emios {
     }
 }
 impl Emios {
+    pub(super) fn invalid_reloads(&self) -> u64 {
+        self.banks
+            .iter()
+            .flat_map(|bank| bank.channels.iter())
+            .map(|ch| ch.invalid_reloads)
+            .sum()
+    }
     pub fn deadline(&self) -> u64 {
         self.banks[0].next.min(self.banks[1].next)
     }

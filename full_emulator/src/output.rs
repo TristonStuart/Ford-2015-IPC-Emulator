@@ -52,6 +52,12 @@ pub fn report(bench: &Bench) {
             c.dependencies, c.splits, c.flash_hits, c.flash_misses
         );
     }
+    if p.invalid_pwm_reloads() != 0 {
+        println!(
+            "PWM    [EMIOS-06] {} invalid active periods. Affected counters stopped.",
+            p.invalid_pwm_reloads()
+        )
+    }
     if let Some(t) = p.raster() {
         println!(
             "Raster {} Hz / {}   {} clocks x {} lines   {:.4} Hz",

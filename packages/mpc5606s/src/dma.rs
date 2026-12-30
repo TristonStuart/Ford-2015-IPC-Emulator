@@ -17,6 +17,8 @@ const ERR: u32 = DMA + 44;
 const HRS: u32 = DMA + 52;
 const CSR_START: u32 = 1;
 const CSR_ACTIVE: u32 = 64;
+const CANCEL: u32 = 1 << 17;
+const ERROR_CANCEL: u32 = 1 << 16;
 const CSR_DONE: u32 = 128;
 const NEVER: u64 = u64::MAX;
 fn descriptor(ch: u8) -> u32 {
@@ -161,6 +163,7 @@ impl Engine {
     }
     fn fail(&mut self, r: &mut Registers, irq: &mut Interrupts, ch: u8, error: u32, at: u64) {
         self.job = None;
+        r.put(DMA, r.word(DMA) & !(CANCEL | ERROR_CANCEL));
         self.pending &= !(1 << ch);
         let a = descriptor(ch) + 30;
         r.set(a, Width::Half, r.half(a) & !(CSR_START | CSR_ACTIVE));
@@ -278,14 +281,17 @@ impl Engine {
             let p = a & !3;
             match p {
                 DMA => {
+                    // Table 15-2. The request is self-clearing. An idle
+                    // engine has no unfinished sequence to cancel.
                     let old = r.word(p);
                     r.set(a, w, v);
                     let control = r.word(p);
-                    if control & 0x30000 != 0 {
-                        r.put(p, old);
-                        return false;
-                    }
-                    r.put(DMA, control & 0xffff);
+                    let request = if self.job.is_some() {
+                        (old | control) & (CANCEL | ERROR_CANCEL)
+                    } else {
+                        0
+                    };
+                    r.put(DMA, control & 0xffff | request);
                 }
                 ERQ | EEI => {
                     r.set(a, w, v);
@@ -337,6 +343,18 @@ impl Engine {
         while self.next <= now && self.next != NEVER {
             let at = self.next;
             if let Some(job) = &self.job {
+                let cancel = r.word(DMA) & (CANCEL | ERROR_CANCEL);
+                // [MODEL DMA-05] Finish the staged operand group before
+                // cancelling. Do not discard part of a mixed-width operand.
+                if cancel != 0 && job.between_groups() {
+                    r.put(DMA, r.word(DMA) & !(CANCEL | ERROR_CANCEL));
+                    if cancel & ERROR_CANCEL != 0 {
+                        self.fail(r, irq, job.channel, ERROR_CANCEL, at);
+                    } else {
+                        self.finish(r, irq, at);
+                    }
+                    continue;
+                }
                 if let Some(beat) = job.beat() {
                     return Some(beat);
                 }

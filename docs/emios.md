@@ -25,6 +25,12 @@ The [Unused slots experiment](board_profiles.md) accepts only regular absent-reg
 
 The [run policy observations](clocks.md#startup-evidence) show both timer clocks enabled before the contested operation. A disabled clock does not account for this behavior in the selected model. [PXD10RM §28.2.1.1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=991) describes a hard-wired bridge without buffered peripheral writes. The current model therefore has no posted-write queue that could be used to explain away the error. This still leaves the actual chip revision, bridge termination and the presence of individual registers to verify.
 
+## Shutdown writes
+
+A buffered period write updates B2. B1 remains the active period until a transfer at the appropriate boundary. See [table 9-13](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=243) and [OPWFMB timing](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=261). A zero or one in active B1 has unpredictable behavior. An invalid initial period stops as unsupported. If an invalid shadow value is actually loaded later, the model stops the affected counter at its previous level and reports it through `invalid_pwm_reloads()`, the CLI and `invalidPWM` in a session. That is the model choice EMIOS-06.
+
+During AJ/RH key-off, the guest stops both global clocks, clears the shadow periods of nine channels and switches each to GPIO before any new period can load. The previous code checked B2 at the write and incorrectly stopped at channel 18. The new model reaches the subsequent DMA cancel and standby request without an invalid B1 load.
+
 ## Reading a run
 
 Use the [local comparison commands](validate_accuracy.md#local-board-comparison). Add `--pwm-report pwm.csv` and `--mmio-report accesses.csv`. Both output paths must be new.
