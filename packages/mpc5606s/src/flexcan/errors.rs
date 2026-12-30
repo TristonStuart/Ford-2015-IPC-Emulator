@@ -8,6 +8,8 @@ const WRN_EN: u32 = 1 << 21;
 const TX_WARNING: u32 = 1 << 17;
 const RX_WARNING: u32 = 1 << 16;
 const ACK_ERR: u32 = 1 << 13;
+const BIT0_ERR: u32 = 1 << 14;
+const BUS_OFF: u32 = 1 << 5;
 const TX_WRN: u32 = 1 << 9;
 const RX_WRN: u32 = 1 << 8;
 const IDLE: u32 = 1 << 7;
@@ -22,7 +24,8 @@ const LPB: u32 = 1 << 12;
 pub(super) struct Link {
     /// Host environment, independent of guest filter and module state.
     pub ack: bool,
-    pub ack_tick: u64,
+    pub error_tick: u64,
+    pub tx_fault: bool,
     pub suspend_until: u64,
     pub interrupted: bool,
 }
@@ -30,7 +33,8 @@ impl Default for Link {
     fn default() -> Self {
         Self {
             ack: true,
-            ack_tick: NEVER,
+            error_tick: NEVER,
+            tx_fault: false,
             suspend_until: 0,
             interrupted: false,
         }
@@ -41,8 +45,13 @@ impl Port {
         r.word(self.base + ESR) & PASSIVE != 0
     }
     pub(super) fn ack_for_local(&self, r: &Registers) -> Acknowledgement {
-        if r.word(self.base + 4) & LPB != 0 || self.link.ack && self.wire.rate() == self.timer.rate
-        {
+        if r.word(self.base + 4) & LPB != 0 {
+            Acknowledgement::Dominant
+        } else if self.link.tx_fault {
+            Acknowledgement::ControlBitError {
+                passive: self.passive(r),
+            }
+        } else if self.link.ack && self.wire.rate() == self.timer.rate {
             Acknowledgement::Dominant
         } else if self.passive(r) {
             Acknowledgement::MissingPassive
@@ -86,15 +95,21 @@ impl Port {
         let rx = counters >> 8 & 255;
         let esr = self.base + ESR;
         let old = r.word(esr);
-        let mut flags = old & !(TX_WRN | RX_WRN | PASSIVE | TXRX | IDLE);
-        if tx >= 96 {
-            flags |= TX_WRN
-        }
-        if rx >= 96 {
-            flags |= RX_WRN
-        }
-        if tx >= 128 || rx >= 128 || r.word(self.base + 4) & LOM != 0 {
-            flags |= PASSIVE
+        let mut flags = old & !(TX_WRN | RX_WRN | PASSIVE | BUS_OFF | TXRX | IDLE);
+        if self.recovery.is_some() {
+            // ECR.TX counts completed idle sequences in this state.
+            // Those sequences are not new transmit errors.
+            flags |= BUS_OFF;
+        } else {
+            if tx >= 96 {
+                flags |= TX_WRN
+            }
+            if rx >= 96 {
+                flags |= RX_WRN
+            }
+            if tx >= 128 || rx >= 128 || r.word(self.base + 4) & LOM != 0 {
+                flags |= PASSIVE
+            }
         }
         if r.word(self.base) & WRN_EN == 0 {
             flags &= !(TX_WARNING | RX_WARNING)
@@ -106,7 +121,7 @@ impl Port {
                 flags |= RX_WARNING
             }
         }
-        if r.word(self.base) & NOT_READY == 0 {
+        if self.recovery.is_none() && r.word(self.base) & NOT_READY == 0 {
             match self.wire.active().map(|attempt| attempt.sender) {
                 Some(Sender::Controller(_)) => flags |= TXRX,
                 None => flags |= IDLE,
@@ -116,25 +131,64 @@ impl Port {
         r.put(esr, flags);
         self.sync_error_interrupts(r, irq);
     }
-    pub(super) fn ack_failure(&mut self, r: &mut Registers, irq: &mut Interrupts) {
-        self.link.ack_tick = NEVER;
+    pub(super) fn transmit_failure(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) {
+        self.link.error_tick = NEVER;
         let Some(attempt) = self.wire.active() else {
             return;
         };
         if self.link.interrupted || !self.running(r) {
             return;
         }
-        self.stats.ack_errors += 1;
+        let (cause, increment) = match attempt.ack {
+            Acknowledgement::Dominant => return,
+            Acknowledgement::ControlBitError { .. } => {
+                self.stats.history.bit_errors += 1;
+                (BIT0_ERR, true)
+            }
+            Acknowledgement::MissingActive | Acknowledgement::MissingPassive => {
+                self.stats.ack_errors += 1;
+                // The passive ACK exception applies only if no dominant
+                // level was detected during the passive error flag.
+                (ACK_ERR, attempt.ack == Acknowledgement::MissingActive)
+            }
+        };
         let esr = self.base + ESR;
-        r.put(esr, r.word(esr) | ACK_ERR | ERR_INT);
-        // Isolated active transmitters add eight. Passive missing-ACK
-        // errors with no dominant bit during the flag no longer add to
-        // TEC. Missing acknowledgements alone never force bus-off.
-        if attempt.ack == Acknowledgement::MissingActive {
-            let ecr = self.base + ECR;
-            r.put(ecr, r.word(ecr) + 8);
+        let ecr = self.base + ECR;
+        r.put(esr, r.word(esr) | cause | ERR_INT);
+        if increment {
+            let count = r.word(ecr);
+            if (count & 255) + 8 > 255 {
+                self.stats.history.entries += 1;
+                self.stats.history.last_entry = Some(now);
+                r.put(esr, r.word(esr) | BOFF_INT);
+                r.put(ecr, count & 0xff00);
+                self.recovery = Some(Box::new(recovery::Recovery::new(
+                    attempt,
+                    now,
+                    self.timer.rate,
+                    r.word(self.base + 4),
+                )));
+            } else {
+                r.put(ecr, count + 8);
+            }
         }
-        self.sync_errors(r, irq)
+        self.sync_errors(r, irq);
+    }
+    pub(super) fn recovery_sample(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) {
+        let state = self.recovery.as_mut().expect("scheduled recovery sample");
+        let ecr = self.base + ECR;
+        if state.sample(self.wire.active()) {
+            self.recovery = None;
+            self.stats.history.recovered += 1;
+            self.stats.history.last_exit = Some(now);
+            r.put(ecr, 0);
+            self.sync_errors(r, irq);
+            if self.pending_tx != 0 {
+                self.request(now)
+            }
+        } else {
+            r.put(ecr, r.word(ecr) & 0xff00 | u32::from(state.groups));
+        }
     }
     pub(super) fn success(&self, r: &mut Registers, transmitting: bool) {
         let ecr = self.base + ECR;
@@ -156,13 +210,10 @@ impl Port {
         tx: Transmission,
     ) {
         self.link.interrupted = !self.running(r);
-        if tx.ack != Acknowledgement::Dominant {
-            // The last eight bits of a successful frame follow the ACK slot.
-            let bits = u64::from(tx.frame.wire_bits() - 8);
-            self.link.ack_tick = tx
-                .start
-                .saturating_add((bits * REFERENCE_HZ).div_ceil(u64::from(tx.rate)));
+        if let Some(state) = &mut self.recovery {
+            state.observe(tx)
         }
+        self.link.error_tick = tx.error_time(REFERENCE_HZ).unwrap_or(NEVER);
         self.sync_errors(r, irq)
     }
     pub(super) fn attempt_finished(

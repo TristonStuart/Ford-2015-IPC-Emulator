@@ -40,7 +40,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
   --trace-regions          Count attempts and retirements by executable region
-  --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N or scan
+  --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N, bus-off@0, bus-off@1 or scan
   --history N              Retain the last N attempted instruction positions
   --no-decode-cache        Decode every instruction for comparison runs
   --timing PROFILE         fixed (4 clocks), core, or board with estimated waits
@@ -57,6 +57,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --replay-on 0|1          Route a single-channel recording to this wire
   --mix-vehicle            Keep the simulated modules running alongside the log
   --no-ack 0|1             Suppress peer ACK of IPC transmissions on this wire
+  --tx-fault 0|1           Simulate a local CAN transmit readback fault on this wire
   --can0-rate N            CAN0 wire rate in bit/s (default 500000)
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
   --i2c-device N:HH        Attach a test register file at bus N, hex address HH
@@ -98,6 +99,7 @@ fn run() -> Result<(), String> {
     let mut mix = false;
     let mut quiet_after = None;
     let mut peer_ack = [true; 2];
+    let mut tx_fault = [false; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
@@ -354,13 +356,17 @@ fn run() -> Result<(), String> {
                     .map_err(|_| "expected an unsigned history depth")?;
                 continue;
             }
-            "--no-ack" => {
+            "--no-ack" | "--tx-fault" => {
                 let bus = match number()?.as_str() {
                     "0" => 0,
                     "1" => 1,
                     _ => return Err("expected wire 0 or 1".into()),
                 };
-                peer_ack[bus] = false;
+                if flag == "--tx-fault" {
+                    tx_fault[bus] = true;
+                } else {
+                    peer_ack[bus] = false;
+                }
                 continue;
             }
             "--can0-rate" | "--can1-rate" => {
@@ -530,6 +536,9 @@ fn run() -> Result<(), String> {
         bench
             .machine
             .set_peer_ack(channel, peer_ack[channel as usize]);
+        bench
+            .machine
+            .set_tx_fault(channel, tx_fault[channel as usize]);
         if !bench.machine.set_wire_rate(channel, hz) {
             return Err("invalid bus rate".into());
         }

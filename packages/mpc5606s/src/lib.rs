@@ -49,7 +49,7 @@ pub use flash::sequencer::{Activity as FlashActivity, Phase as FlashPhase};
 pub type DataFlashActivity = FlashActivity;
 pub type DataFlashPhase = FlashPhase;
 pub use flash::timing::ReadBuffers;
-pub use flexcan::Statistics as CanStatistics;
+pub use flexcan::{BusOffHistory, Statistics as CanStatistics};
 pub use mode_entry::ClockPhase;
 use registers::*;
 pub use sgl::Signal as SoundSignal;
@@ -636,6 +636,12 @@ impl Peripherals {
     /// by this controller. In-flight transfers retain the sampled value.
     pub fn set_peer_ack(&mut self, bus: Channel, present: bool) {
         self.can[bus as usize].peer_ack(present)
+    }
+    /// [ASSUMPTION CAN-09] Readback mismatch within the local
+    /// transceiver. Applied at the next local attempt after arbitration.
+    /// Incoming traffic and internal loopback remain independent.
+    pub fn set_tx_fault(&mut self, bus: Channel, enabled: bool) {
+        self.can[bus as usize].tx_fault(enabled)
     }
     pub fn set_playback(&mut self, bus: Channel, playback: can::Playback) {
         self.can[bus as usize].set_playback(playback);

@@ -220,6 +220,9 @@ impl Machine {
     pub fn set_peer_ack(&mut self, bus: can::Channel, present: bool) {
         self.board.mcu.set_peer_ack(bus, present)
     }
+    pub fn set_tx_fault(&mut self, bus: can::Channel, enabled: bool) {
+        self.board.mcu.set_tx_fault(bus, enabled)
+    }
     pub fn set_wire_rate(&mut self, bus: can::Channel, hz: u32) -> bool {
         self.board.mcu.set_wire_rate(bus, hz)
     }

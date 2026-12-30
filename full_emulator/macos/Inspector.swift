@@ -201,14 +201,33 @@ struct Inspector: View {
                     set: { model.acknowledge(bus: bus, enabled: $0) }))
                     .disabled(!model.connected)
                     .help("Acknowledge IPC transmissions on the selected wire. Uncheck to test retries.")
-                Text("TEC \(r["tec\(bus)"])")
-                Text("Missed ACK \(r["ackErr\(bus)"])")
-                Text("FIFO lost \(r["lost\(bus)"])")
-                Spacer()
-                if r["ack\(bus)"] == 0 && model.connected {
-                    Text("Peer ACK suppressed").foregroundColor(.amber)
+                Toggle("TX fault", isOn: Binding(
+                    get: { r["txFault\(bus)"] == 1 },
+                    set: { model.transmitFault(bus: bus, enabled: $0) }))
+                    .disabled(!model.connected)
+                    .help("Simulate a readback error on outgoing IPC frames. Clear to restore normal feedback.")
+                if r["busOff\(bus)"] != 0 {
+                    Text("Bus-off  \(r["idleGroups\(bus)"])/128")
+                        .foregroundColor(.amber)
+                        .help(r["manualOff\(bus)"] == 1
+                            ? "Automatic recovery is disabled by firmware."
+                            : "Counting groups of eleven recessive bits.")
+                } else {
+                    Text("TEC \(r["tec\(bus)"])  REC \(r["rec\(bus)"])")
                 }
+                Text("Missed ACK \(r["ackErr\(bus)"])")
+                Text("Bit errors \(r["bitErr\(bus)"])")
+                Text("FIFO lost \(r["lost\(bus)"])")
+                Spacer(minLength: 0)
             }.font(.system(size: 12, design: .monospaced))
+            if r["offCount\(bus)"] > 0 {
+                HStack(spacing: 18) {
+                    Text("Bus-off entries  \(r["offCount\(bus)"])")
+                    Text("Idle recovery  \(r["recoveries\(bus)"])")
+                    Text("FlexCAN reset  \(r["offResets\(bus)"])")
+                    Text("MCU reset  \(r["offMcuResets\(bus)"])")
+                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+            }
             TrafficTable(rows: visible).frame(height: 162)
             HStack {
                 Picker("Wire", selection: $bus) {

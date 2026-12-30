@@ -120,6 +120,22 @@ fn virtual_peer_acknowledgements_are_per_wire_and_checkpointed() {
 }
 
 #[test]
+fn a_local_tx_fault_does_not_alter_peer_ack_and_checkpoints_are_per_channel() {
+    let mut report = Vec::new();
+    let script =
+        b"tx-fault 0 1\nsave\nrun 1\ntx-fault 0 0\ntx-fault 1 1\nrun 1\nrestore\nrun 1\nquit\n";
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut report).unwrap();
+    let s = packets(&report);
+    assert!(s[0].0.contains(" txFault0=1 ") && s[0].0.contains(" txFault1=0 "));
+    assert!(s[1].0.contains(" txFault0=0 ") && s[1].0.contains(" txFault1=1 "));
+    for (h, _) in &s {
+        assert!(h.contains(" ack0=1 ") && h.contains(" ack1=1 "));
+        assert!(h.contains(" bitErr0=0 busOff0=0 offCount0=0 recoveries0=0 idleGroups0=0 "));
+    }
+    assert_eq!(s[0], s[2]);
+}
+
+#[test]
 fn a_saved_stop_restores_registers_and_pc_history_without_a_second_fetch() {
     let mut report = Vec::new();
     let commands =

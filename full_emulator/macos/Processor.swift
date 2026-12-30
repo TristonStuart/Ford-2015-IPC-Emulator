@@ -9,6 +9,8 @@ private enum StopKind: String, CaseIterable, Identifiable {
     case exception = "CPU exception"
     case irq = "Interrupt"
     case scan = "LCD scan"
+    case can0 = "CAN0 bus-off"
+    case can1 = "CAN1 bus-off"
     var id: Self { self }
     func target(_ value: String) -> String? {
         let input = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -25,6 +27,8 @@ private enum StopKind: String, CaseIterable, Identifiable {
         case .standby: return "standby"
         case .exception: return "exception"
         case .scan: return "scan"
+        case .can0: return "bus-off@0"
+        case .can1: return "bus-off@1"
         }
     }
 }

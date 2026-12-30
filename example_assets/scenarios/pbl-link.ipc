@@ -1,0 +1,57 @@
+# Reference PBL alone. Start both cases at the same virtual tick.
+# The adapter lives outside checkpoints, so open it on each branch.
+run 4800
+capture ready
+save
+ft open
+# Echo off and the same IPC request and response IDs as virtual-port.ipc.
+ft 415445300D415453483732300D41544352413732380D
+run 0
+# Tester Present
+ft 334530300D
+run 100
+capture normal
+expect serial == 37452030300D0D3E
+expect tx1 == 1
+expect resets == @ready
+restore
+ft open
+ft 415445300D415453483732300D41544352413732380D
+run 0
+tx-fault 1 1
+break bus-off@1
+ft 334530300D
+run 100
+capture offline
+expect stopped == bus-off@1
+expect busOff1 == 1
+expect manualOff1 == 1
+expect bitErr1 == 32
+expect tx1 == 0
+expect resets == @ready
+break reset
+run 100
+capture reset
+expect stopped == reset
+expect reset == Software
+expect resets == 1
+expect offMcuResets1 == 1
+expect offResets1 == 0
+expect offExit1 > @offline.offTick1
+expect txFault1 == 1
+# Remove the external fault. A fresh local adapter now gets the same reply.
+tx-fault 1 0
+ft close
+run 200
+ft open
+ft 415445300D415453483732300D41544352413732380D
+run 0
+ft 334530300D
+run 100
+capture resumed
+expect resets == @reset
+expect tx1 == 1
+expect busOff1 == 0
+expect serial == @normal
+ft close
+quit

@@ -45,6 +45,8 @@ To record a complete boot, select the profile and press ⌘L before switching on
 
 The CAN selector also chooses the wire for **peer ACK**. Clear the checkbox to withhold acknowledgement from the cluster’s transmissions. The transmit error counter (TEC), missed attempts and receive FIFO losses are shown beside it. Select the checkbox again to let transmissions complete. A [repeatable peer-loss test](can.md#test-a-missing-acknowledgement) explains what this changes.
 
+To exercise [bus-off](can.md#bus-off-and-recovery), arm the matching CAN stop in **Processor**, then turn on **TX fault** in the monitor. The counters distinguish recovery on the wire, a firmware reset of the controller and a reset of the whole MCU. Clear **TX fault** and resume to follow the next attempts. The fault setting persists across guest resets.
+
 **File → Save Virtual EEPROM** creates a [local chip copy](eeprom.md) in either polarity. Only completed changes are saved. The desktop requires a new filename. Do not publish files containing personal vehicle data.
 
 A checkpoint captures the guest RAM, CPU, timers, chip including pending work, wire queues, vehicle, wheel and display. Restore pauses at the saved position. It clears the monitor history and releases a physical key held while restoring. It cannot rewind external processes. Only the current session holds a checkpoint.

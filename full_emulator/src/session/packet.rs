@@ -316,6 +316,30 @@ impl Runtime {
             )?;
             write!(
                 header,
+                " txFault{n}={} bitErr{n}={} busOff{n}={} offCount{n}={} recoveries{n}={} idleGroups{n}={} rec{n}={}",
+                u8::from(s.tx_fault),
+                s.history.bit_errors,
+                u8::from(s.bus_off),
+                s.history.entries,
+                s.history.recovered,
+                s.recovery_sequences,
+                s.rx_error_count
+            )?;
+            write!(
+                header,
+                " offResets{n}={} manualOff{n}={}",
+                s.history.soft_resets,
+                u8::from(s.manual_recovery)
+            )?;
+            write!(header, " offMcuResets{n}={}", s.history.mcu_resets)?;
+            if let Some(tick) = s.history.last_entry {
+                write!(header, " offTick{n}={tick}")?
+            }
+            if let Some(tick) = s.history.last_exit {
+                write!(header, " offExit{n}={tick}")?
+            }
+            write!(
+                header,
                 " hz{n}={} wire{n}={} rx{n}={} tx{n}={} over{n}={} mismatch{n}={}",
                 s.rate, s.wire_rate, s.received, s.transmitted, s.overruns, s.timing_errors
             )?;

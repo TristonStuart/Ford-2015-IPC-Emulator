@@ -1,0 +1,38 @@
+# Reference application. The fault is confined to the virtual IPC transmitter.
+run 4800
+capture linked
+expect ack1 == 1
+expect tx1 > 0
+expect bitErr1 == 0
+tx-fault 1 1
+break bus-off@1
+run 500
+capture offline
+expect stopped == bus-off@1
+expect busOff1 == 1
+expect idleGroups1 == 0
+expect offCount1 == 1
+expect bitErr1 == 32
+expect ackErr1 == 0
+expect resets == @linked
+# Save during bus-off. This application uses a FlexCAN soft reset.
+save
+tx-fault 1 0
+csv
+run 550
+capture recovered
+expect busOff1 == 0
+expect offResets1 == 1
+expect offMcuResets1 == 0
+expect recoveries1 == 0
+expect offExit1 > @offline.offTick1
+expect tx1 > @offline
+expect resets == @linked
+restore
+tx-fault 1 0
+csv
+run 550
+expect tick == @recovered
+expect offExit1 == @recovered
+expect csv == @recovered
+expect lcd == @recovered

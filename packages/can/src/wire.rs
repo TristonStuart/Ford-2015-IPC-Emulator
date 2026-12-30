@@ -32,6 +32,11 @@ pub enum Acknowledgement {
     MissingActive,
     /// Recessive ACK slot followed by six recessive error bits.
     MissingPassive,
+    /// No ACK slot. A simulated local transmit readback error ended
+    /// the attempt during the control field, before data or CRC.
+    ControlBitError {
+        passive: bool,
+    },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transmission {
@@ -43,18 +48,43 @@ pub struct Transmission {
     pub rate: u32,
 }
 impl Transmission {
-    /// Digital waveform, including the controller's error flag and
-    /// delimiter if no peer drove the ACK slot. True is recessive.
+    /// End of the first incorrect sample in the local controller's
+    /// time domain. Gather the failure before any error delimiter.
+    pub fn error_time(self, hz: u64) -> Option<u64> {
+        let sample = match self.ack {
+            Acknowledgement::Dominant => return None,
+            Acknowledgement::MissingActive | Acknowledgement::MissingPassive => {
+                self.frame.wire_bits() - 8
+            }
+            Acknowledgement::ControlBitError { .. } => self.frame.control_sample(),
+        };
+        Some(
+            self.start
+                .saturating_add((u64::from(sample) * hz).div_ceil(u64::from(self.rate))),
+        )
+    }
+    /// Digital waveform observed on this virtual link. True is recessive.
     pub fn wire_levels(self) -> Vec<bool> {
         let mut levels = self.frame.wire_levels();
-        if self.ack != Acknowledgement::Dominant {
-            // Keep through CRC delimiter. Replace ACK slot, ACK
-            // delimiter and EOF with a missing ACK and error frame.
-            levels.truncate(levels.len() - 9);
-            levels.push(true);
-            levels.extend([self.ack == Acknowledgement::MissingPassive; 6]);
-            levels.extend([true; 8]);
-        }
+        let passive = match self.ack {
+            Acknowledgement::Dominant => return levels,
+            Acknowledgement::MissingActive | Acknowledgement::MissingPassive => {
+                // Keep through the CRC delimiter. The ACK slot is recessive.
+                levels.truncate(levels.len() - 9);
+                levels.push(true);
+                self.ack == Acknowledgement::MissingPassive
+            }
+            Acknowledgement::ControlBitError { passive } => {
+                // [ASSUMPTION CAN-09] Local readback at the final reserved
+                // control bit is recessive despite driving dominant. No
+                // additional flags or retries come from ideal peers.
+                levels.truncate(usize::from(self.frame.control_sample()) - 1);
+                levels.push(true);
+                passive
+            }
+        };
+        levels.extend([passive; 6]);
+        levels.extend([true; 8]);
         levels
     }
 }
@@ -71,6 +101,7 @@ pub enum Outcome {
     Inactive,
     RateMismatch,
     MissingAck,
+    BitError,
     Sent,
     Loopback,
 }
@@ -206,12 +237,13 @@ impl Wire {
         } else {
             Acknowledgement::Dominant
         };
-        let bits = frame.wire_bits()
-            + if ack == Acknowledgement::Dominant {
-                0
-            } else {
-                6
-            };
+        let bits = match ack {
+            Acknowledgement::Dominant => frame.wire_bits(),
+            Acknowledgement::MissingActive | Acknowledgement::MissingPassive => {
+                frame.wire_bits() + 6
+            }
+            Acknowledgement::ControlBitError { .. } => frame.control_sample() + 14,
+        };
         let transfer = Transmission {
             ack,
             start: at,

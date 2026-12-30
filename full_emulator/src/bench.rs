@@ -298,6 +298,19 @@ impl Bench {
                 let actual = match target {
                     Target::Pc(_) => (!m.in_standby()).then_some(Target::Pc(position.pc)),
                     Target::Interrupt(_) => event.interrupt.map(|n| Target::Interrupt(Some(n))),
+                    // Compare with the beginning of this slice. Arming
+                    // again while already off waits for a new entry.
+                    Target::BusOff(bus) => ipc_core::Channel::ALL
+                        .get(bus as usize)
+                        .and_then(|&channel| {
+                            m.board()
+                                .peripherals()
+                                .can_stats(channel)
+                                .history
+                                .last_entry
+                        })
+                        .filter(|&tick| tick > pos.tick)
+                        .map(|_| target),
                     Target::Reset => event.reset.map(|_| Target::Reset),
                     Target::Standby => event.standby.then_some(Target::Standby),
                     Target::Exception => event.exception.map(|_| Target::Exception),

@@ -147,6 +147,22 @@ pub fn report(bench: &Bench) {
                 bus.tx_error_count
             )
         }
+        if bus.tx_fault || bus.history.bit_errors != 0 || bus.bus_off {
+            println!(
+                "CAN{}   TX fault {}   {} bit errors   bus-off {}   {} entries   {} recoveries   {} soft resets while off   {} MCU resets while off   {} idle groups   ECR {}/{}",
+                channel as u8,
+                bus.tx_fault,
+                bus.history.bit_errors,
+                bus.bus_off,
+                bus.history.entries,
+                bus.history.recovered,
+                bus.history.soft_resets,
+                bus.history.mcu_resets,
+                bus.recovery_sequences,
+                bus.tx_error_count,
+                bus.rx_error_count
+            )
+        }
         if bus.fifo_overflows != 0 {
             println!(
                 "CAN{}   {} receive FIFO overflows",

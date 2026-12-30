@@ -145,6 +145,41 @@ func startTest(_ app: App) {
                     throw LinkError.issue("Missing ACK and reconnect checkpoint failed")
                 }
                 print("PASS CAN ACK loss, reconnect and replay")
+                if args.contains("--bus-off") {
+                    // First return to a low TEC. Both paths start from
+                    // the same run so failures must survive a checkpoint.
+                    let healthy = try pipe.exchange(["run 2600"])
+                    let failure = try pipe.exchange(["break bus-off@1", "tx-fault 1 1", "run 1000"])
+                    guard healthy["tec1"] == 0, failure.fields["stopped"] == "bus-off@1",
+                        failure["busOff1"] == 1, failure["offCount1"] == 1,
+                        failure["bitErr1"] == 32, failure["txFault1"] == 1 else {
+                        throw LinkError.issue("Missing transmit fault or bus-off stop")
+                    }
+                    model.reading = failure
+                    model.log.append(failure.traffic)
+                    model.paused = true
+                    let original = window.contentView!
+                    let monitor = NSHostingView(rootView: Inspector(model: model, log: model.log))
+                    window.contentView = monitor
+                    window.setContentSize(monitor.fittingSize)
+                    try await settle()
+                    try capture("bus-off")
+                    let recovered = try pipe.exchange(["save", "tx-fault 1 0", "run 600"])
+                    let again = try pipe.exchange(["restore", "tx-fault 1 0", "run 600"])
+                    guard recovered["tx1"] > failure["tx1"], recovered["busOff1"] == 0,
+                        recovered["offResets1"] == 1, recovered["offMcuResets1"] == 0,
+                        recovered["resets"] == healthy["resets"], again.traffic == recovered.traffic,
+                        again["offExit1"] == recovered["offExit1"] else {
+                        throw LinkError.issue("CAN peripheral restart or replay failed")
+                    }
+                    model.reading = recovered
+                    model.log.append(recovered.traffic)
+                    model.paused = false
+                    try await settle()
+                    try capture("bus-recovery")
+                    window.contentView = original
+                    print("PASS transmit feedback, bus-off stop, firmware FlexCAN reset and replay")
+                }
             }
             let logical = try pipe.exchange(["chip logical", "run 0"])
             let physical = try pipe.exchange(["chip physical", "run 0"])

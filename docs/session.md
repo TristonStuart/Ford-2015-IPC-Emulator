@@ -13,7 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
-| `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `standby` and `scan`. |
+| `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `bus-off@0`, `bus-off@1`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
 | `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
 | `set head 85`, `set oil 90`, `set trans 55` | Independent PCM temperatures in °C, −60 through 195. Use `auto` instead of a number to resume following coolant. |
@@ -24,6 +24,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `chip dflash` | Request the 64 KiB committed internal data flash once. Use `run 0` for the current boundary. This shares the chip payload slot with EEPROM export. |
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
 | `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
+| `tx-fault 1 1`, `tx-fault 1 0` | Turn the optional local transmit readback fault on or off. Each virtual controller has its own setting, retained across guest resets. |
 | `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
 | `save`, `restore` | Replace or restore one in-memory checkpoint. Explicit restore resends the LCD. |
 | `reset`, `lcd`, `quit` | Functional reset, force the next response to include available pixels, or terminate. |
@@ -59,6 +60,10 @@ The four decimal [clock policy masks](clocks.md) are reported as `ps0` through `
 For a [CAN recording](recordings.md), `loggedN` and `releasedN` give total external inputs and the number released to arbitration for each wire. `logExcluded` counts previous IPC rows. `simVehicle` and `simCAN` report the external vehicle model and its generated frames separately. A timeline and its cursors survive cloning.
 
 For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).
+
+During [bus-off](can.md#bus-off-and-recovery), `busOffN` is 1, `manualOffN` indicates pending manual release and `idleGroupsN` shows completed idle groups. During this interval the TX counter reports group progress. `recN` shows the receiver counter. `txFaultN` is the local feedback switch.
+
+The host keeps `bitErrN` and `offCountN` across guest resets. The totals `recoveriesN`, `offResetsN` and `offMcuResetsN` distinguish a completed idle sequence from a FlexCAN soft reset or a whole-board reset while off. `offTickN` and `offExitN` are the latest entry and exit ticks, absent until observed. A stop can precede the error delimiter, so fewer failed attempts may have reached the CSV than the number of detected bit errors. Checkpoints include the pending attempt and all observer totals.
 
 The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.
 

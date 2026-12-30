@@ -158,7 +158,7 @@ impl Runtime {
                 }
                 self.bench.debug.set_depth(depth as usize);
             }
-            ["ack", n, v] => {
+            [option @ ("ack" | "tx-fault"), n, v] => {
                 let channel = match *n {
                     "0" => Channel::Can0,
                     "1" => Channel::Can1,
@@ -167,9 +167,13 @@ impl Runtime {
                 let enabled = match *v {
                     "0" => false,
                     "1" => true,
-                    _ => return Err("expected 0 or 1 for ACK".into()),
+                    _ => return Err(format!("expected 0 or 1 for {option}")),
                 };
-                self.bench.machine.set_peer_ack(channel, enabled)
+                if *option == "ack" {
+                    self.bench.machine.set_peer_ack(channel, enabled)
+                } else {
+                    self.bench.machine.set_tx_fault(channel, enabled)
+                }
             }
             ["analog", n, v] => {
                 let ch = number(n)?.try_into().map_err(|_| "invalid channel")?;

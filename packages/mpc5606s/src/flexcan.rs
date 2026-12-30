@@ -4,6 +4,7 @@
 mod errors;
 mod fifo;
 mod mailbox;
+mod recovery;
 mod timing;
 use crate::{REFERENCE_HZ, interrupts::Interrupts, registers::Registers};
 use can::{Acknowledgement, Channel, Frame, Node, Outcome, Sender, Traffic, Transmission, Wire};
@@ -40,6 +41,20 @@ pub(super) fn initialize(r: &mut Registers) {
     }
 }
 
+/// Host observations survive a controller or MCU reset. This preserves
+/// a short bus-off episode even when guest code resets the controller
+/// before the next display refresh. Checkpoints restore the counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct BusOffHistory {
+    pub bit_errors: u64,
+    pub entries: u64,
+    pub recovered: u64,
+    pub soft_resets: u64,
+    pub mcu_resets: u64,
+    pub last_entry: Option<u64>,
+    pub last_exit: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Statistics {
     pub rate: u32,
@@ -51,6 +66,11 @@ pub struct Statistics {
     pub timing_errors: u64,
     pub fifo_overflows: u64,
     pub ack_errors: u64,
+    pub tx_fault: bool,
+    pub bus_off: bool,
+    pub history: BusOffHistory,
+    pub manual_recovery: bool,
+    pub recovery_sequences: u8,
     pub peer_ack: bool,
     pub logged: usize,
     pub released: usize,
@@ -64,6 +84,7 @@ pub(super) struct Port {
     wire: Wire,
     receiver: crate::wakeup::Receiver,
     link: errors::Link,
+    recovery: Option<Box<recovery::Recovery>>,
     fifo: fifo::ReceiveQueue,
     start: u64,
     timer: timing::Timer,
@@ -83,6 +104,7 @@ impl Port {
             base: FIRST + 0x4000 * channel as u32,
             fifo: Default::default(),
             link: Default::default(),
+            recovery: None,
             wire: Wire::new(REFERENCE_HZ, 500_000),
             receiver: Default::default(),
             start: NEVER,
@@ -103,6 +125,10 @@ impl Port {
             rate: self.timer.rate,
             wire_rate: self.wire.rate(),
             peer_ack: self.link.ack,
+            tx_fault: self.link.tx_fault,
+            bus_off: self.recovery.is_some(),
+            manual_recovery: self.recovery.as_ref().is_some_and(|s| s.manual),
+            recovery_sequences: self.recovery.as_ref().map_or(0, |state| state.groups),
             logged: self.wire.playback().total(),
             released: self.wire.playback().released(),
             tx_error_count: ecr as u8,
@@ -113,6 +139,9 @@ impl Port {
     pub fn peer_ack(&mut self, present: bool) {
         self.link.ack = present
     }
+    pub fn tx_fault(&mut self, enabled: bool) {
+        self.link.tx_fault = enabled;
+    }
     pub fn set_playback(&mut self, playback: can::Playback) {
         self.wire.set_playback(playback)
     }
@@ -121,6 +150,12 @@ impl Port {
         self.wire = old.wire;
         self.receiver = old.receiver;
         self.link.ack = old.link.ack;
+        self.link.tx_fault = old.link.tx_fault;
+        self.stats.history = old.stats.history;
+        if old.recovery.is_some() {
+            self.stats.history.mcu_resets += 1;
+            self.stats.history.last_exit = Some(now);
+        }
         self.link.interrupted = self.wire.active().is_some();
         if self.wire.pending() != 0 {
             self.request(now)
@@ -137,7 +172,10 @@ impl Port {
     }
     fn running(&self, r: &Registers) -> bool {
         let mode = r.word(self.base);
-        self.timer.rate != 0 && mode & NOT_READY == 0 && (mode & FIFO == 0 || mode & 63 >= 7)
+        self.recovery.is_none()
+            && self.timer.rate != 0
+            && mode & NOT_READY == 0
+            && (mode & FIFO == 0 || mode & 63 >= 7)
     }
     pub fn inject(&mut self, r: &mut Registers, irq: &mut Interrupts, f: Frame, now: u64) -> bool {
         self.last_rx_tick = now;
@@ -165,10 +203,15 @@ impl Port {
             .min(now.saturating_add(1).max(self.wire.next_idle()));
     }
     pub fn deadline(&self) -> u64 {
-        self.wire.active().map_or_else(
+        let wire = self.wire.active().map_or_else(
             || self.start.min(self.wire.next_release()),
-            |tx| tx.end.min(self.link.ack_tick).min(self.receiver.deadline()),
-        )
+            |tx| {
+                tx.end
+                    .min(self.link.error_tick)
+                    .min(self.receiver.deadline())
+            },
+        );
+        wire.min(self.recovery.as_ref().map_or(NEVER, |s| s.due))
     }
     fn flag(&self, r: &mut Registers, irq: &mut Interrupts, i: u32) {
         let flags = self.base + if i < 32 { 48 } else { 44 };
@@ -253,7 +296,13 @@ impl Port {
                 if bits & RESET != 0 {
                     ctl = (ctl & MDIS) | 0x5080_000f;
                     self.pending_tx = 0;
-                    self.link.ack_tick = NEVER;
+                    self.link.error_tick = NEVER;
+                    if self.recovery.take().is_some() {
+                        // This is a guest FlexCAN soft reset while off.
+                        // Never credit it to the idle-sequence counter.
+                        self.stats.history.soft_resets += 1;
+                        self.stats.history.last_exit = Some(now);
+                    }
                     self.link.suspend_until = 0;
                     self.locked = None;
                     self.waiting = None;
@@ -277,6 +326,9 @@ impl Port {
             }
             4 => {
                 r.put(p, next & 0xffff_fcff);
+                if let Some(state) = &mut self.recovery {
+                    state.control(now, next);
+                }
                 self.sync_errors(r, irq)
             }
             8 => {
@@ -285,7 +337,7 @@ impl Port {
                 r.put(p, value & 65535);
             }
             28 => {
-                if r.word(self.base) & FREEZE_ACK != 0 {
+                if r.word(self.base) & FREEZE_ACK != 0 && self.recovery.is_none() {
                     r.put(p, next & 65535);
                     self.sync_errors(r, irq)
                 }
@@ -327,12 +379,25 @@ impl Port {
             Outcome::Unmatched => self.stats.filtered += 1,
             Outcome::RateMismatch => self.stats.timing_errors += 1,
             Outcome::Sent | Outcome::Loopback => self.stats.transmitted += 1,
-            Outcome::Inactive | Outcome::MissingAck => {}
+            Outcome::Inactive | Outcome::MissingAck | Outcome::BitError => {}
         }
     }
     fn finish(&mut self, r: &mut Registers, irq: &mut Interrupts, tx: Transmission) -> Outcome {
         self.last_match = None;
         self.last_rx_tick = tx.end;
+        if !self.link.interrupted
+            && let Sender::Controller(i) = tx.sender
+            && matches!(tx.ack, Acknowledgement::ControlBitError { .. })
+        {
+            // The last failed attempt can already have disconnected
+            // this controller. Keep its mailbox eligible after recovery.
+            if (i >= 8 || r.word(self.base) & FIFO == 0)
+                && matches!(r.word(self.slot(i.into())) >> 24 & 15, 12 | 14)
+            {
+                self.pending_tx |= 1u64 << i;
+            }
+            return Outcome::BitError;
+        }
         if self.link.interrupted || !self.running(r) {
             // [ASSUMPTION MODE-03] A controller missing any part of a
             // frame cannot deliver it. An armed mailbox can contend at
@@ -411,8 +476,12 @@ impl Port {
                 self.receiver.fire(r, irq);
                 continue;
             }
-            if at == self.link.ack_tick {
-                self.ack_failure(r, irq);
+            if at == self.link.error_tick {
+                self.transmit_failure(r, irq, at);
+                continue;
+            }
+            if self.recovery.as_ref().is_some_and(|state| state.due == at) {
+                self.recovery_sample(r, irq, at);
                 continue;
             }
             if let Some(tx) = self.wire.release(at) {

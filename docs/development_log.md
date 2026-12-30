@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · CAN bus-off and two distinct firmware responses
+
+The optional [transmitter fault](can.md#bus-off-and-recovery) affects only outgoing attempts by one virtual controller. A local readback failure ends a frame during the control field. The separate missing-ACK case remains error passive. The wire observer counts actual idle groups and handles early, late and automatic release. New [debugger stops](debugger.md) freeze the bench at the entry boundary before software can clear the status. The hardware monitor shows the entry count and three distinct exit paths.
+
+The supplied application and standalone PBL took different paths with the same synthetic fault. [AJ](../example_assets/scenarios/bus-off.ipc) reset FlexCAN while the application kept running. In the [PBL-only test](../example_assets/scenarios/pbl-link.ipc) a requested Tester Present response reached bus-off and the guest requested an MCU software reset. A new virtual client received the same healthy response after restart. The fixed run observed entry at tick 307,431,813, the next CPU boundary at 307,431,816 and reset at 307,432,028. Other clock policies moved those ticks. Both scenarios passed 41 checks together under each of Fixed, Core and Board.
+
+354 workspace tests passed. The offscreen native app also verified a stop while driving, resumption from a checkpoint, the expected peripheral reset, a separate ACK outage, lighting, sensors, standby, CAN wake and virtual serial operation. The portable replay matched all 3,585 recorded events. Five normal firmware comparisons stayed unchanged. No vehicle or electrical fault was involved. Peer flags, bit synchronization and the synchronous soft reset acknowledgment are provisional.
+
 ## 2026-12-30 · Timed code arrays and live reset entries
 
 The [two code arrays](code_flash.md) now have separate scheduled controllers. The processor issues live mutable fetches. A fetch or data operand can wait on one bank while other masters access the other. Each new reset reads the committed vector in its selected boot mode. A copied machine keeps an independent view of pending operations. The CLI, Mac monitor and [session header](session.md) expose phases and per-bank counts. Downstream implementations of `e200::Bus` must change `fetch16` to take `&mut self`.

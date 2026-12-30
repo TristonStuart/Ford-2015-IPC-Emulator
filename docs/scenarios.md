@@ -27,6 +27,8 @@ These files contain inputs and checks only. They do not contain the program unde
 | [gauges](../example_assets/scenarios/gauges.ipc) | AJ/RH, Unused slots | Wheel input, a pressure change, comparison after restore and supply-dependent display behavior |
 | [lighting](../example_assets/scenarios/lighting.ipc) | Same with LED drivers, initial Purple selection | Color change, chip writes, independently driven white channels and dimmer |
 | [can-ack](../example_assets/scenarios/can-ack.ipc) | AJ/RH, Unused slots | Isolated CAN1 transmit, error counter, restored peer and deterministic retry |
+| [bus-off](../example_assets/scenarios/bus-off.ipc) | AJ/RH, Unused slots | CAN1 transmit error, bus-off stop, distinct FlexCAN reset and deterministic replay |
+| [pbl-link](../example_assets/scenarios/pbl-link.ipc) | Reference PBL alone, Strict, `--silent` | Healthy reply, transmit fault, MCU reset and fresh reply from the restarted PBL |
 | [virtual-port](../example_assets/scenarios/virtual-port.ipc) | PBL alone, or working AJ/RH | Local virtual adapter and firmware-produced Tester Present reply |
 | [key-off](../example_assets/scenarios/key-off.ipc) | AJ/RH, Unused slots, generated vehicle | Key-off, five-minute hold, two wake attempts and recovery of scanout and needles |
 

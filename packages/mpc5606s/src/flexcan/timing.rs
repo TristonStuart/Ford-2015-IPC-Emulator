@@ -54,6 +54,9 @@ impl Port {
         if rate == 0 && self.wire.active().is_some() {
             self.link.interrupted = true;
         }
+        if let Some(state) = &mut self.recovery {
+            state.clock(now, rate);
+        }
         self.timer.select(rate, now);
         if rate != 0 && self.pending_tx != 0 {
             self.request(now);

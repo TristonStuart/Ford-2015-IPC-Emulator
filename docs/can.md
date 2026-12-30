@@ -15,7 +15,7 @@ The report contains one row per completed attempt, including traffic ignored by 
 - **Unmatched** means there was no matching mailbox. **Inactive** includes disabled, frozen or disconnected receiving logic.
 - **RateMismatch** reports different programmed rates. No receiving mailbox is filled on that link.
 - **Sent** indicates a completed outgoing data or remote frame. **Loopback** is local to the controller.
-
+- **BitError** marks an interrupted local attempt. The row contains the mailbox’s intended frame for identification. Only the prefix and error flag appeared on the virtual wire.
 - **FifoOverflow** identifies a lost frame. It matched the FIFO, which was full, and no ordinary mailbox accepted it. This differs from replacing a previous mailbox value.
 - **ResponseQueued** identifies an exact matching remote request. The subsequent answer has its own arbitration and transmission result.
 
@@ -29,7 +29,24 @@ A failed attempt is reported as **MissingAck**, or **RateMismatch** when the con
 
 The [error module](../packages/mpc5606s/src/flexcan/errors.rs) implements the acknowledgement case in [PXD10RM §18.3.4.7](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=691) and the [CAN fault confinement rules](https://tekeye.uk/downloads/can2spec.pdf#page=27). A missing ACK adds eight to an active transmitter’s TEC. At 96 a warning can be raised. At 128, an isolated transmitter is error passive and further missing acknowledgements alone cannot drive it to bus-off. The ESR cause bits clear on CPU read. The separate interrupt flags clear by writing ones. Inspecting the counters or the [passive register view](../packages/mpc5606s/src/mmio.rs) does neither.
 
-The [tests](../packages/mpc5606s/tests/acknowledgement.rs) cover event times, active and passive waveforms, interrupt masks, counter recovery, loopback, abort, snapshot replay and another node transmitting during suspension. CAN-03 and CAN-08 describe electrical and timing gaps. A controller transmitting at the wrong speed is approximated by missing acknowledgements. Real bit errors and competing nodes’ error flags are outside this experiment. In a CSV, `wire_bps` records the transmitting node’s rate, which can differ from the configured peer rate.
+The [tests](../packages/mpc5606s/tests/acknowledgement.rs) cover event times, active and passive waveforms, interrupt masks, counter recovery, loopback, abort, snapshot replay and another node transmitting during suspension. CAN-03 and CAN-08 describe electrical and timing gaps. A controller transmitting at the wrong speed is approximated by missing acknowledgements. For one deterministic local transmitter fault see the next section. Competing error flags from peers are outside this model. In a CSV, `wire_bps` records the transmitting node’s rate, which can differ from the configured peer rate.
+
+### Bus-off and recovery
+
+In **Hardware monitor** (⌘D), select a wire and check **TX fault**. Clear it to restore normal transmit feedback. To catch the first occurrence, arm **CAN1 bus-off** or **CAN0 bus-off** in **Processor** (⌘B) first. The equivalent controls are `--tx-fault 1` in a launch profile and `tx-fault 1 1` followed by `tx-fault 1 0` in a [session](session.md). A transmitter must attempt a frame for this to have an effect.
+
+The [wire](../packages/can/src/wire.rs) samples the fault at the start of a local transmission. It models a recessive readback of the reserved dominant control bit after arbitration. Count actual stuffed bits through that sample. The failed frame stops before the ACK slot, the error cause latches and the mailbox stays pending. The virtual adapter never receives that attempt as a valid reply. Incoming frames, arbitration losses and internal loopback are independent. This is an isolated test of one transmitter fault, with ideal peers. See CAN-09 in the [ledger](restrictions.md).
+
+Under [CAN 2.0B fault confinement](https://tekeye.uk/downloads/can2spec.pdf#page=62), each such local failure adds eight to TEC. From zero, 32 consecutive failures cause bus-off. The controller stops participating and latches BOFF_INT. A guest ESR read clears the bit-error cause. The interrupt latch still needs a write. In bus-off the TX counter instead reports idle groups. See [PXD10RM 18.3.4.7](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=691).
+
+The [recovery observer](../packages/mpc5606s/src/flexcan/recovery.rs) samples at the local bit rate. Eleven consecutive recessive samples complete one group. A dominant bit resets the partial group, leaving completed groups intact. Traffic therefore affects recovery time. At 128 groups automatic recovery clears the error counters and permits the pending mailbox to contend again. If [CTRL.BOFF_REC](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=688) was set at entry, the controller also needs firmware release. Release after the threshold requires another idle group. Once released, reasserting the bit only affects the next episode.
+
+| Local case | First bus-off | What ended the episode |
+| --- | --- | --- |
+| [AJ application](../example_assets/scenarios/bus-off.ipc), RH DATA and Unused slots | 32 sampled failures on CAN1, no missed ACKs | The guest reset FlexCAN. The MCU continued. With normal feedback restored, transmission resumed. A replay from bus-off matched the CSV and LCD. |
+| [PBL alone](../example_assets/scenarios/pbl-link.ipc), strict, generated modules off | A virtual Tester Present reply encountered 32 sampled failures | The guest requested an MCU software reset. With the fault cleared, a fresh in-process client received the same reply as in the healthy branch. |
+
+These observations apply to the selected files, clock profile and simulated transceiver. No firmware addresses, timeouts or reset outcomes are selected by the emulator. The [controller tests](../packages/mpc5606s/tests/bus_off.rs) cover automatic and manual release, traffic during recovery, clock halt, one-shot interrupts and reset separation. The [scenarios](scenarios.md) run on the emulator only. They do not establish how a real cluster responds to any specific electrical fault.
 
 ### Receive FIFO and remote frames
 

@@ -7,6 +7,7 @@ pub enum Target {
     Pc(u32),
     Reset,
     Standby,
+    BusOff(u8),
     Exception,
     Interrupt(Option<u16>),
     Scan,
@@ -20,6 +21,7 @@ impl fmt::Display for Target {
             Self::Exception => f.write_str("exception"),
             Self::Reset => f.write_str("reset"),
             Self::Standby => f.write_str("standby"),
+            Self::BusOff(bus) => write!(f, "bus-off@{bus}"),
             Self::Scan => f.write_str("scan"),
         }
     }
@@ -30,6 +32,8 @@ impl FromStr for Target {
         match s {
             "reset" => Ok(Self::Reset),
             "standby" => Ok(Self::Standby),
+            "bus-off@0" => Ok(Self::BusOff(0)),
+            "bus-off@1" => Ok(Self::BusOff(1)),
             "exception" => Ok(Self::Exception),
             "scan" => Ok(Self::Scan),
             "irq" => Ok(Self::Interrupt(None)),
@@ -43,7 +47,7 @@ impl FromStr for Target {
                     .or_else(|| s.strip_prefix("0X"))
                     .unwrap_or(s);
                 let pc = u32::from_str_radix(hex, 16).map_err(
-                    |_| "expected a hex PC, standby, reset, exception, irq, irq@N or scan",
+                    |_| "expected a hex PC, standby, reset, exception, irq, irq@N, bus-off@0, bus-off@1 or scan",
                 )?;
                 if pc & 1 != 0 {
                     return Err("VLE instruction addresses must be even");
@@ -144,12 +148,23 @@ mod tests {
             "irq@184",
             "reset",
             "standby",
+            "bus-off@0",
+            "bus-off@1",
             "exception",
             "scan",
         ] {
             assert_eq!(name.parse::<Target>().unwrap().to_string(), name);
         }
-        for s in ["1", "0x", "irq@x", "irq@70000", "0x100000000", "other"] {
+        for s in [
+            "bus-off@2",
+            "bus-off",
+            "1",
+            "0x",
+            "irq@x",
+            "irq@70000",
+            "0x100000000",
+            "other",
+        ] {
             assert!(s.parse::<Target>().is_err());
         }
     }

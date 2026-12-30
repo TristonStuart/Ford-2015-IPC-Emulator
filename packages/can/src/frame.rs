@@ -79,7 +79,13 @@ impl Frame {
     /// Bits from SOF through the seventh EOF bit. The next arbitration
     /// also waits for three bits of intermission.
     pub fn wire_bits(self) -> u16 {
-        self.serialize(|_| {})
+        self.serialize(|_| {}).0
+    }
+    /// Length through the reserved r0 bit, including any preceding
+    /// stuff bits but excluding a following stuff bit. The simulated
+    /// transmitter samples the control field after arbitration ends.
+    pub fn control_sample(self) -> u16 {
+        self.serialize(|_| {}).1
     }
     /// Digital SOF through EOF, with a dominant ACK on the healthy link.
     pub fn wire_levels(self) -> Vec<bool> {
@@ -87,7 +93,7 @@ impl Frame {
         self.serialize(|bit| levels.push(bit));
         levels
     }
-    fn serialize(self, emit: impl FnMut(bool)) -> u16 {
+    fn serialize(self, emit: impl FnMut(bool)) -> (u16, u16) {
         let mut s = BitCounter {
             emit,
             crc: 0,
@@ -100,13 +106,13 @@ impl Frame {
             s.field(self.id >> 18, 11);
             s.field(3, 2); // recessive SRR and IDE
             s.field(self.id, 18);
-            s.field(u32::from(self.remote), 1);
-            s.field(0, 2);
         } else {
             s.field(self.id, 11);
-            s.field(u32::from(self.remote), 1);
-            s.field(0, 2); // IDE, r0
         }
+        s.field(u32::from(self.remote), 1);
+        s.field(0, 1); // extended r1 or standard IDE
+        let sample = s.bits + 1;
+        s.field(0, 1); // r0
         s.field(self.dlc.into(), 4);
         for &byte in self.data() {
             s.field(byte.into(), 8);
@@ -120,7 +126,7 @@ impl Frame {
         for _ in 0..8 {
             (s.emit)(true);
         }
-        s.bits + 10
+        (s.bits + 10, sample)
     }
 }
 struct BitCounter<F> {

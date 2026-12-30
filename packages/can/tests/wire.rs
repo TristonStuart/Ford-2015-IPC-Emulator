@@ -65,3 +65,38 @@ fn losing_nodes_retry_after_intermission_with_no_overlap() {
     assert_eq!(tx2.frame, f);
     assert_eq!(link.pending(), 0);
 }
+
+#[test]
+fn transmitter_feedback_error_matches_the_stuffed_control_prefix_for_all_formats() {
+    use can::Acknowledgement;
+    let data = [0xa5; 8];
+    for frame in [
+        Frame::new(0, &data).unwrap(),
+        Frame::extended(0x1fff_ffff, &data).unwrap(),
+        Frame::remote(0x7ff, false, 2).unwrap(),
+        Frame::remote(0x13, true, 8).unwrap(),
+    ] {
+        let n = usize::from(frame.control_sample());
+        let expected = frame.wire_levels();
+        assert!(!expected[n - 1]);
+        for passive in [true, false] {
+            let mut wire = Wire::new(64_000_000, 500_000);
+            let tx = wire
+                .start_with_ack(
+                    13,
+                    Some((2, frame)),
+                    500_000,
+                    Acknowledgement::ControlBitError { passive },
+                )
+                .unwrap();
+            let levels = tx.wire_levels();
+            assert_eq!(levels.len(), n + 14);
+            assert_eq!(&levels[..n - 1], &expected[..n - 1]);
+            assert!(levels[n - 1]);
+            assert_eq!(&levels[n..n + 6], &[passive; 6]);
+            assert_eq!(tx.end, 13 + levels.len() as u64 * 128);
+            assert_eq!(tx.error_time(64_000_000), Some(13 + n as u64 * 128));
+            assert_eq!(wire.next_idle(), tx.end + 3 * 128)
+        }
+    }
+}
