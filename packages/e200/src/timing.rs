@@ -47,7 +47,7 @@ impl Pipeline {
         self.previous_load = None
     }
 
-    #[inline]
+    #[inline(always)]
     pub(crate) fn issue(&mut self, r: &Registers, op: Instruction, length: u8) {
         use Instruction::*;
         let mut slot = Cost {

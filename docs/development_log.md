@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Recover sustained real-time performance
+
+The release build keeps the board clock, interrupt check, fetch, optional timing and execution calls together in the interpreter loop. Compared the [30-second driving workload](performance.md#sustained-driving-through-the-session-protocol) against `ad36823`. The session rate went from 0.92× to 1.08× for Core, 1.03× to 1.18× for Board and 2.57× to 3.24× for Fixed. The complete replies matched per timing profile. A larger cache and a different memory representation did not establish a consistent gain and were left out. No change to instruction costs or background devices.
+
 ## 2026-12-30 · Data flash and desktop capture boundaries
 
 The [internal data bank](data_flash.md) now has its own clocked controller. Synthetic firmware held the same load during a program under all three timing profiles, while the external bus started a transfer on schedule. A reset of the saved mid-program state left the prior cells intact. Separate tests cover paired word latches, protected sectors, one-way bit changes, erase suspension, abort, DMA stalls and ECSM vector 9. The Mac, session and CLI can save committed user bytes to a new private file. Code and graphics flash modification remain open.

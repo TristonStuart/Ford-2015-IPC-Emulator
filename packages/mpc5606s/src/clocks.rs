@@ -161,6 +161,7 @@ impl Domain {
         self.base_time
             .saturating_add(u64::try_from(ticks).unwrap_or(u64::MAX))
     }
+    #[inline(always)]
     pub fn elapsed_ticks(&mut self, cpu_cycles: u32) -> u64 {
         if u64::from(self.hz) == REFERENCE_HZ {
             return cpu_cycles.into();

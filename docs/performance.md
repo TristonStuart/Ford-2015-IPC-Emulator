@@ -18,6 +18,20 @@ The first Rust checkpoint (`a28dfac`) used fixed 64 MHz and immediate oscillator
 
 To repeat, use the Unused slots example in [board profiles](board_profiles.md). Leave tracing off, then add `--idle-ms 10000`. To test pacing, use `--speed 1` or `--speed 2`. The pacer delays the host when ahead. A requested speed is a target. Events are never dropped to meet it. A host serial client runs on wall time. Keep pacing at 1× for serial testing.
 
+## Sustained driving through the session protocol
+
+The internal flash and standby checkpoint (`ad36823`) was close to real time with the two detailed timing models. Sampling the Apple Silicon worker identified instruction handling, the surrounding run loop, halfword fetches and interrupt checks. Inlining these operations keeps the optional timing state and concrete bus in the same compiled loop. The guest still executes every instruction and accesses both halves of a long VLE word.
+
+The comparison below used a release build on the same Mac with the AJ/RH inputs, logical EEPROM, Unused slots and no separate data flash. Each measurement spans 30 modeled seconds. The ratio is modeled time divided by wall time. It includes the local pipe, rendering, CAN rows and hashing the returned data. It excludes initial startup, the native window and physical device I/O.
+
+| Timing | Prior wall time | Revised wall time | Revised rate | Retirements | Scans |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 11.6952 s | 9.2571 s | 3.24× | 480,000,000 | 1,504 |
+| Core | 32.6780 s | 27.7428 s | 1.08× | 1,578,111,982 | 1,504 |
+| Board | 29.0199 s | 25.3504 s | 1.18× | 1,092,245,905 | 1,504 |
+
+Use the [session protocol](session.md) with each timing selection. Start at ignition on and run 3,550 ms. Request OK, 800 RPM and a fastened belt. Run 2,100 ms. Queue Right, Down, Down and run 2,500 ms. Set RPM to 2,250 and speed to 9,656 hundredths of km/h. Allow 3,400 ms to settle. Then time 600 repetitions of `run 16`, `run 17` and `run 17`. Consume each packet before sending the next request. Within each timing profile the two builds produced the same byte stream across the setup and 1,800 measured replies. Other hosts, workloads and timing selections can produce different speeds.
+
 ## Execution paths
 
 The [direct-mapped decode table](../packages/e200/src/cache.rs) is a host optimization. All instructions are still fetched from the current guest address space. A long VLE instruction fetches the second halfword even on a cache hit. The address selects a slot, but reuse requires the complete current bit pattern. Short encodings have no upper halfword, while a long instruction always has a nonzero prefix. Immediate branch offsets are applied to the current PC in the executor. A store to executable RAM can change either halfword or replace a long instruction with two short ones.

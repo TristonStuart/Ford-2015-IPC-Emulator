@@ -70,7 +70,10 @@ impl Processor {
     pub fn step_event(&mut self, bus: &mut impl Bus) -> Result<Option<ExceptionEntry>, StepError> {
         self.step_inner(bus, None, None)
     }
-    #[inline]
+    // Keep the optional pipeline and the bus concrete in the caller's
+    // execution loop. Crossing a call boundary here moved every slot's
+    // operands and cost record on arm64. See docs/performance.md.
+    #[inline(always)]
     pub fn step_cached(
         &mut self,
         bus: &mut impl Bus,
@@ -78,7 +81,7 @@ impl Processor {
     ) -> Result<Option<ExceptionEntry>, StepError> {
         self.step_inner(bus, Some(cache), None)
     }
-    #[inline]
+    #[inline(always)]
     pub fn step_timed(
         &mut self,
         bus: &mut impl Bus,
@@ -96,7 +99,7 @@ impl Processor {
         }
         result
     }
-    #[inline]
+    #[inline(always)]
     fn step_inner(
         &mut self,
         bus: &mut impl Bus,
@@ -117,7 +120,7 @@ impl Processor {
             Err(other) => Err(other),
         }
     }
-    #[inline]
+    #[inline(always)]
     fn execute_one(
         &mut self,
         bus: &mut impl Bus,

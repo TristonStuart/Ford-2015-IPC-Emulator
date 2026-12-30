@@ -94,6 +94,7 @@ impl Interrupts {
             ),
         }
     }
+    #[inline(always)]
     pub(crate) fn next(&mut self, r: &mut Registers) -> Option<u16> {
         if self.pending.is_empty() || self.offered.is_some() {
             return None;

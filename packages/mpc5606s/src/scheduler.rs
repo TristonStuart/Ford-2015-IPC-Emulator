@@ -80,6 +80,7 @@ impl Peripherals {
     pub fn hardware_vectors(&self) -> bool {
         interrupts::hardware_vectors(&self.r)
     }
+    #[inline(always)]
     pub fn interrupt(&mut self) -> Option<u16> {
         self.irq.next(&mut self.r)
     }

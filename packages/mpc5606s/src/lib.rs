@@ -296,6 +296,7 @@ impl Peripherals {
     pub fn clock_profile(&self) -> ClockConfig {
         self.clocks.profile
     }
+    #[inline(always)]
     pub fn ticks_for_cpu(&mut self, cycles: u32) -> u64 {
         self.clocks.domain.elapsed_ticks(cycles)
     }

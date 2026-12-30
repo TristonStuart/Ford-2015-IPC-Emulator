@@ -116,7 +116,7 @@ impl Board {
             .deadline()
             .min(self.chip.busy_until().unwrap_or(u64::MAX))
     }
-    #[inline]
+    #[inline(always)]
     pub(crate) fn tick(&mut self, cycles: u32) -> Result<Option<mpc5606s::Tick>, BusFault> {
         self.now += self.mcu.ticks_for_cpu(cycles);
         if self.now < self.next {
@@ -180,7 +180,7 @@ impl Board {
     }
 }
 impl Bus for Board {
-    #[inline]
+    #[inline(always)]
     fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
         self.mem.fetch(a)
     }

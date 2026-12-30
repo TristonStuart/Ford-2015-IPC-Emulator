@@ -48,7 +48,7 @@ pub(crate) fn should_trap(options: u8, x: u32, y: u32) -> bool {
 }
 
 impl Processor {
-    #[inline]
+    #[inline(always)]
     pub(crate) fn execute(
         &mut self,
         bus: &mut impl Bus,
