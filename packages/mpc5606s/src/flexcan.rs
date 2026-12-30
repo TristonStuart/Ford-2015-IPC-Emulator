@@ -1,11 +1,12 @@
 //! Two independent FlexCAN engines, PXD10RM chapter 18. The controller
 //! owns masks, mailboxes and interrupt state. The wire owns arbitration
 //! between nodes, bit stuffing, serialization and intermission.
+mod errors;
 mod fifo;
 mod mailbox;
 mod timing;
 use crate::{REFERENCE_HZ, interrupts::Interrupts, registers::Registers};
-use can::{Channel, Frame, Node, Outcome, Sender, Traffic, Transmission, Wire};
+use can::{Acknowledgement, Channel, Frame, Node, Outcome, Sender, Traffic, Transmission, Wire};
 use e200::Width;
 
 pub(super) const FIRST: u32 = 0xfffc0000;
@@ -49,12 +50,17 @@ pub struct Statistics {
     pub filtered: u64,
     pub timing_errors: u64,
     pub fifo_overflows: u64,
+    pub ack_errors: u64,
+    pub peer_ack: bool,
+    pub tx_error_count: u8,
+    pub rx_error_count: u8,
 }
 #[derive(Clone)]
 pub(super) struct Port {
     channel: Channel,
     base: u32,
     wire: Wire,
+    link: errors::Link,
     fifo: fifo::ReceiveQueue,
     start: u64,
     timer: timing::Timer,
@@ -73,6 +79,7 @@ impl Port {
             channel,
             base: FIRST + 0x4000 * channel as u32,
             fifo: Default::default(),
+            link: Default::default(),
             wire: Wire::new(REFERENCE_HZ, 500_000),
             start: NEVER,
             timer: Default::default(),
@@ -86,12 +93,19 @@ impl Port {
             stats: Default::default(),
         }
     }
-    pub fn stats(&self) -> Statistics {
+    pub fn stats(&self, r: &Registers) -> Statistics {
+        let ecr = r.word(self.base + 28);
         Statistics {
             rate: self.timer.rate,
             wire_rate: self.wire.rate(),
+            peer_ack: self.link.ack,
+            tx_error_count: ecr as u8,
+            rx_error_count: (ecr >> 8) as u8,
             ..self.stats
         }
+    }
+    pub fn peer_ack(&mut self, present: bool) {
+        self.link.ack = present
     }
     pub fn set_rate(&mut self, hz: u32) -> bool {
         self.wire.set_rate(hz)
@@ -102,6 +116,10 @@ impl Port {
     }
     pub fn inject(&mut self, r: &mut Registers, irq: &mut Interrupts, f: Frame, now: u64) -> bool {
         self.last_rx_tick = now;
+        if self.running(r) {
+            self.success(r, false);
+            self.sync_errors(r, irq)
+        }
         let result = self.accept(r, irq, f, self.timer.at(now));
         self.record(result);
         matches!(
@@ -115,13 +133,16 @@ impl Port {
     }
     fn request(&mut self, now: u64) {
         // [MODEL CAN-03] One reference tick gathers simultaneous contenders.
-        // Healthy bus, external ACK assumed. No error confinement or retry.
+        // A missing peer affects the local transmitter only. Remote
+        // virtual nodes are still independent ideal message sources.
         self.start = self
             .start
             .min(now.saturating_add(1).max(self.wire.next_idle()));
     }
     pub fn deadline(&self) -> u64 {
-        self.wire.active().map_or(self.start, |tx| tx.end)
+        self.wire
+            .active()
+            .map_or(self.start, |tx| tx.end.min(self.link.ack_tick))
     }
     fn flag(&self, r: &mut Registers, irq: &mut Interrupts, i: u32) {
         let flags = self.base + if i < 32 { 48 } else { 44 };
@@ -168,6 +189,9 @@ impl Port {
         now: u64,
     ) -> u32 {
         let offset = a - self.base;
+        if (32..36).contains(&offset) {
+            return self.status_read(r, a, w);
+        }
         if (8..12).contains(&offset) {
             self.unlock(r, irq);
             return self.timer_value(a, w, now);
@@ -203,6 +227,8 @@ impl Port {
                 if bits & RESET != 0 {
                     ctl = (ctl & MDIS) | 0x5080_000f;
                     self.pending_tx = 0;
+                    self.link.ack_tick = NEVER;
+                    self.link.suspend_until = 0;
                     self.locked = None;
                     self.waiting = None;
                     self.serviced = 0;
@@ -221,8 +247,12 @@ impl Port {
                     self.reassign_fifo(r, irq)
                 }
                 r.put(p, ctl);
+                self.sync_errors(r, irq);
             }
-            4 => r.put(p, next & 0xffff_fcff),
+            4 => {
+                r.put(p, next & 0xffff_fcff);
+                self.sync_errors(r, irq)
+            }
             8 => {
                 let value = (u32::from(self.timer.at(now)) & !mask) | bits;
                 self.timer.set(value as u16, now);
@@ -230,10 +260,11 @@ impl Port {
             }
             28 => {
                 if r.word(self.base) & FREEZE_ACK != 0 {
-                    r.put(p, next & 65535)
+                    r.put(p, next & 65535);
+                    self.sync_errors(r, irq)
                 }
             }
-            32 => r.put(p, old & !(bits & 7)),
+            32 => self.acknowledge_errors(r, irq, bits),
             36 | 40 => {
                 r.put(p, next);
                 self.sync_irq(r, irq);
@@ -270,7 +301,7 @@ impl Port {
             Outcome::Unmatched => self.stats.filtered += 1,
             Outcome::RateMismatch => self.stats.timing_errors += 1,
             Outcome::Sent | Outcome::Loopback => self.stats.transmitted += 1,
-            Outcome::Inactive => {}
+            Outcome::Inactive | Outcome::MissingAck => {}
         }
     }
     fn finish(&mut self, r: &mut Registers, irq: &mut Interrupts, tx: Transmission) -> Outcome {
@@ -287,6 +318,17 @@ impl Port {
                 if i < 8 && r.word(self.base) & FIFO != 0 {
                     return Outcome::Inactive;
                 }
+                if tx.ack != Acknowledgement::Dominant {
+                    // No completion code or interrupt for failed attempts.
+                    if matches!(cs >> 24 & 15, 12 | 14) {
+                        self.pending_tx |= 1u64 << i;
+                    }
+                    return if tx.rate != self.wire.rate() {
+                        Outcome::RateMismatch
+                    } else {
+                        Outcome::MissingAck
+                    };
+                }
                 // Table 18-6. Sending a remote request arms the same
                 // mailbox for reception. Answers return to code 10.
                 let next = match cs >> 24 & 15 {
@@ -297,8 +339,8 @@ impl Port {
                 };
                 r.put(p, (cs & 0xf0ff0000) | next << 24 | u32::from(self.stamp));
                 self.flag(r, irq, i.into());
-                if !loopback && tx.rate != self.timer.rate {
-                    return Outcome::RateMismatch;
+                if !loopback {
+                    self.success(r, true)
                 }
                 if (loopback || r.word(self.base) & NO_SELF == 0)
                     && !(tx.frame.is_remote() && next == 10)
@@ -313,7 +355,10 @@ impl Port {
             }
             _ if loopback => Outcome::Inactive,
             _ if tx.rate != self.timer.rate => Outcome::RateMismatch,
-            _ => self.accept(r, irq, tx.frame, self.stamp),
+            _ => {
+                self.success(r, false);
+                self.accept(r, irq, tx.frame, self.stamp)
+            }
         }
     }
     pub fn advance(
@@ -326,8 +371,14 @@ impl Port {
     ) {
         while self.deadline() <= now && self.deadline() != NEVER {
             let at = self.deadline();
+            if at == self.link.ack_tick {
+                self.ack_failure(r, irq);
+                continue;
+            }
             if let Some(tx) = self.wire.release(at) {
+                self.start = NEVER;
                 let outcome = self.finish(r, irq, tx);
+                self.attempt_finished(r, irq, tx);
                 self.record(outcome);
                 out.push(Traffic {
                     channel: self.channel,
@@ -344,8 +395,20 @@ impl Port {
                 }
             } else {
                 self.start = NEVER;
-                let candidate = self.candidate(r);
-                if let Some(tx) = self.wire.start(at, candidate) {
+                let candidate = if at < self.link.suspend_until {
+                    if self.pending_tx != 0 {
+                        self.start = self.link.suspend_until;
+                    }
+                    None
+                } else {
+                    self.candidate(r)
+                };
+                let ack = self.ack_for_local(r);
+                if let Some(tx) = self
+                    .wire
+                    .start_with_ack(at, candidate, self.timer.rate, ack)
+                {
+                    self.attempt_started(r, irq, tx);
                     sampler.advance(r, at);
                     if r.word(self.base + 4) & 0x1000 == 0
                         || !matches!(tx.sender, Sender::Controller(_))

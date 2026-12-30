@@ -118,6 +118,19 @@ impl Runtime {
                 name,
                 v.parse().map_err(|_| "expected integer")?,
             )?,
+            ["ack", n, v] => {
+                let channel = match *n {
+                    "0" => Channel::Can0,
+                    "1" => Channel::Can1,
+                    _ => return Err("expected wire 0 or 1".into()),
+                };
+                let enabled = match *v {
+                    "0" => false,
+                    "1" => true,
+                    _ => return Err("expected 0 or 1 for ACK".into()),
+                };
+                self.bench.machine.set_peer_ack(channel, enabled)
+            }
             ["analog", n, v] => {
                 let ch = number(n)?.try_into().map_err(|_| "invalid channel")?;
                 let level = number(v)?.try_into().map_err(|_| "invalid level")?;

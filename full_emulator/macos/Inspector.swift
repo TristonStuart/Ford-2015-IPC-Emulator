@@ -142,7 +142,21 @@ struct Inspector: View {
                     capture = nil
                 }
             }
-            TrafficTable(rows: visible).frame(height: 195)
+            HStack(spacing: 12) {
+                Toggle("CAN\(bus) peer ACK", isOn: Binding(
+                    get: { r["ack\(bus)"] == 1 },
+                    set: { model.acknowledge(bus: bus, enabled: $0) }))
+                    .disabled(!model.connected)
+                    .help("Acknowledge IPC transmissions on the selected wire. Uncheck to test retries.")
+                Text("TEC \(r["tec\(bus)"])")
+                Text("Missed ACK \(r["ackErr\(bus)"])")
+                Text("FIFO lost \(r["lost\(bus)"])")
+                Spacer()
+                if r["ack\(bus)"] == 0 && model.connected {
+                    Text("Peer ACK suppressed").foregroundColor(.amber)
+                }
+            }.font(.system(size: 12, design: .monospaced))
+            TrafficTable(rows: visible).frame(height: 162)
             HStack {
                 Picker("Wire", selection: $bus) {
                     Text("CAN0").tag(0)

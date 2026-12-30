@@ -90,6 +90,14 @@ impl Runtime {
         for bus in Channel::ALL {
             let n = bus as u8;
             let s = p.can_stats(bus);
+            let tec = s.tx_error_count;
+            write!(
+                header,
+                " ack{n}={} ackErr{n}={} tec{n}={tec} lost{n}={}",
+                u8::from(s.peer_ack),
+                s.ack_errors,
+                s.fifo_overflows
+            )?;
             write!(
                 header,
                 " hz{n}={} wire{n}={} rx{n}={} tx{n}={} over{n}={} mismatch{n}={}",

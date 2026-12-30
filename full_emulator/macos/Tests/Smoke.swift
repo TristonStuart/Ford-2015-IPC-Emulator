@@ -107,6 +107,17 @@ func startTest(_ app: App) {
                 try capture(name)
                 window.contentView = original
             }
+            if profile.boot != .pattern {
+                let isolated = try pipe.exchange(["ack 1 0", "run 400"])
+                let linked = try pipe.exchange(["save", "ack 1 1", "run 450"])
+                let replay = try pipe.exchange(["restore", "ack 1 1", "run 450"])
+                guard isolated["ackErr1"] > 0, isolated["tec1"] == 128,
+                    linked["tx1"] > isolated["tx1"], linked["tec1"] < isolated["tec1"],
+                    replay["tick"] == linked["tick"], replay.traffic == linked.traffic else {
+                    throw LinkError.issue("Missing ACK and reconnect checkpoint failed")
+                }
+                print("PASS CAN ACK loss, reconnect and replay")
+            }
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
             model.disconnect()

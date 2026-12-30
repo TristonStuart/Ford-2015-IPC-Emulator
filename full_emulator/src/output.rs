@@ -61,6 +61,19 @@ pub fn report(bench: &Bench) {
             bus.overruns,
             bus.timing_errors
         );
+        if bus.ack_errors != 0 || !bus.peer_ack {
+            println!(
+                "CAN{}   peer ACK {}   {} missing ACK slots   TEC {}",
+                channel as u8,
+                if bus.peer_ack {
+                    "present"
+                } else {
+                    "suppressed"
+                },
+                bus.ack_errors,
+                bus.tx_error_count
+            )
+        }
         if bus.fifo_overflows != 0 {
             println!(
                 "CAN{}   {} receive FIFO overflows",

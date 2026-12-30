@@ -34,6 +34,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --frame PATH.bmp         Save the last frame to a new BMP
   --mmio-report PATH.csv   Save unknown registers and transfer errors by address
   --can-report PATH.csv    Save timed classic CAN traffic on both virtual buses
+  --no-ack 0|1             Suppress peer ACK of IPC transmissions on this wire
   --can0-rate N            CAN0 wire rate in bit/s (default 500000)
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
   --i2c-device N:HH        Attach a test register file at bus N, hex address HH
@@ -51,6 +52,7 @@ fn run() -> Result<(), String> {
     let mut can_log = None;
     let mut peers = std::collections::BTreeSet::new();
     let mut rates = [500_000; 2];
+    let mut peer_ack = [true; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
@@ -163,6 +165,15 @@ fn run() -> Result<(), String> {
                 can_log = Some(PathBuf::from(value()?));
                 continue;
             }
+            "--no-ack" => {
+                let bus = match number()?.as_str() {
+                    "0" => 0,
+                    "1" => 1,
+                    _ => return Err("expected wire 0 or 1".into()),
+                };
+                peer_ack[bus] = false;
+                continue;
+            }
             "--can0-rate" | "--can1-rate" => {
                 rates[usize::from(flag == "--can1-rate")] =
                     number()?.parse().map_err(|_| "invalid bus rate")?;
@@ -249,6 +260,9 @@ fn run() -> Result<(), String> {
         bench.traffic = Some(Vec::new());
     }
     for (channel, hz) in ipc_core::Channel::ALL.into_iter().zip(rates) {
+        bench
+            .machine
+            .set_peer_ack(channel, peer_ack[channel as usize]);
         if !bench.machine.set_wire_rate(channel, hz) {
             return Err("invalid bus rate".into());
         }

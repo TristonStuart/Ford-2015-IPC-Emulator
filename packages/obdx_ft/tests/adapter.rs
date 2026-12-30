@@ -30,6 +30,7 @@ fn binary() -> Adapter {
 }
 fn reply(a: &mut Adapter, id: u16, data: &[u8], ms: u64) {
     let transfer = Transmission {
+        ack: can::Acknowledgement::Dominant,
         start: ms * 64000,
         end: ms * 64000 + 12500,
         sender: Sender::Controller(3),

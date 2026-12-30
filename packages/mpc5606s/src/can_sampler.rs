@@ -67,7 +67,7 @@ impl Sampler {
         }
         // [MODEL CAN-07] Use the serialized digital signal and nominal
         // IRC. Treat levels after EOF as recessive, with no analog noise.
-        let symbols = tx.frame.wire_levels();
+        let symbols = tx.wire_levels();
         let span = 4 * u64::from(1 + ((ctrl >> 1) & 31));
         self.data.fill(0);
         for i in 0..384 {

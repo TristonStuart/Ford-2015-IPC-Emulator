@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · CAN acknowledgement, fault status and retry
+
+Added missing ACK waveforms, failed attempts, warning and error interrupts, passive suspension and retries to [the virtual CAN link](can.md#test-a-missing-acknowledgement). The CLI, session and Mac monitor can change the peer setting without changing guest registers. Error counters and pending attempts survive a host checkpoint. A board reset clears the controller and preserves the host setting.
+
+176 Rust tests passed. On the AJ/RH run, healthy CAN, PWM, MMIO and first BMP were unchanged. The desktop test captured the menu and hardware monitor, suppressed ACK during a run and checked exact traffic on two reconnects from one checkpoint. Both Mac test profiles passed serial-port teardown. Other electrical errors and bus-off transitions are still open.
+
 ## 2026-12-30 · FlexCAN receive FIFO and remote mailboxes
 
 The two controllers now support [receive queues and remote requests](can.md#receive-fifo-and-remote-frames). Replaced the FEN coverage stop with six slots, four filter formats, mailbox fallback, release, warning and lost-frame flags. The guest’s ID masks select traffic. Matching remote-answer buffers put a frame into normal arbitration. A completed outgoing request changes into a receive buffer.

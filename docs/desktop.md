@@ -33,6 +33,8 @@ Use the wheel to dismiss any key-on prompts. On the tested configuration, highli
 
 The [virtual FT adapter](adapter.md) is available through **Open serial** in the hardware monitor. It creates an opt-in local PTY. The hardware monitor shows current execution state and a rolling frame list. Freeze List holds the view while simulation continues. The list shows the newest 160 matches from a 1,200-row window. Use [the CLI CAN report](can.md) for the full log. Sending a frame queues it on a virtual wire. A wire with a disabled or mismatched receiver can still show transmitted traffic.
 
+The CAN selector also chooses the wire for **peer ACK**. Clear the checkbox to withhold acknowledgement from the cluster’s transmissions. The transmit error counter (TEC), missed attempts and receive FIFO losses are shown beside it. Select the checkbox again to let transmissions complete. A [repeatable peer-loss test](can.md#test-a-missing-acknowledgement) explains what this changes.
+
 A checkpoint captures the guest RAM, CPU, timers, chip including pending work, wire queues, vehicle, wheel and display. Restore pauses at the saved position. It clears the monitor history and releases a physical key held while restoring. It cannot rewind external processes. Only the current session holds a checkpoint.
 
 ## Source layout

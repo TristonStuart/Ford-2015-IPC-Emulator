@@ -6,7 +6,7 @@ The two FlexCAN controllers use independent registers, mailbox RAM, timers, inte
 
 Add `--can-report traffic.csv` to a run. Use a new path. Change a virtual wire with `--can0-rate 250000` or `--can1-rate 500000`. The host setting controls the other nodes' bit rate. The processor sets its own rate. Changing a wire does not edit the guest's clock registers.
 
-The report contains one row per completed transmission, including traffic ignored by the processor. Ticks are at 64 MHz. Compare start and end ticks, channel number, sender, wire and controller rates, identifier, frame format, remote bit, DLC, payload, mailbox and result. The timer captures the start of the identifier. Report completion is at EOF. The next frame waits another three wire bits. The controller rate column is sampled at completion.
+The report contains one row per completed attempt, including traffic ignored by the processor. Ticks are at 64 MHz. Compare start and end ticks, channel number, sender, wire and controller rates, identifier, frame format, remote bit, DLC, payload, mailbox and result. The timer captures the start of the identifier. Successful transmission ends at EOF. Failed attempts end at the error delimiter. Intermission lasts three wire bits. The controller rate column is sampled at completion.
 
 - **Received** and **Overrun** both transfer data. Overrun replaces an unserviced result.
 - **Deferred** holds one new message for a locked buffer. A later matching arrival can replace that pending message.
@@ -16,6 +16,18 @@ The report contains one row per completed transmission, including traffic ignore
 
 - **FifoOverflow** identifies a lost frame. It matched the FIFO, which was full, and no ordinary mailbox accepted it. This differs from replacing a previous mailbox value.
 - **ResponseQueued** identifies an exact matching remote request. The subsequent answer has its own arbitration and transmission result.
+
+### Test a missing acknowledgement
+
+On the Mac, open **Hardware monitor** with ⌘D, choose CAN0 or CAN1 below the trace and clear **peer ACK**. Re-enable the checkbox to restore the peer. In the CLI use `--no-ack 1` for CAN1 or `--no-ack 0` for CAN0. The default assumes healthy acknowledgement from a peer whose wire rate matches. A setting change applies on the next arbitration. The checkpoint stores this setting, including an attempt already in progress.
+
+Only the reply to a local controller’s ACK slot is suppressed. The vehicle and adapter can still offer traffic. This is a fault experiment with an independently controlled ACK line. It does not disconnect every node or simulate physical damage. Disabling the host adapter alone leaves the wire’s ACK behavior unchanged. Loopback bypasses the external peer.
+
+A failed attempt is reported as **MissingAck**, or **RateMismatch** when the controller and wire rates differ. The attempt occupies the bus through an active or passive error flag and delimiter. The transmit mailbox stays eligible and its completion flag remains clear. A successful attempt decreases the transmit error counter (TEC). The local controller must wait eight extra bit times after intermission when passive. External contenders can still transmit.
+
+The [error module](../packages/mpc5606s/src/flexcan/errors.rs) implements the acknowledgement case in [PXD10RM §18.3.4.7](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=691) and the [CAN fault confinement rules](https://tekeye.uk/downloads/can2spec.pdf#page=27). A missing ACK adds eight to an active transmitter’s TEC. At 96 a warning can be raised. At 128, an isolated transmitter is error passive and further missing acknowledgements alone cannot drive it to bus-off. The ESR cause bits clear on CPU read. The separate interrupt flags clear by writing ones. Inspecting the counters or the [passive register view](../packages/mpc5606s/src/mmio.rs) does neither.
+
+The [tests](../packages/mpc5606s/tests/acknowledgement.rs) cover event times, active and passive waveforms, interrupt masks, counter recovery, loopback, abort, snapshot replay and another node transmitting during suspension. CAN-03 and CAN-08 describe electrical and timing gaps. A controller transmitting at the wrong speed is approximated by missing acknowledgements. Real bit errors and competing nodes’ error flags are outside this experiment. In a CSV, `wire_bps` records the transmitting node’s rate, which can differ from the configured peer rate.
 
 ### Receive FIFO and remote frames
 
@@ -43,6 +55,8 @@ The local PBL and AJ exercise distinct configurations. With the provisional osci
 
 In the compatibility run to the first populated screen there was one mismatched frame, at about 54 ms when AJ had divided the peripheral clock before reinitializing CAN1. There were 39 overruns between 230 and 284 modeled ms. These are observations in the virtual model. A physical capture is needed to establish how the actual vehicle times its startup traffic.
 
+With the original PBL and AJ/RH under Unused slots, the first menu had 221 successful outgoing frames. With CAN1 ACK suppressed from reset the same menu appeared with zero successful transmissions, 8,763 ACK errors and TEC 128. In a separate run, removing ACK after 3,550 ms for 400 ms stopped outgoing completions at 260. Restoring ACK gave 314 completions and TEC 74 after 450 ms, then TEC 0 after another 2,000 ms. Restoring the disconnected checkpoint and reconnecting reproduced the first 450 ms of traffic and LCD output exactly. This comparison applies only to this virtual link.
+
 ## Reuse
 
 Use `can::Frame::new` for standard data frames, `Frame::extended` for extended data frames and `Frame::remote` for remote requests. `Frame::id()` returns a u32. Use `is_extended()` to distinguish an extended frame with a small numeric ID. For remote frames the requested length is in `dlc()` while `data()` is empty.
@@ -62,4 +76,4 @@ Continue stepping and consume `event.traffic` for both buses. The legacy `event.
 
 - [Frame](../packages/can/src/frame.rs) and [Wire](../packages/can/src/wire.rs) own serialization length, the classic CAN CRC sequence for stuffing, ordering and intermission. See the [Bosch CAN 2.0 specification](https://www.tekeye.uk/downloads/can2spec.pdf#page=44).
 - [Controller](../packages/mpc5606s/src/flexcan.rs), [mailboxes](../packages/mpc5606s/src/flexcan/mailbox.rs) and [bit timing](../packages/mpc5606s/src/flexcan/timing.rs) follow [PXD10RM chapter 18](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=671), [peripheral set 2](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=181) and [interrupt vectors](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=769). Individual ID masks and legacy global masks work independently of the interrupt mask. A read of a receive mailbox control word can lock it. A different control word or timer read releases that lock. A passive peek does neither.
-- [Hardware limitations](restrictions.md) distinguish the virtual link model from silicon. In particular, automatic retransmission and physical error signaling are incomplete. The code is offline. These observations cannot establish diagnostic or recovery compatibility.
+- [Hardware limitations](restrictions.md) distinguish the virtual link model from silicon. In particular, automatic retransmission covers missing acknowledgement. Other error causes, bus-off and the physical transceiver are still open. The code is offline. These observations cannot establish diagnostic or recovery compatibility.

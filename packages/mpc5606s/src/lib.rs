@@ -235,7 +235,7 @@ impl Peripherals {
         let errors = std::mem::take(&mut self.transfer_errors);
         let assumed = std::mem::take(&mut self.assumed_writes);
         let dma = self.dma_count;
-        let rates = self.can.each_ref().map(|port| port.stats().wire_rate);
+        let links = self.can.each_ref().map(|port| port.stats(&self.r));
         let mut i2c = std::mem::take(&mut self.i2c);
         for port in &mut i2c {
             port.reset();
@@ -246,8 +246,9 @@ impl Peripherals {
         let analog = self.adc.inputs;
         let disable = self.disable;
         *self = Self::new(self.mode);
-        for (port, rate) in self.can.iter_mut().zip(rates) {
-            port.set_rate(rate);
+        for (port, link) in self.can.iter_mut().zip(links) {
+            port.set_rate(link.wire_rate);
+            port.peer_ack(link.peer_ack);
         }
         self.i2c = i2c;
         self.quad = quad;
@@ -386,8 +387,13 @@ impl Peripherals {
     pub fn enqueue(&mut self, bus: Channel, source: Node, f: Frame, now: u64) {
         self.can[bus as usize].enqueue(source, f, now);
     }
+    /// Change the other nodes' ACK contribution for future attempts
+    /// by this controller. In-flight transfers retain the sampled value.
+    pub fn set_peer_ack(&mut self, bus: Channel, present: bool) {
+        self.can[bus as usize].peer_ack(present)
+    }
     pub fn can_stats(&self, bus: Channel) -> CanStatistics {
-        self.can[bus as usize].stats()
+        self.can[bus as usize].stats(&self.r)
     }
     pub fn set_wire_rate(&mut self, bus: Channel, rate: u32) -> bool {
         self.can[bus as usize].set_rate(rate)

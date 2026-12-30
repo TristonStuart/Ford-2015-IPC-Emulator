@@ -119,6 +119,9 @@ impl Machine {
         self.board.mcu.enqueue(bus, source, f, self.board.now);
         self.board.schedule();
     }
+    pub fn set_peer_ack(&mut self, bus: can::Channel, present: bool) {
+        self.board.mcu.set_peer_ack(bus, present)
+    }
     pub fn set_wire_rate(&mut self, bus: can::Channel, hz: u32) -> bool {
         self.board.mcu.set_wire_rate(bus, hz)
     }

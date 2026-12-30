@@ -11,6 +11,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
+| `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
 | `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
 | `save`, `restore` | Replace or restore one in-memory checkpoint. Explicit restore resends the LCD. |
 | `reset`, `lcd`, `quit` | Functional reset, force the next response to include available pixels, or terminate. |
@@ -18,6 +19,8 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 Signal units are integers. `speed` is hundredths of km/h, `rpm` is revolutions per minute, `coolant` and `intake` are °C. `afr` and `consumption` are tenths of AFR and L/100 km. `lat` and `lon` use hundredths of g. `lf rf lr rr` use kPa. `turn` is 0 off, 1 left, 2 right, 3 hazard. `selector` uses −1 for automatic or 0–4 for P R N D S.
 
 Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switches are `ignition belt hood driver passenger parking high fog brake parkbrake pedal airbag absfault slip stability mil readiness charging`. The sender implementation lives in [vehicle](../packages/vehicle/src/lib.rs).
+
+For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).
 
 The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.
 

@@ -107,3 +107,14 @@ fn synthetic_lcd_does_not_masquerade_as_a_diagnostic_ecu() {
     assert!(samples[1].0.contains(":4E4F20444154410D0D3E"));
     assert!(!samples[2].0.contains("ft="));
 }
+
+#[test]
+fn virtual_peer_acknowledgements_are_per_wire_and_checkpointed() {
+    let mut report = Vec::new();
+    let script = b"ack 0 0\nsave\nrun 1\nack 0 1\nack 1 0\nrun 1\nrestore\nrun 1\nquit\n";
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut report).unwrap();
+    let samples = packets(&report);
+    assert!(samples[0].0.contains(" ack0=0 ") && samples[0].0.contains(" ack1=1 "));
+    assert!(samples[1].0.contains(" ack0=1 ") && samples[1].0.contains(" ack1=0 "));
+    assert_eq!(samples[0], samples[2])
+}

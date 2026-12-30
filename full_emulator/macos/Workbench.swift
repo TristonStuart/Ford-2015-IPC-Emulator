@@ -262,6 +262,9 @@ final class Workbench: ObservableObject {
         measureStart = 0
         paused = true
     }
+    func acknowledge(bus: Int, enabled: Bool) {
+        if connected { pending.append("ack \(bus) \(enabled ? 1 : 0)") }
+    }
     func send(bus: Int, format: String, id: String, data: String) {
         if connected { pending.append("send \(bus) \(format) \(id) \(data)") }
     }

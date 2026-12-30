@@ -24,12 +24,37 @@ pub enum Sender {
     Controller(u8),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acknowledgement {
+    Dominant,
+    /// Recessive ACK slot followed by six dominant error bits.
+    MissingActive,
+    /// Recessive ACK slot followed by six recessive error bits.
+    MissingPassive,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transmission {
+    pub ack: Acknowledgement,
     pub start: u64,
     pub end: u64,
     pub frame: Frame,
     pub sender: Sender,
     pub rate: u32,
+}
+impl Transmission {
+    /// Digital waveform, including the controller's error flag and
+    /// delimiter if no peer drove the ACK slot. True is recessive.
+    pub fn wire_levels(self) -> Vec<bool> {
+        let mut levels = self.frame.wire_levels();
+        if self.ack != Acknowledgement::Dominant {
+            // Keep through CRC delimiter. Replace ACK slot, ACK
+            // delimiter and EOF with a missing ACK and error frame.
+            levels.truncate(levels.len() - 9);
+            levels.push(true);
+            levels.extend([self.ack == Acknowledgement::MissingPassive; 6]);
+            levels.extend([true; 8]);
+        }
+        levels
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -43,6 +68,7 @@ pub enum Outcome {
     Deferred,
     Inactive,
     RateMismatch,
+    MissingAck,
     Sent,
     Loopback,
 }
@@ -110,7 +136,19 @@ impl Wire {
     /// [MODEL CAN-04] Lossless contenders wait through intermission.
     /// Equal arbitration fields use enqueue order, without collision errors.
     pub fn start(&mut self, at: u64, local: Option<(u8, Frame)>) -> Option<Transmission> {
-        if self.active.is_some() || at < self.idle {
+        self.start_with_ack(at, local, self.rate, Acknowledgement::Dominant)
+    }
+
+    /// The ACK choice applies to the local candidate only. If an
+    /// external node wins it retains its own nominal acknowledgement.
+    pub fn start_with_ack(
+        &mut self,
+        at: u64,
+        local: Option<(u8, Frame)>,
+        local_rate: u32,
+        ack: Acknowledgement,
+    ) -> Option<Transmission> {
+        if self.active.is_some() || at < self.idle || local.is_some() && local_rate == 0 {
             return None;
         }
         let winner = self
@@ -127,14 +165,30 @@ impl Wire {
             (_, Some((mb, f))) => (Sender::Controller(mb), f),
             _ => return None,
         };
-        let duration = |bits: u16| (u64::from(bits) * self.hz).div_ceil(u64::from(self.rate));
-        let bits = frame.wire_bits();
+        let actual = if matches!(sender, Sender::Controller(_)) {
+            local_rate
+        } else {
+            self.rate
+        };
+        let duration = |bits: u16| (u64::from(bits) * self.hz).div_ceil(u64::from(actual));
+        let ack = if matches!(sender, Sender::Controller(_)) {
+            ack
+        } else {
+            Acknowledgement::Dominant
+        };
+        let bits = frame.wire_bits()
+            + if ack == Acknowledgement::Dominant {
+                0
+            } else {
+                6
+            };
         let transfer = Transmission {
+            ack,
             start: at,
             end: at.saturating_add(duration(bits)),
             frame,
             sender,
-            rate: self.rate,
+            rate: actual,
         };
         self.idle = at.saturating_add(duration(bits + 3));
         self.active = Some(transfer);
