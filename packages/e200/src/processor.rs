@@ -87,6 +87,9 @@ impl Processor {
         }
         match self.execute_one(bus, cache) {
             Ok(()) => Ok(None),
+            Err(StepError::Bus(fault)) if fault.kind == FaultKind::OperandAlignment => {
+                Ok(Some(self.alignment_error(fault)))
+            }
             Err(StepError::Bus(fault)) if fault.kind == FaultKind::TransferError => {
                 self.transfer_error(fault).map(Some)
             }

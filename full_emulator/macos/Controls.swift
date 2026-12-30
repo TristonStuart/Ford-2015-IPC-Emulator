@@ -93,6 +93,7 @@ struct ProfileEditor: View {
                             ? "Optional for PBL-only testing" : "Required   ·   BIN or VBF")
                     file("Graphics", \.graphics, "BIN or VBF")
                     file("Data flash", \.flash, "Optional 64 KiB dump")
+                    file("MCU boot ROM", \.romPath, "Optional 8 KiB ROM or 16 KiB window")
                     file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
                     Picker("EEPROM format", selection: $selection.memory) {
                         ForEach(Profile.Memory.allCases, id: \.self) { Text($0.rawValue).tag($0) }

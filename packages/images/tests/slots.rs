@@ -36,3 +36,22 @@ fn eeprom_is_converted_once_without_mutating_input() {
             .is_err()
     );
 }
+#[test]
+fn optional_rom_length_never_selects_a_boot_path() {
+    for n in [1, 8191, 8193, 16383, 16385] {
+        assert!(ImageSet::default().put(Slot::BootRom, &vec![0; n]).is_err())
+    }
+    for n in [BOOT_ROM_SIZE, BOOT_WINDOW_SIZE] {
+        let mut input = ImageSet::default();
+        input.put(Slot::BootRom, &vec![1; n]).unwrap();
+        assert_eq!(input.get(Slot::BootRom).unwrap().len(), n);
+        assert_eq!(
+            input.entry(Boot::Reset),
+            Err(ImageError::Missing(Slot::Pbl))
+        );
+        assert_eq!(
+            input.entry(Boot::Application),
+            Err(ImageError::Missing(Slot::Application))
+        )
+    }
+}

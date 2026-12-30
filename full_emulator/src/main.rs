@@ -21,6 +21,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --save-logical PATH      Save committed virtual EEPROM in logical polarity
   --save-physical PATH     Save committed virtual EEPROM in chip polarity
   --dflash FILE            64 KiB internal data flash
+  --boot-rom FILE          Optional 8 KiB MCU ROM or 16 KiB boot memory window
   --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
   --compat                 Log unknown MMIO and keep running through transfer errors
                            Strict mode delivers transfer errors and stops on unknown MMIO
@@ -95,6 +96,7 @@ fn run() -> Result<(), String> {
             "--exe" => Slot::Application,
             "--data" => Slot::Graphics,
             "--dflash" => Slot::DataFlash,
+            "--boot-rom" => Slot::BootRom,
             "--eeprom-logical" => Slot::Eeprom(Encoding::Logical),
             "--as-built" | "--eeprom-physical" => Slot::Eeprom(Encoding::Physical),
             "--application-only" => {
@@ -285,6 +287,7 @@ fn run() -> Result<(), String> {
             Slot::Application,
             Slot::Graphics,
             Slot::DataFlash,
+            Slot::BootRom,
             Slot::Eeprom(Encoding::Physical),
         ] {
             match images.get(slot) {
@@ -293,6 +296,7 @@ fn run() -> Result<(), String> {
                     b.len(),
                     images::crc32(b)
                 ),
+                None if slot == Slot::BootRom => println!("Absent BootRom   contents unknown"),
                 None => println!("Absent {slot:?}   erased model"),
             }
         }

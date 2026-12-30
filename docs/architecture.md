@@ -37,13 +37,21 @@ The core has no host clock. Board deadlines advance on the guest timeline. The h
 
 The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT, STM and eMIOS counts and never acknowledge a pending interrupt.
 
-The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the highest enabled priority above the current threshold, breaking ties by vector number. In software vector mode a guest read of the acknowledge register saves the prior priority. Hardware vector mode acknowledges at entry. After end-of-interrupt a level request can be selected again if the guest has yet to clear its source. Pulse-only devices are listed under INTC-01 in the [ledger](restrictions.md).
+The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the highest enabled priority above the current threshold, breaking ties by vector number. In software vector mode a guest read of the acknowledge register saves the prior priority. Hardware vector mode acknowledges at entry. After end-of-interrupt a level request can be selected again if the guest has yet to clear its source. See INTC-01 in the [ledger](restrictions.md) for remaining timing limits.
 
 ### Peripheral access outcomes
 
 `UnsupportedRegister` means a register or operation lacks an implementation and strict execution stops at the host. `TransferError` means a peripheral model asserted a bus error. Strict mode delivers the latter to the core. Compatibility counts the event and substitutes zero reads and discarded writes for absent slots. The [Unused slots experiment](board_profiles.md) is a third choice. It narrows write acknowledgement to the two disputed device families. [MMIO dispatch](../packages/mpc5606s/src/mmio.rs) owns the access policy. [The scheduler](../packages/mpc5606s/src/scheduler.rs) owns deadlines and ordering.
 
 The [e200z0 termination path](../packages/e200/src/exceptions.rs) models precise errors following the [core interrupt table](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=84). With external exceptions enabled, a data access enters IVOR2 and an instruction fetch enters IVOR3. With EE clear and machine checks enabled, the processor saves CSRR0/1, updates MCSR and enters IVOR1. With both enables clear, the core latches [checkstop](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=94). The [reset controller](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=1102) normally restarts it. The bench counts execution attempts separately from retired instructions so a recurring error cannot invalidate the host budget. Check `last_checkstop()`, `last_exception()`, `last_reset()` and the counts. A completed budget can include repeated resets.
+
+### Scalar and multiple transfers
+
+The [data bus](../packages/e200/src/transfer.rs) follows the active big-endian byte lanes in [e200z0RM table 6-10 and section 6.4.1.6](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=155). An ordinary halfword or word crossing a word boundary performs two ordered transfers. `Width::Three` denotes the three contiguous active bytes on one of those transfers. The low address is always transferred first, even when the next address wraps to zero. A failing first transfer suppresses the second. A failing second write can leave its first portion in memory. Destination and update-form base registers change only on success.
+
+Misaligned `e_lmw` and `e_stmw` instead enter the [IVOR5 alignment exception](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=96) before touching memory. The processor saves the original PC, MSR, effective address and syndrome. Alignment delivery does not require external interrupts to be enabled. A host-side missing address or unsupported MMIO operation does not generate this exception.
+
+The bus represents the byte offset and active count, without an independent AHB size signal. A three-lane device-register access is a coverage gap under BUS-03. Normal memory supports all splits. The transfers occur within one execution slot at present. See the [ordered bus tests](../packages/e200/tests/unaligned.rs) and [board tests](../packages/ipc_core/tests/boot_paths.rs).
 
 ### Starting and resetting
 

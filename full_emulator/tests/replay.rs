@@ -223,3 +223,23 @@ fn program_counter_regions_are_based_on_the_fetch_address_and_observation_is_pas
     assert_eq!(traced.machine.board().graphics_reads(), 0);
     assert_eq!(traced.machine.board().data_flash_reads(), 0)
 }
+#[test]
+fn an_exception_break_preserves_the_unretired_multiple_operand_fault() {
+    use images::{ImageSet, PBL_SIZE, Slot};
+    let mut bytes = vec![0xff; PBL_SIZE];
+    for (i, word) in [0x005a005au32, 8, 0x1b800801].into_iter().enumerate() {
+        bytes[4 * i..4 * i + 4].copy_from_slice(&word.to_be_bytes());
+    }
+    let mut set = ImageSet::default();
+    set.put(Slot::Pbl, &bytes).unwrap();
+    let mut b = Bench::new(Machine::new(&set, Boot::Reset, Coverage::Strict).unwrap());
+    b.debug.arm(Some(debugger::Target::Exception));
+    assert_eq!(b.run(1000, false).unwrap(), Progress::Stopped);
+    assert_eq!(b.machine.regs().pc, 0x50);
+    assert_eq!(b.machine.regs().srr0, 8);
+    assert_eq!(b.machine.retired(), 0);
+    assert_eq!(
+        b.machine.last_exception().unwrap().kind,
+        ipc_core::Exception::Alignment
+    )
+}

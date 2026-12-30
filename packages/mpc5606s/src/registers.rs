@@ -42,6 +42,7 @@ impl Registers {
         match w {
             Width::Byte => u32::from(self.0[i]),
             Width::Half => u16::from_be_bytes([self.0[i], self.0[i + 1]]) as u32,
+            Width::Three => u32::from_be_bytes([0, self.0[i], self.0[i + 1], self.0[i + 2]]),
             Width::Word => u32::from_be_bytes(self.0[i..i + 4].try_into().unwrap()),
         }
     }

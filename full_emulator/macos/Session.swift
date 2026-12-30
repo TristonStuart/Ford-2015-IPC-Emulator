@@ -25,6 +25,11 @@ struct Profile: Codable, Equatable {
     var graphics = ""
     var eeprom = ""
     var flash = ""
+    var bootROM: String?
+    var romPath: String {
+        get { bootROM ?? "" }
+        set { bootROM = newValue.isEmpty ? nil : newValue }
+    }
     var naming = ""
     var boot = Boot.reset
     var memory = Memory.logical
@@ -71,7 +76,7 @@ struct Profile: Codable, Equatable {
         }
         if i2cFixtures == true { result += ["--i2c-device", "1:60", "--i2c-device", "1:61"] }
         for (flag, path) in [
-            ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash),
+            ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash), ("--boot-rom", romPath),
         ] where !path.isEmpty {
             result += [flag, path]
         }

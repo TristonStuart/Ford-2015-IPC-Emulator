@@ -34,7 +34,7 @@ Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switche
 
 When `armed` is present its value names the pending condition. When `stopped` is present execution returned early. A positive run or step resumes. A zero-length query leaves the stop in place. A manual host reset clears an old hit and preserves a pending condition. CPU fields include `r0` through `r31`, `ctr`, `cr`, `xer`, `ivpr`, `srr0`, `srr1`, `csrr0`, `csrr1`, `dear`, `esr` and `mcsr` as decimal values. When available the last exception is reported as `exception`, `exceptionPC`, `exceptionAddress` and `exceptionVector`. `history` is the depth. `recent` contains comma-separated `HEXPC@tick@retired` samples, oldest first. A failed instruction attempt can leave the retirement count unchanged.
 
-The `region` label describes the current PC. `dflashReads` and `graphicsReads` report successful CPU and DMA reads. With `--trace-regions`, `attemptsN`, `retiredN` and `entriesN` are cumulative. Indices 0, 1, 2 and 3 denote PBL, application, SRAM and other addresses. See [boot cases](boot_cases.md).
+The `region` label describes the current PC. `dflashReads` and `graphicsReads` report successful CPU and DMA reads. With `--trace-regions`, `attemptsN`, `retiredN` and `entriesN` are cumulative. Indices 0 through 4 denote PBL, application, SRAM, other addresses and the MCU boot window in that order. See [boot cases](boot_cases.md).
 
 The four decimal [clock policy masks](clocks.md) are reported as `ps0` through `ps3`. A set bit describes a selected running policy. A missing upstream source can still prevent timing progress.
 

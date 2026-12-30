@@ -7,6 +7,7 @@ pub enum Exception {
     MachineCheck,
     DataStorage,
     InstructionStorage,
+    Alignment,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExceptionEntry {
@@ -23,6 +24,25 @@ const VLEMI: u32 = 1 << 5;
 const XTE: u32 = 1;
 
 impl Processor {
+    /// e200z0RM table 5-13. An unaligned multiple transfer raises
+    /// IVOR5 before any register or memory beat is transferred.
+    pub(super) fn alignment_error(&mut self, fault: BusFault) -> ExceptionEntry {
+        let r = &mut self.regs;
+        let pc = r.pc;
+        r.srr0 = pc;
+        r.srr1 = r.msr;
+        r.msr &= CE | Registers::MACHINE_CHECK_ENABLE | DE | RI;
+        r.esr = VLEMI | if fault.access == Access::Write { ST } else { 0 };
+        r.dear = fault.address;
+        r.pc = (r.ivpr & 0xfffff000) | 0x50;
+        ExceptionEntry {
+            kind: Exception::Alignment,
+            fault,
+            pc,
+            vector: r.pc,
+        }
+    }
+
     // [MODEL CPU-02] Treat modeled peripheral errors as precise bus
     // terminations. The core does not infer bus faults from unsupported
     // instructions, missing models or host-side validation failures.

@@ -11,7 +11,8 @@ Use `--trace-regions` for a passive count of attempted instruction starts, retir
 | PBL | 0x00000000–0x00007FFF |
 | Application | 0x00008000–0x000FFFFF |
 | SRAM | 0x40000000–0x4000BFFF |
-| Other | Any other attempted start, including an invalid reset vector |
+| BootWindow | 0xFFFFC000–0xFFFFFFFF, regardless of whether bytes were supplied |
+| Other | Any remaining attempted start, including an invalid reset vector |
 
 The [classifier](../full_emulator/src/regions.rs) is a host label. The [counter](../packages/debugger/src/regions.rs) receives the index, PC, tick and retirement status. Neither is called by the CPU. The report counts CPU and DMA reads of internal data flash and the direct external DATA window separately. Those counts exclude opcode fetches, display reads, observer peeks and serial flash commands. A count of zero alone says nothing about every other program path.
 
@@ -47,7 +48,7 @@ The table describes one local set of user-supplied files. Internal data flash wa
 | AK/RJ VBF and As-Built | Application only, Unused | 63,122,364 | 125 | 1,091 / 61 | Yes |
 | PBL, AJ and logical chip, DATA absent | Unused | 21,611,452 | 0 | 715 / 2 | Host stopped early |
 
-The early model stop occurred after 1,390.947 ms at a halfword read from 0xFFFFFFFF. The emulator had supplied erased bytes for the absent graphics image. An unmapped access is a host coverage gap at this checkpoint. No conclusion about physical recovery or communications after that point is possible. In the strict AJ/RH case the guest experienced 73 [modeled checkstop resets](emios.md). A reply outside the observation window was not tested. A single benign exchange cannot establish support for other services.
+The early model stop occurred after 1,390.947 ms at a halfword read from 0xFFFFFFFF. The emulator had supplied erased bytes for the absent graphics image. The original model classified the whole read as unmapped. [Split transfer handling](architecture.md#scalar-and-multiple-transfers) now reports MissingImage on the first byte, which belongs to the [unconfirmed upper boot window](load_firmware.md#optional-mcu-boot-memory). No conclusion about physical recovery or communications after that point is possible. In the strict AJ/RH case the guest experienced 73 [modeled checkstop resets](emios.md). A reply outside the observation window was not tested. A single benign exchange cannot establish support for other services.
 
 ### Distribution VBF versus installed bytes
 

@@ -5,7 +5,7 @@ pub use outputs::{Indicators, LAMPS};
 mod memory_map;
 use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
-use images::{Encoding, ImageSet, Slot};
+use images::{BOOT_WINDOW_BASE, Encoding, ImageSet, Slot};
 use memory_map::Memory;
 use mpc5606s::{Beat, Coverage, Peripherals};
 
@@ -57,6 +57,9 @@ impl Board {
         }
     }
     pub fn peek(&self, address: u32, width: Width) -> Option<u32> {
+        if address >= BOOT_WINDOW_BASE {
+            return self.mem.peek(address, width);
+        }
         self.mem
             .peek(address, width)
             .or_else(|| self.mcu.serial_window(address, width))
@@ -152,6 +155,14 @@ impl Bus for Board {
         self.mem.fetch(a)
     }
     fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
+        if a >= BOOT_WINDOW_BASE {
+            return self.mem.peek(a, w).ok_or(BusFault {
+                address: a,
+                width: w,
+                access: Access::Read,
+                kind: FaultKind::MissingImage,
+            });
+        }
         if Peripherals::mapped(a) {
             let result = self.mcu.read(a, w, self.now);
             if (0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4 {
@@ -176,7 +187,7 @@ impl Bus for Board {
         Ok(value)
     }
     fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
-        if !Peripherals::mapped(a) {
+        if a >= BOOT_WINDOW_BASE || !Peripherals::mapped(a) {
             return self.mem.store(a, w, v);
         }
         let siul = (0xc3f90000..0xc3f91000).contains(&a);

@@ -168,3 +168,91 @@ fn disabled_checkstop_reset_stays_latched_without_replaying_the_store() {
     m.functional_reset();
     assert_eq!(m.checkstop(), None);
 }
+
+#[test]
+fn a_partial_boot_rom_does_not_invent_the_unmapped_upper_half() {
+    use images::{BOOT_ROM_SIZE, BOOT_WINDOW_BASE};
+    let mut s = program(&[], BOOT_WINDOW_BASE);
+    let mut rom = vec![0; BOOT_ROM_SIZE];
+    rom[..2].copy_from_slice(&0x48f3u16.to_be_bytes());
+    rom[BOOT_ROM_SIZE - 1] = 0x71;
+    s.put(Slot::BootRom, &rom).unwrap();
+    let mut machine = Machine::new(&s, Boot::Reset, Coverage::Strict).unwrap();
+    machine.step().unwrap();
+    assert_eq!(machine.regs().gpr[3], 15);
+    assert_eq!(machine.regs().pc, BOOT_WINDOW_BASE + 2);
+    assert_eq!(
+        machine.board().peek(BOOT_WINDOW_BASE + 8191, Width::Byte),
+        Some(0x71)
+    );
+    assert_eq!(
+        machine.board().peek(BOOT_WINDOW_BASE + 8192, Width::Byte),
+        None
+    );
+    assert_eq!(machine.board().peek(u32::MAX, Width::Byte), None)
+}
+#[test]
+fn a_wrapped_halfword_uses_the_last_provided_boot_byte_and_the_first_program_byte() {
+    let mut ops = literal(3, u32::MAX).to_vec();
+    ops.push(0x58830000);
+    let mut input = program(&ops, 8);
+    for mode in [
+        Coverage::Strict,
+        Coverage::AssumeUnusedWrites,
+        Coverage::Compatibility,
+    ] {
+        let mut m = Machine::new(&input, Boot::Reset, mode).unwrap();
+        let Err(ExecutionError::Bus(f)) = m.run(3) else {
+            panic!("expected missing boot byte")
+        };
+        assert_eq!(
+            (f.address, f.width, f.kind),
+            (u32::MAX, Width::Byte, FaultKind::MissingImage)
+        );
+        assert_eq!(m.regs().pc, 16);
+        assert_eq!(m.retired(), 2)
+    }
+    let mut bytes = vec![0; images::BOOT_WINDOW_SIZE];
+    *bytes.last_mut().unwrap() = 0xab;
+    input.put(Slot::BootRom, &bytes).unwrap();
+    let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    m.run(3).unwrap();
+    assert_eq!(m.regs().gpr[4], 0xab00);
+}
+#[test]
+fn split_ram_stores_and_reads_match_the_observation_view() {
+    for offset in 1..=3 {
+        let at = 0x40000000 + offset;
+        let mut ops = literal(3, at).to_vec();
+        ops.extend(literal(4, 0x12345678));
+        ops.extend([0x54830000, 0x50a30000]);
+        let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
+        m.run(6).unwrap();
+        assert_eq!(m.board().peek(at, Width::Word), Some(0x12345678));
+        assert_eq!(m.regs().gpr[5], 0x12345678);
+    }
+}
+#[test]
+fn boot_window_stores_are_read_only_and_unknown_fetches_are_distinct() {
+    use images::BOOT_WINDOW_BASE;
+    let mut ops = literal(3, BOOT_WINDOW_BASE).to_vec();
+    ops.push(0x54830000);
+    let mut s = program(&ops, 8);
+    s.put(Slot::BootRom, &vec![0x54; images::BOOT_WINDOW_SIZE])
+        .unwrap();
+    let mut m = Machine::new(&s, Boot::Reset, Coverage::Strict).unwrap();
+    let Err(ExecutionError::Bus(f)) = m.run(3) else {
+        panic!("expected read-only boot memory")
+    };
+    assert_eq!(f.kind, FaultKind::ReadOnly);
+    assert_eq!(
+        m.board().peek(BOOT_WINDOW_BASE, Width::Word),
+        Some(0x54545454)
+    );
+    let m = program(&[], BOOT_WINDOW_BASE);
+    let mut m = Machine::new(&m, Boot::Reset, Coverage::Strict).unwrap();
+    let Err(ExecutionError::Bus(f)) = m.step() else {
+        panic!("expected missing boot ROM")
+    };
+    assert_eq!((f.kind, f.access), (FaultKind::MissingImage, Access::Fetch));
+}

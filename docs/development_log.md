@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Split transfers, alignment and boot memory
+
+Implemented [ordered scalar transfers and alignment interrupts](architecture.md#scalar-and-multiple-transfers). Misaligned multiple transfers now fault before touching the data bus. An optional [MCU ROM image](load_firmware.md#optional-mcu-boot-memory) supplies only its actual byte range. It never changes the selected reset path. The high half of the window remains unknown with an 8 KiB file.
+
+214 Rust tests passed. The Mac harness loaded the previous profiles and passed both window and serial scenarios. A synthetic last-byte access crossed the 32-bit wrap into low flash. The missing-DATA run now identifies the first unavailable byte at 0xFFFFFFFF after one external read. This is a model stop. The AJ/RH first menu, CAN, PWM and MMIO reports matched their baseline. No real MCU ROM was available for validation.
+
 ## 2026-12-30 · Boot and absent-input comparison
 
 Added `--trace-regions` with a standalone counter in the debugger package and read counts from the board. The Mac monitor identifies the current address range. Repeated [12 boot cases](boot_cases.md) with and without the counter and tested a virtual Tester Present exchange. All 204 workspace tests passed.

@@ -1,11 +1,14 @@
 //! Big-endian storage. MMIO is dispatched separately so observers can
 //! inspect stored bytes without invoking guest read side effects.
 use e200::{Access, BusFault, FaultKind, Width};
-use images::{DATA_FLASH_SIZE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot};
+use images::{
+    BOOT_WINDOW_BASE, DATA_FLASH_SIZE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot,
+};
 use std::sync::Arc;
 #[derive(Clone)]
 pub struct Memory {
     program: Arc<[u8]>,
+    boot_rom: Arc<[u8]>,
     data: Arc<[u8]>,
     data_flash: Arc<[u8]>,
     ram: Box<[u8]>,
@@ -32,6 +35,9 @@ impl Memory {
         }
         Self {
             program: program.into(),
+            // [MODEL MEM-03] Use only supplied bytes. Do not mirror
+            // the lower 8 KiB into the unconfirmed upper half.
+            boot_rom: images.get(Slot::BootRom).unwrap_or_default().into(),
             data: data.into(),
             data_flash: data_flash.into(),
             ram: vec![0; 49152].into(),
@@ -47,6 +53,10 @@ impl Memory {
     pub fn region(&self, a: u32) -> Option<&[u8]> {
         Some(match a {
             0..=0xfffff => &self.program[a as usize..],
+            BOOT_WINDOW_BASE..=u32::MAX => self
+                .boot_rom
+                .get((a - BOOT_WINDOW_BASE) as usize..)
+                .filter(|b| !b.is_empty())?,
             0x00800000..=0x0080ffff => &self.data_flash[(a - 0x00800000) as usize..],
             0x40000000..=0x4000bfff => &self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &self.pixels[(a - 0x60000000) as usize..],
@@ -59,6 +69,7 @@ impl Memory {
         Some(match width {
             Width::Byte => slice[0] as u32,
             Width::Half => u16::from_be_bytes(slice.try_into().unwrap()) as u32,
+            Width::Three => u32::from_be_bytes([0, slice[0], slice[1], slice[2]]),
             Width::Word => u32::from_be_bytes(slice.try_into().unwrap()),
         })
     }
@@ -75,6 +86,10 @@ impl Memory {
         }
         let slice = match a {
             0..=0xffffe => &self.program[a as usize..],
+            BOOT_WINDOW_BASE..=u32::MAX => self
+                .region(a)
+                .and_then(|b| b.get(..2))
+                .ok_or_else(|| fail(FaultKind::MissingImage))?,
             0x40000000..=0x4000bffe => &self.ram[(a - 0x40000000) as usize..],
             _ => return Err(fail(FaultKind::Unmapped)),
         };
@@ -92,7 +107,9 @@ impl Memory {
         let bytes = match a {
             0x40000000..=0x4000bfff => &mut self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &mut self.pixels[(a - 0x60000000) as usize..],
-            _ if self.region(a).is_some() => return Err(fail(FaultKind::ReadOnly)),
+            _ if a >= BOOT_WINDOW_BASE || self.region(a).is_some() => {
+                return Err(fail(FaultKind::ReadOnly));
+            }
             _ => return Err(fail(FaultKind::Unmapped)),
         };
         let n = width as usize;

@@ -1,9 +1,12 @@
-//! The CPU asks the connected board for whole big-endian values.
+//! Big-endian transfers. Width is the number of active contiguous
+//! byte lanes, not the encoded HSIZE of a split or unaligned access.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Width {
     Byte = 1,
     Half = 2,
+    /// One part of a word transfer that crosses a 32-bit boundary.
+    Three = 3,
     Word = 4,
 }
 
@@ -12,6 +15,7 @@ impl Width {
         match self {
             Self::Byte => 0xff,
             Self::Half => 0xffff,
+            Self::Three => 0xffffff,
             Self::Word => u32::MAX,
         }
     }
@@ -27,7 +31,11 @@ pub enum Access {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FaultKind {
     Unmapped,
+    /// A board image region has no supplied bytes for this address.
+    MissingImage,
     Alignment,
+    /// A core instruction requires an aligned operand (IVOR5).
+    OperandAlignment,
     ReadOnly,
     UnsupportedRegister,
     /// A modeled peripheral asserted a transfer error on the bus.

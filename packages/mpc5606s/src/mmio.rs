@@ -101,6 +101,13 @@ impl Peripherals {
         Ok(())
     }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
+        // [UNIMPLEMENTED BUS-03] No peripheral-specific three-strobe
+        // access model yet. Never decompose one side effect into three.
+        if w == Width::Three {
+            Self::check(a, w, Access::Read)?;
+            self.register_fault(a, w, Access::Read, FaultKind::UnsupportedRegister, now)?;
+            return Ok(self.r.read(a, w));
+        }
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w);
         }
@@ -213,6 +220,12 @@ impl Peripherals {
         Ok(self.r.read(a, w))
     }
     pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
+        if w == Width::Three {
+            Self::check(a, w, Access::Write)?;
+            self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            self.r.set(a, w, v);
+            return Ok(());
+        }
         // [ASSUMPTION MAP-01] Explicit alternate bus experiment. The
         // reference profile faults on absent eMIOS slots. Some firmware
         // initializes those and LIN1's unimplemented filter bank. Test

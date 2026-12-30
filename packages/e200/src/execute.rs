@@ -1,5 +1,5 @@
 use crate::decode::{Alu, Condition, Instruction, Operand, Special, Target};
-use crate::{Bus, Processor, Registers, StepError, Width};
+use crate::{Access, Bus, BusFault, FaultKind, Processor, Registers, StepError, Width, transfer};
 
 impl Registers {
     fn operand(&self, src: Operand) -> u32 {
@@ -157,10 +157,10 @@ impl Processor {
             } => {
                 let address = r.operand(base).wrapping_add(r.operand(offset));
                 if load {
-                    let v = bus.read(address, width)?;
+                    let v = transfer::read(bus, address, width)?;
                     r.gpr[reg as usize] = if signed { v as i16 as u32 } else { v };
                 } else {
-                    bus.write(address, width, r.gpr[reg as usize] & width.mask())?
+                    transfer::write(bus, address, width, r.gpr[reg as usize] & width.mask())?
                 }
                 if update && let Operand::Reg(i) = base {
                     r.gpr[i as usize] = address
@@ -173,6 +173,14 @@ impl Processor {
                 offset,
             } => {
                 let mut address = r.operand(base).wrapping_add(offset);
+                if address & 3 != 0 {
+                    return Err(StepError::Bus(BusFault {
+                        address,
+                        width: Width::Word,
+                        access: if load { Access::Read } else { Access::Write },
+                        kind: FaultKind::OperandAlignment,
+                    }));
+                }
                 for slot in &mut r.gpr[reg as usize..] {
                     if load {
                         *slot = bus.read(address, Width::Word)?

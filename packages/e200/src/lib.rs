@@ -7,6 +7,7 @@ mod exceptions;
 mod execute;
 mod processor;
 mod registers;
+mod transfer;
 pub use bus::{Access, Bus, BusFault, FaultKind, Width};
 pub use exceptions::{Exception, ExceptionEntry};
 pub use processor::{Processor, StepError};

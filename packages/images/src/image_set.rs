@@ -3,6 +3,11 @@ pub const PBL_SIZE: usize = 0x8000;
 pub const DATA_SIZE: usize = 0x100_0000;
 pub const DATA_FLASH_SIZE: usize = 65536;
 pub const CHIP_SIZE: usize = 2048;
+/// PXD10RM tables 2-1 and 6-1. The implementation describes 8 KiB
+/// of ROM at the beginning of a 16 KiB address window.
+pub const BOOT_ROM_SIZE: usize = 8192;
+pub const BOOT_WINDOW_SIZE: usize = 16384;
+pub const BOOT_WINDOW_BASE: u32 = 0xffffc000;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Encoding {
@@ -21,6 +26,7 @@ pub enum Slot {
     Graphics,
     DataFlash,
     Eeprom(Encoding),
+    BootRom,
 }
 impl Slot {
     pub const fn capacity(self) -> usize {
@@ -30,6 +36,7 @@ impl Slot {
             Self::Graphics => DATA_SIZE,
             Self::DataFlash => DATA_FLASH_SIZE,
             Self::Eeprom(_) => CHIP_SIZE,
+            Self::BootRom => BOOT_WINDOW_SIZE,
         }
     }
     pub const fn index(self) -> usize {
@@ -39,6 +46,7 @@ impl Slot {
             Self::Graphics => 2,
             Self::DataFlash => 3,
             Self::Eeprom(_) => 4,
+            Self::BootRom => 5,
         }
     }
 }
@@ -56,10 +64,10 @@ impl std::fmt::Display for ImageError {
                 f,
                 "{s:?} has {n} bytes. Expected {}{}",
                 s.capacity(),
-                if *s == Slot::Graphics {
-                    " or 16777200"
-                } else {
-                    ""
+                match s {
+                    Slot::Graphics => " or 16777200",
+                    Slot::BootRom => " or 8192",
+                    _ => "",
                 }
             ),
             Self::Duplicate(s) => write!(f, "duplicate image for {s:?}"),
@@ -75,7 +83,7 @@ impl std::error::Error for ImageError {}
 
 #[derive(Clone, Default)]
 pub struct ImageSet {
-    slots: [Option<Vec<u8>>; 5],
+    slots: [Option<Vec<u8>>; 6],
 }
 impl ImageSet {
     pub fn put(&mut self, slot: Slot, input: &[u8]) -> Result<(), ImageError> {
@@ -85,6 +93,7 @@ impl ImageSet {
         }
         if input.len() != slot.capacity()
             && !(slot == Slot::Graphics && input.len() == DATA_SIZE - 16)
+            && !(slot == Slot::BootRom && input.len() == BOOT_ROM_SIZE)
         {
             return Err(ImageError::Size(slot, input.len()));
         }
