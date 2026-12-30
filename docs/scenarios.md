@@ -25,6 +25,7 @@ These files contain inputs and checks only. They do not contain the program unde
 | [lcd](../example_assets/scenarios/lcd.ipc) | None | First scan, bus traffic, EEPROM and pixels after restore |
 | [first-reset](../example_assets/scenarios/first-reset.ipc) | PBL, AJ EXE, RH DATA, logical EEPROM, Strict | Store operands, clock gates, reset flags, checkstop, restart address and retirement across the [disputed write](emios.md#reproduce-the-failing-store) |
 | [gauges](../example_assets/scenarios/gauges.ipc) | AJ/RH, Unused slots | Wheel input, a pressure change, comparison after restore and supply-dependent display behavior |
+| [day-night](../example_assets/scenarios/day-night.ipc) | AJ/RH, Purple selected, Unused slots and LED drivers | [Daylight, independent brightness and night recovery](lighting.md#day-and-night) |
 | [ambient](../example_assets/scenarios/ambient.ipc) | AJ/RH with LED drivers, both colors initially Purple, ambient High, custom slot 1 at 1/5/5 | Separate [CAN requests and dial drivers](lighting.md#ambient-lighting), Low, Off, restore, custom RGB and tach-only red warning |
 | [lighting](../example_assets/scenarios/lighting.ipc) | Same with LED drivers, initial Purple selection | Color change, chip writes, independently driven white channels and dimmer |
 | [can-ack](../example_assets/scenarios/can-ack.ipc) | AJ/RH, Unused slots | Isolated CAN1 transmit, error counter, restored peer and deterministic retry |
@@ -34,6 +35,7 @@ These files contain inputs and checks only. They do not contain the program unde
 | [bus-off](../example_assets/scenarios/bus-off.ipc) | AJ/RH, Unused slots | CAN1 transmit error, bus-off stop, distinct FlexCAN reset and deterministic replay |
 | [distribution-pbl](../example_assets/scenarios/distribution-pbl.ipc) | Reference PBL, AK/RJ VBFs or ZIPs, logical EEPROM, Strict, Fixed, `--trace-regions` | [120 seconds with no application fetches](boot_cases.md#distribution-vbf-versus-installed-bytes), CAN clock, reset flags and virtual Tester Present |
 | [pbl-link](../example_assets/scenarios/pbl-link.ipc) | Reference PBL alone, Strict, `--silent` | Healthy reply, transmit fault, MCU reset and fresh reply from the restarted PBL |
+| [ft-routing](../example_assets/scenarios/ft-routing.ipc) | Reference PBL alone, Strict, `--silent` | [DVI protocol 4](adapter.md#connector-routing) on CAN1, inactive CAN0 and a mismatched rate |
 | [virtual-port](../example_assets/scenarios/virtual-port.ipc) | PBL alone, or working AJ/RH | Local virtual adapter and firmware-produced Tester Present reply |
 | [key-off](../example_assets/scenarios/key-off.ipc) | AJ/RH, Unused slots, generated vehicle | Key-off, five-minute hold, two wake attempts and recovery of scanout and needles |
 

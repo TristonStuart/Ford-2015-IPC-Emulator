@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Daylight inputs and the FT pins 3/11 path
+
+The old desktop sent a night code at every key-on. The [BCM experiment](lighting.md#day-and-night) demonstrated six white PWM levels at codes 13–18, even with the parking lights on. Zero after a night request could retain the previous RGB drive. The desktop now starts in Auto, normally Day 6, and keeps separate Day and Night levels. The last observed CAN code drives the cabin preview. The actual firmware still controls the LEDs and decides whether the menu is adjustable.
+
+[FT routing](adapter.md#connector-routing) now separates the adapter's pin choice from its configured bit rate. A reference DVI protocol 4 request with preset 6 originally appeared on inactive CAN0. After connecting pins 3/11 to CAN1 in the FR33 host, the supplied PBL and the AJ application both answered Tester Present. Selecting CAN0 explicitly reproduced the missing response. The existing ELM and DVI protocol 2 paths stayed on CAN1. No service-specific routing or synthesized IPC responses were added.
+
+434 Rust tests and 360 checks in 16 reference scenarios passed, including [day/night](../example_assets/scenarios/day-night.ipc) and [adapter routing](../example_assets/scenarios/ft-routing.ipc). The Mac test used a private serial discovery record and observed two CAN1 request/reply pairs from the PTY. An independent replay matched all 4,139 events. Both new scenarios also matched when run from the installed application. The precise physical gateway topology and dusk sensor behavior are still unknown.
+
 ## 2026-12-30 · Dial printing, indicator positions and MyColor
 
 Reworked the [two face scales and stencils](lighting.md#printed-scales-and-lamps) using the GT and Shelby references and the GT key-on check. The GT350 band uses diagonal printing from the nominal 8,250 RPM mark to the 9,000 end tick. Exterior and turn lamps have separate stencils. Both overlays still consume the same motor positions and lamp pins.

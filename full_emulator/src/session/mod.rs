@@ -119,8 +119,21 @@ impl Session {
                     _ => return Err("expected chip physical, logical or dflash".into()),
                 });
             }
-            ["ft", "open"] => {
-                self.runtime.bench.adapter = Some(Box::default());
+            ["ft", "open"] | ["ft", "open", "0" | "1"] => {
+                // [ASSUMPTION FT-07] The FR33 client uses pins 3/11 at
+                // 500 kbit/s. CAN1 is the IPC's active controller. Keep
+                // the legacy direct 6/14 connection, with no forwarding
+                // or ID-specific rerouting between simulator wires.
+                let pins_3_11 = if parts.get(2) == Some(&"0") {
+                    ipc_core::Channel::Can0
+                } else {
+                    ipc_core::Channel::Can1
+                };
+                self.runtime.bench.adapter =
+                    Some(Box::new(obdx_ft::Adapter::with_wiring(obdx_ft::Wiring {
+                        pins_3_11,
+                        ..Default::default()
+                    })));
                 self.runtime.bench.rate_rejections = 0;
             }
             ["ft", "close"] => self.runtime.bench.adapter = None,

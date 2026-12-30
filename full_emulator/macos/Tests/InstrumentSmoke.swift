@@ -65,6 +65,55 @@ func checkMyColor(
     }
     model.inputs.values["parking"] = 1
     try await show(purple, "shelby-idle", shelby: true)
+    // The same stored Purple selection must yield white drivers in
+    // daylight and separate RGB drivers at night.
+    let day = try worker.exchange(["set parking 0", "run 2000"])
+    func assertDay(_ reading: Reading, _ code: Int) throws {
+        guard let lamps = PanelLighting(reading), reading["panelCode"] == code,
+            reading["gaugeColor"] == 4, reading["ambientColor"] == 4,
+            CabinLight(frame: reading, active: true, panel: lamps) == nil
+        else {
+            throw LinkError.issue("Unexpected ambient light or missing stored color in Day.")
+        }
+        for face in [lamps.left, lamps.right] {
+            guard face.white > 0, face.red + face.green + face.blue == 0 else {
+                throw LinkError.issue("Daylight did not switch the guest to white PWM.")
+            }
+        }
+    }
+    try assertDay(day, 18)
+    model.inputs.values["parking"] = 0
+    try await show(day, "daylight")
+    let dayHost = window.contentView!
+    let panelDay = NSHostingView(rootView: MyColorPanel(model: model))
+    window.contentView = panelDay
+    window.setContentSize(panelDay.fittingSize)
+    try await Task.sleep(nanoseconds: 160_000_000)
+    try capture("day-controls")
+    window.contentView = dayHost
+    window.setContentSize(size)
+    let dimDay = try worker.exchange(["set dayLevel 1", "run 1600"])
+    try assertDay(dimDay, 13)
+    guard dimDay["white0"] < day["white0"], dimDay["white1"] < day["white1"],
+        PanelLighting.Face(dimDay, index: 0).ink() != PanelLighting.Face(day, index: 0).ink()
+    else {
+        throw LinkError.issue("Daylight brightness was clipped.")
+    }
+    model.inputs.values["dayLevel"] = 1
+    try await show(dimDay, "dim-day")
+    let forced = try worker.exchange(["set panelMode day", "set parking 1", "run 1600"])
+    try assertDay(forced, 13)
+    let night = try worker.exchange(["set panelMode auto", "run 1900"])
+    guard night["panelCode"] == 12, PanelLighting(night) == PanelLighting(purple),
+        CabinLight(frame: night, active: true, panel: PanelLighting(night)) != nil
+    else {
+        throw LinkError.issue("Automatic night lighting did not restore the selected colors.")
+    }
+    model.inputs.values["dayLevel"] = 6
+    model.inputs.values["parking"] = 1
+    try await show(night, "night")
+    _ = try worker.exchange(["restore", "run 0"])
+    print("PASS automatic day/night, forced daylight, white brightness, and MyColor restoration")
     let orange = try worker.exchange(["tap down", "tap down", "tap ok", "run 2900"])
     guard orange["gaugeColor"] == 6, orange["ambientColor"] == 4, orange["red0"] > orange["green0"] else {
         throw LinkError.issue("Gauge and ambient color requests were coupled.")

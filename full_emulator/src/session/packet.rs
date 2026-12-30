@@ -288,7 +288,7 @@ impl Runtime {
             write!(
                 header,
                 " dimmer={} panelRequest={}",
-                car.dimmer,
+                car.panel.code(car.parking, car.dimmer),
                 car.dimmer_request()
             )?;
             write!(
@@ -312,6 +312,18 @@ impl Runtime {
             write!(header, " wakeTick={tick} wakeFlags={flags}")?
         }
         write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
+        if mycolor {
+            if let Some(code) = self.bench.panel_code {
+                write!(header, " panelCode={code}")?;
+            }
+            if let Some(car) = &self.bench.vehicle {
+                write!(
+                    header,
+                    " panelMode={:?} dayLevel={} nightLevel={}",
+                    car.panel.mode, car.panel.day, car.panel.night
+                )?;
+            }
+        }
         if mycolor && let Some(request) = self.bench.mycolor {
             mycolor_fields(&mut header, request)?;
         }
@@ -496,11 +508,12 @@ impl Runtime {
         if let Some(ft) = &self.bench.adapter {
             write!(
                 header,
-                " ft={} ftMiss={} ftHz={} ftBus={}",
+                " ft={} ftMiss={} ftHz={} ftBus={} ftPins={}",
                 if ft.is_binary() { "DVI" } else { "ELM" },
                 self.bench.rate_rejections,
                 ft.rate(),
-                ft.channel() as u8
+                ft.channel() as u8,
+                if ft.uses_pins_3_11() { "3/11" } else { "6/14" }
             )?;
         }
         write!(header, " assumed={}", p.assumed_writes.len())?;

@@ -39,6 +39,8 @@ pub struct Bench {
     pub vehicle: Option<Vehicle>,
     /// Passive cabin controller view, retained by a bench checkpoint.
     pub mycolor: Option<vehicle::mycolor::MyColor>,
+    /// Last observed BCM illumination on the simulated wire.
+    pub panel_code: Option<u8>,
     pub trace: Option<Trace>,
     pub debug: Control,
     pub regions: Option<crate::regions::Profile>,
@@ -64,6 +66,7 @@ impl Bench {
             events: None,
             vehicle: None,
             mycolor: None,
+            panel_code: None,
             observe_clock: None,
             previous_clock: None,
             trace: None,
@@ -303,14 +306,16 @@ impl Bench {
             let m = &self.machine;
             if event.reset.is_some() || event.standby {
                 self.mycolor = None;
-            } else if !event.transmitted.is_empty()
-                && let Some(request) = event
-                    .traffic
-                    .iter()
-                    .rev()
-                    .find_map(vehicle::mycolor::MyColor::from_traffic)
-            {
-                self.mycolor = Some(request);
+                self.panel_code = None;
+            } else {
+                for entry in &event.traffic {
+                    if let Some(code) = vehicle::panel_code(entry) {
+                        self.panel_code = Some(code);
+                    }
+                    if let Some(request) = vehicle::mycolor::MyColor::from_traffic(entry) {
+                        self.mycolor = Some(request);
+                    }
+                }
             }
             if let Some(traffic) = &mut self.traffic
                 && !event.traffic.is_empty()

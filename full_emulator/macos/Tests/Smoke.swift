@@ -320,7 +320,7 @@ func startTest(_ app: App) {
             if args.contains("--sensors") && profile.boot == .reset {
                 let gauge = try Session(profile: profile, executable: engine)
                 defer { gauge.close() }
-                var car = Inputs(lighting: profile.litPanel)
+                var car = Inputs()
                 car.power = .on
                 _ = try gauge.exchange(car.initial + ["run 3600"])
                 _ = try gauge.exchange(["set rpm 850", "set belt 1", "tap ok", "run 1900"])
@@ -369,7 +369,7 @@ func startTest(_ app: App) {
                     back["resets"] == info["resets"] else {
                     throw LinkError.issue("Expected panel suspension and recovery with the CPU running")
                 }
-                model.inputs = Inputs(lighting: profile.litPanel)
+                model.inputs = Inputs()
                 model.signalPage = .modules
                 model.page = 0
                 print("PASS PCM gauge inputs, low pressure, supply loss and scan recovery")
@@ -384,7 +384,7 @@ func startTest(_ app: App) {
                 model.paused = false
                 model.gt350 = false
                 window.setContentSize(NSSize(width: 1200, height: 732))
-                var car = Inputs(lighting: true)
+                var car = Inputs()
                 car.power = .on
                 _ = try ledSession.exchange(car.initial + ["run 3600"])
                 _ = try ledSession.exchange(["set rpm 850", "set belt 1", "set parking 1", "tap ok", "run 1800"])
@@ -432,7 +432,7 @@ func startTest(_ app: App) {
                     try await settle()
                     try capture("color-" + name)
                     if name == "blue" {
-                        let dim = try ledSession.exchange(["set dimmer 1", "run 900"])
+                        let dim = try ledSession.exchange(["set nightLevel 1", "run 900"])
                         guard dim["ledGroup0"] == 4, dim["blue1"] < changed["blue1"] else {
                             throw LinkError.issue("Dimmer response failed")
                         }
@@ -453,7 +453,7 @@ func startTest(_ app: App) {
                 model.page = 0
                 model.gt350 = false
                 window.setContentSize(NSSize(width: 1200, height: 732))
-                var car = Inputs(lighting: profile.litPanel)
+                var car = Inputs()
                 car.power = .on
                 _ = try cycle.exchange(car.initial + ["run 4500"])
                 let started = try cycle.exchange(["set rpm 800", "set belt 1", "run 3500"])
@@ -470,7 +470,7 @@ func startTest(_ app: App) {
                     throw LinkError.issue("Unexpected activity during standby")
                 }
                 model.reading = quiet
-                model.inputs = Inputs(lighting: profile.litPanel)
+                model.inputs = Inputs()
                 try await settle()
                 try capture("standby")
                 let wake = try cycle.exchange(["set ignition 1", "break reset", "run 200"])
@@ -545,7 +545,17 @@ func startTest(_ app: App) {
             try capture("recording")
             model.monitor = true
             try await settle()
-            try await serialCheck(model)
+            try await serialCheck(model) {
+                model.monitor = false
+                try await settle()
+                let original = window.contentView!
+                let mounted = NSHostingView(rootView: Inspector(model: model, log: model.log, filter: "Adapter"))
+                window.contentView = mounted
+                window.setContentSize(mounted.fittingSize)
+                try await settle()
+                try capture("adapter-route")
+                window.contentView = original
+            }
             model.monitor = false
             model.paused = true
             try await waitForPause()
@@ -557,6 +567,22 @@ func startTest(_ app: App) {
             }
             let report = try String(contentsOf: logFile, encoding: .utf8)
             let lines = report.split(separator: "\n")
+            if profile.boot != .pattern {
+                let pairs = lines.filter { $0.contains(",adapter,") || $0.contains(",ipc,") && $0.contains(",0x728,") }
+                let expected = ["adapter", "ipc", "adapter", "ipc"]
+                guard pairs.count == expected.count else { throw LinkError.issue("Missing a serial transaction") }
+                for (row, sender) in zip(pairs, expected) {
+                    let fields = row.split(separator: ",", omittingEmptySubsequences: false)
+                    let request = sender == "adapter"
+                    guard fields.count == 13, fields[2] == "1", fields[3] == sender,
+                        fields[4] == "500000", fields[5] == "500000",
+                        fields[6] == (request ? "0x720" : "0x728"),
+                        fields[10].hasPrefix(request ? "023E00" : "027E00"),
+                        fields[12] == (request ? "Received" : "Sent")
+                    else { throw LinkError.issue("Expected both ELM and DVI transactions on CAN1.") }
+                }
+                print("PASS recorded ELM and DVI requests and replies on CAN1 only")
+            }
             print("Recording rows in final snapshot, writer and CSV", rowCount,
                   model.savedRecording?.rows ?? -1, lines.count - 1)
             guard rowCount == model.savedRecording?.rows,

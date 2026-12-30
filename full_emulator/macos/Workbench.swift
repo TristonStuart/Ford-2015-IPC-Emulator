@@ -10,6 +10,10 @@ enum Power: String {
 }
 
 struct Inputs {
+    var panelMode = PanelMode.auto
+    var dayControls: Bool {
+        panelMode == .day || (panelMode == .auto && values["parking"] == 0)
+    }
     var power = Power.off
     var sensors = SensorInputs()
     var drive = DriveSettings()
@@ -21,14 +25,9 @@ struct Inputs {
         "pedal": 0, "mil": 0, "readiness": 1, "charging": 1,
         "pcm": 1, "bcm": 1, "sccm": 1, "abs": 1, "rcm": 1,
         "quietAfter": 10000,
-        "holdDimmer": 0,
+        "holdDimmer": 0, "dayLevel": 6, "nightLevel": 12,
         "ground": -1, "speedStatus": 1, "pedalStatus": 1,
     ]
-    init(lighting: Bool = false) {
-        // [ASSUMPTION VEH-05] A user-adjustable night level on the
-        // lighting bench. Replayed traffic supplies its own dimmer.
-        values["dimmer"] = lighting ? 12 : 0
-    }
     func command(_ key: String) -> String {
         var v = values[key, default: 0]
         if key == "rpm" && power != .running { v = 0 }
@@ -37,7 +36,7 @@ struct Inputs {
         return "set \(key) \(v)"
     }
     var initial: [String] {
-        ["set ignition \(power == .off ? 0 : 1)"] + values.keys.sorted().map(command) + sensors.commands
+        ["set ignition \(power == .off ? 0 : 1)"] + values.keys.sorted().map(command) + [panelMode.command] + sensors.commands
     }
 }
 
@@ -64,17 +63,8 @@ final class MonitorLog: ObservableObject {
 
 @MainActor
 final class Workbench: ObservableObject {
-    @Published var profile = Profile.initial() {
-        didSet {
-            if oldValue.litPanel != profile.litPanel {
-                inputs.values["dimmer"] = profile.litPanel ? 12 : 0
-            }
-        }
-    }
+    @Published var profile = Profile.initial()
     @Published var inputs = Inputs()
-    init() {
-        inputs = Inputs(lighting: profile.litPanel)
-    }
     @Published var page = 0
     @Published var signalPage = SignalPage.modules
     @Published var gt350 = false
@@ -118,6 +108,9 @@ final class Workbench: ObservableObject {
         return "Stop recording " + recorder.url.lastPathComponent + "   ⌘L"
     }
     private var serialEpoch = 0
+    // Pins 3 and 11 on this virtual harness are independent of the
+    // raw-frame sender's selected wire. A disconnected port can be rewired.
+    @Published var pins311 = 1
     @Published var serialPath = ""
     @Published var serialDetail = ""
     @Published var attached = false
@@ -136,7 +129,7 @@ final class Workbench: ObservableObject {
                 self.attached = attached
                 self.serialDetail = detail
                 self.pending.removeAll { $0.hasPrefix("ft ") }
-                self.pending.append(!path.isEmpty && attached ? "ft open" : "ft close")
+                self.pending.append(!path.isEmpty && attached ? "ft open \(self.pins311)" : "ft close")
             case let .bytes(bytes, epoch):
                 guard epoch == self.serialEpoch else { return }
                 let digits = Array("0123456789ABCDEF".utf8)
@@ -266,6 +259,12 @@ final class Workbench: ObservableObject {
         // Key-off is a vehicle signal. Keep the board running to let the
         // firmware shut down, write EEPROM and decide what remains lit.
         paused = false
+    }
+    func selectPanelMode(_ mode: PanelMode) {
+        inputs.panelMode = mode
+        if connected && profile.boot != .pattern && !profile.replayOnly {
+            pending.append(mode.command)
+        }
     }
     func set(_ name: String, _ value: Int) {
         inputs.values[name] = value

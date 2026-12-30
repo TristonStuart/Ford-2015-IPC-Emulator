@@ -1,10 +1,30 @@
 # Gauge lighting and MyColor
 
-On the Mac, **MyColor** beside the dial switch shows live outputs and controls the virtual dimmer and parking lights. Firmware profiles without a previous device choice now use **LED drivers**. Check the selection in **Firmware Profile → Timing and buses → I²C1**. With the reference AJ/RH inputs in the Unused slots experiment, start the cluster and dismiss the initial prompt. Open **Settings → MyColor → Gauge Color** using the wheel. Press OK on a color. The two dials respond to the electronics driven by the running firmware. The LCD still comes from DCU scanout.
+On the Mac, **MyColor** beside the dial switch shows live outputs and controls the virtual dimmer and parking lights. Firmware profiles without a previous device choice now use **LED drivers**. Check the selection in **Firmware Profile → Timing and buses → I²C1**. With the reference AJ/RH inputs in the Unused slots experiment, start the cluster, dismiss the initial prompt and select **Night** on the Mac, or leave **Auto** selected and enable **Parking lights**. Open **Settings → MyColor → Gauge Color** using the wheel. Press OK on a color. The two dials respond to the electronics driven by the running firmware. The LCD still comes from DCU scanout.
 
-The **Signals** page exposes the BCM panel dimmer. With the driver pair selected, the desktop starts at level 12. A setting of zero can produce different day or retained-light behavior depending on the previous inputs and firmware state. The monitor shows each driver's group value, estimated RGB drive and white pulse-width modulation (PWM). No menu label, pixel sample, file name or known instruction address selects a color.
+The same controls appear in **Signals → Modules → BCM**. The hardware monitor shows the two drivers' group levels, estimated RGB drive and white pulse-width modulation (PWM). The saved color may still be Purple while the active drivers are both white. No menu label, pixel sample or firmware address selects a dial color.
 
 To retain a choice after closing the worker, let the guest finish its writes. Save a [virtual EEPROM copy](eeprom.md) and choose that copy in the next profile. A checkpoint is useful for testing several colors from the same menu. Input files are never changed by guest writes.
+
+## Day and night
+
+Auto follows the parking-light switch as a proxy for dusk. The desktop starts with that switch off. Day and Night override the proxy independently of the lamps. The virtual BCM remembers one brightness level per range. The BCM sends a lighting input and the firmware decides what to illuminate. The app shows the most recent delivered code, which can differ from the controls when the BCM is offline or the bench is paused.
+
+| Requested state | CAN1 `0x3B3` byte 3, decimal | Observed AJ/RH response |
+| --- | --- | --- |
+| Key-off, parking lights off | 0 | Normal shutdown. Sending zero while still powered can retain a previous brightness or RGB state. |
+| Night | 1–12 | MyColor available. The saved color drives the dials, with dedicated white channels when White is selected. |
+| Day | 13–18 | White drivers active, both RGB groups at zero. The firmware rejects MyColor adjustments in daylight. |
+
+The [S550 field report](https://www.mustang6g.com/forums/threads/shelby-styled-shift-light.143463/page-3) suggested the two ranges on a digital cluster. Testing the analog AJ/RH firmware with parking both on and off confirmed the split. Codes 13 through 18 produced white readings of 9,828, 16,382, 36,042, 47,183, 59,634 and 65,535 on both sides. The old flat white gain clipped all six levels. The renderer now uses a continuous curve for the white channel. Screen brightness is an estimate.
+
+The cluster keeps transmitting its saved choices on `0x3C8` in daylight. The [cabin preview](../full_emulator/macos/MyColor.swift) requires a delivered night request in addition to that setting. The gauge faces still follow the driver outputs. No host check prevents the firmware from commanding a warning color.
+
+Use [day-night.ipc](../example_assets/scenarios/day-night.ipc) to test transitions, forced daylight with the lamps on, the two dimmer memories and checkpoint restore. Replace the local filenames with your inputs.
+
+```sh
+target/release/full_emulator --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --assume-unused-writes --led-pair --scenario example_assets/scenarios/day-night.ipc
+```
 
 ## Select the experiment
 
@@ -12,7 +32,7 @@ To retain a choice after closing the worker, let the guest finish its writes. Sa
 | --- | --- | --- |
 | Open | Default | No devices at the two addresses. The original neutral artwork remains available. |
 | Test pair | `--i2c-device 1:60 --i2c-device 1:61` | Byte-indexed fixture at each address, for bus experiments. |
-| LED drivers | `--led-pair` | Two independent 16-channel devices with output latches. Use `--dimmer 12` to reproduce the desktop's initial night level. |
+| LED drivers | `--led-pair` | Two independent 16-channel devices with output latches. Auto starts in daylight. `--dimmer 12` reproduces the earlier forced night level. |
 
 The CLI defaults to the open bus. On Mac an explicit Open or Test pair still applies. In a pre-lighting profile with neither `ledDrivers` nor `i2cFixtures`, the LED pair changes startup timing. Select Open to reproduce older captures. The synthetic LCD always starts without the pair. The pair cannot replace a device already assigned to either address. In replay-only mode the CAN recording supplies the illumination request. Choose the same I²C configuration used when making the recording. The presence of peripherals affects acknowledgements, interrupts, DMA service and timing.
 
@@ -54,7 +74,7 @@ Byte indices count from zero and bit zero is the least significant bit of its by
 
 An inactive field can retain an earlier value. The custom levels identify a mix. The observed fields cannot distinguish two slots containing the same mix. The [session](session.md#mycolor-requests) exposes the last command and transfer tick. The panel's live left and right swatches always use the two LED drivers and white channels. With the reference profile the tach switched to red between 6,500 and 6,501 RPM on an ascending input sweep. The speedometer remained purple. Once RPM came down the previous color returned. There is no host RPM threshold.
 
-[MyColor.swift](../full_emulator/macos/MyColor.swift) shows a cabin preview while the instrument backlighting or the parking telltale is active. The preview uses illustrative sRGB values. Its low setting and the region beneath the dials are visual estimates. There is no measured cabin light output or independent halo setting in the tested menu. The LCD stays entirely under the display controller.
+[MyColor.swift](../full_emulator/macos/MyColor.swift) shows the cabin at night when the instrument backlighting or the parking telltale is active. The preview uses illustrative sRGB values. Its low setting and the region beneath the dials are visual estimates. There is no measured cabin light output or independent halo setting in the tested menu. The LCD stays entirely under the display controller.
 
 To repeat the [ambient and warning checks](../example_assets/scenarios/ambient.ipc), use the reference AJ/RH inputs, initial Purple choices and High ambient level with custom slot 1 at R1 G5 B5.
 
@@ -64,7 +84,7 @@ target/release/full_emulator --pbl pbl.bin --exe EXE.bin --data DATA.bin --eepro
 
 ## Observations and uncertainties
 
-The register layout, address pair, write lengths, per-output gains, PWM ranges and all-channel clear agree with the 16-output family. A PCB photograph or part marking is still needed to identify the exact silicon. The left/right assignment, wiring, optical gains, reset and power rails remain provisional. See [LED-01 through LED-06, COLOR-01, COLOR-02 and VEH-05](restrictions.md).
+The register layout, address pair, write lengths, per-output gains, PWM ranges and all-channel clear agree with the 16-output family. A PCB photograph or part marking is still needed to identify the exact silicon. The left/right assignment, wiring, optical gains, reset and power rails remain provisional. See [LED-01 through LED-06, COLOR-01 through COLOR-03, VEH-05 and VEH-12](restrictions.md).
 
 - On the AJ/RH run with the chosen EEPROM, dimmer inputs 0 through 12 produced 13 group drive levels. For example, at 1, 6 and 12 the group registers ended at 4, 29 and 120. The input byte remains available over its full range.
 - Holding level 12 beyond key-off left the reference application awake for the 150-second observation. The ordinary BCM model returns to zero after ignition and parking lamps are off. **Hold dimmer at key-off** keeps the level in the emitted frames. The independent network inactivity timer still applies.

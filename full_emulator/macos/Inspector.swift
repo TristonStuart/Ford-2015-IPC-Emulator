@@ -174,6 +174,11 @@ struct Inspector: View {
             HStack(spacing: 10) {
                 Text("OBDX FT").font(.system(size: 12, weight: .semibold, design: .monospaced))
                 if model.serialPath.isEmpty {
+                    Picker("Pins 3/11", selection: $model.pins311) {
+                        Text("CAN1").tag(1)
+                        Text("CAN0").tag(0)
+                    }.frame(width: 150)
+                        .help("Wire for DVI protocol 4. The reference IPC uses CAN1 at 500 kb/s. Pins 6/14 stay on CAN1.")
                     Text(model.serialDetail.isEmpty ? "Local virtual serial port" : model.serialDetail)
                         .foregroundColor(.dim).lineLimit(2)
                 } else {
@@ -185,10 +190,19 @@ struct Inspector: View {
                         NSPasteboard.general.setString(model.serialPath, forType: .string)
                     }
                     if let mode = r.fields["ft"] {
-                        Text("\(mode)   CAN\(r["ftBus"])   \(r["ftHz"]/1000) kb/s").foregroundColor(.dim)
-                        if r["ftMiss"] > 0 { Text("Rate mismatch").foregroundColor(.amber) }
+                        let wire = r["ftBus"]
+                        let speed = r["ftHz"] / 1000
+                        let wireSpeed = r["wire\(wire)"] / 1000
+                        Text("\(mode)   \(r.fields["ftPins"] ?? "—") → CAN\(wire)   \(speed) kb/s")
+                            .foregroundColor(.dim)
+                        if speed != wireSpeed {
+                            Text("Wire \(wireSpeed) kb/s").foregroundColor(.amber)
+                        } else if r["ftMiss"] > 0 {
+                            Text("\(r["ftMiss"]) dropped").foregroundColor(.amber)
+                                .help("Earlier requests were rejected because their bit rate differed from the wire.")
+                        }
                     } else {
-                        Text("Waiting for client").foregroundColor(.dim)
+                        Text("Pins 3/11 → CAN\(model.pins311)   ·   Waiting for client").foregroundColor(.dim)
                     }
                 }
                 Spacer()
@@ -260,6 +274,7 @@ struct Inspector: View {
                     Text("CAN0").tag(0)
                     Text("CAN1").tag(1)
                 }.labelsHidden().frame(width: 85)
+                    .help("Manual frames and CAN fault controls only. The serial adapter follows its own pin routing.")
                 Toggle("29-bit", isOn: $extended)
                 TextField("ID (hex)", text: $identifier).frame(width: 95)
                 TextField("Hex bytes or RTR length", text: $data)

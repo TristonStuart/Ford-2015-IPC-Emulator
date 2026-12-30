@@ -58,7 +58,7 @@ cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-bui
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) · [Code banks](docs/code_flash.md) · [Internal data flash](docs/data_flash.md) |
-| Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
+| Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) · [Pins 3/11 and CAN1](docs/adapter.md#connector-routing) |
 | Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
 | Run a named test with assertions and captures | [Plain-text scenarios](docs/scenarios.md) · [In-process Rust client](full_emulator/examples/embedded_session.rs) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) · [Recorded input](docs/recordings.md) |
@@ -68,7 +68,7 @@ cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-bui
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |
 | Trace display timing and layer selection | [Color LCD and scanout](docs/display.md) |
 | Adjust temperatures, manifold pressure, supply and fuel senders | [Sensors and warning inputs](docs/sensors.md) |
-| Change gauge and cabin lights, check the two drivers and follow the CAN request | [Gauge lighting and MyColor](docs/lighting.md) |
+| Change gauge and cabin lights, check the two drivers and follow the CAN request | [Gauge lighting and MyColor](docs/lighting.md) · [Day and night](docs/lighting.md#day-and-night) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |
 | Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |

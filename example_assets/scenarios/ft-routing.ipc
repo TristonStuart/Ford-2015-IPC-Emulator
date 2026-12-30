@@ -1,0 +1,73 @@
+# Reference PBL only, Strict, --silent. Only the local emulated CAN wires.
+run 4400
+capture ready
+expect tx1 == 0
+expect tx0 == 0
+save
+
+# DVI protocol 4, pins 3/11. Preset 6 selects 500 kbit/s. Observe ID
+# 0x728 and enable communication, then send a physical Tester Present.
+ft open
+ft 44584450310D
+run 0
+ft 31020200CA31020104C734021506AE
+ft 3411000000010100000728000007FF000007205C31020201C9
+run 0
+expect ft == DVI
+expect ftPins == 3/11
+expect ftHz == 500000
+expect ftBus == 1
+ft 1006000007203E0084
+csv
+run 120
+capture response
+expect rows == 2
+expect serial == 200100DE0806000007287E0044
+expect tx1 == 1
+expect rx1 == 1
+expect tx0 == 0
+expect rx0 == 0
+expect ftMiss == 0
+expect resets == @ready
+
+# Same client and bytes with 3/11 deliberately wired to inactive CAN0.
+# Only the adapter's 0x20 acknowledgement returns.
+restore
+ft open 0
+ft 44584450310D
+run 0
+ft 31020200CA31020104C734021506AE
+ft 3411000000010100000728000007FF000007205C31020201C9
+run 0
+ft 1006000007203E0084
+csv
+run 120
+capture other
+expect ftBus == 0
+expect rows == 1
+expect serial == 200100DE
+expect tx1 == 0
+expect rx1 == 0
+expect tx0 == 0
+expect rx0 == 0
+expect ftMiss == 0
+
+# Wrong rate on CAN1. No change of wire, no request put on the bus.
+restore
+ft open
+ft 44584450310D
+run 0
+ft 31020104C731020201C9
+run 0
+ft 1006000007203E0084
+csv
+run 120
+capture mismatch
+expect ftBus == 1
+expect ftHz == 125000
+expect ftMiss == 1
+expect rows == 0
+expect serial == 200100DE
+expect tx1 == 0
+ft close
+quit

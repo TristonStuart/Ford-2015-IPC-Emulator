@@ -19,7 +19,7 @@ func driveChecks(_ model: Workbench, _ profile: Profile, _ engine: URL,
     model.signalPage = .drive
     model.paused = false
     window.setContentSize(NSSize(width: 1200, height: 748))
-    var car = Inputs(lighting: profile.litPanel)
+    var car = Inputs()
     car.power = .on
     car.values["belt"] = 1
     car.values["rpm"] = 850

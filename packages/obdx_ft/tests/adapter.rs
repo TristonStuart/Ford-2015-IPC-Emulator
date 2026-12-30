@@ -197,3 +197,67 @@ fn fragmented_binary_echo_preserves_large_payload_and_recovers_after_incorrect_c
     assert_eq!(input(&mut a, 1, &bad), packet(0x7f, &[0x27, 4]));
     assert_eq!(input(&mut a, 2, &bytes), packet(0x37, &data));
 }
+
+#[test]
+fn a_host_can_wire_the_second_connector_pair_to_can1_without_changing_the_rate() {
+    use obdx_ft::Wiring;
+    let mut a = Adapter::with_wiring(Wiring {
+        pins_6_14: Channel::Can0,
+        pins_3_11: Channel::Can1,
+    });
+    assert_eq!(a.channel(), Channel::Can0);
+    input(&mut a, 0, b"DXDP1\r");
+    input(&mut a, 0, &packet(0x31, &[1, 4]));
+    assert_eq!((a.channel(), a.rate()), (Channel::Can1, 125_000));
+    assert!(a.uses_pins_3_11());
+    input(&mut a, 0, &packet(0x34, &[0x15, 6]));
+    input(&mut a, 0, &packet(0x31, &[2, 1]));
+    assert_eq!((a.channel(), a.rate()), (Channel::Can1, 500_000));
+    let payload = packet(0x10, &[0, 0, 0x01, 0x23, 0x77]);
+    input(&mut a, 1, &payload);
+    // The pin routing holds for any identifier, and a later host command
+    // must not move the transfer already queued for the previous pair.
+    input(&mut a, 1, &packet(0x31, &[1, 2]));
+    input(&mut a, 1, &packet(0x31, &[2, 1]));
+    input(&mut a, 1, &payload);
+    let frames = a.drain_frames();
+    assert_eq!(frames.len(), 2);
+    assert_eq!((frames[0].0, frames[0].1), (Channel::Can1, 500_000));
+    assert_eq!(frames[1].0, Channel::Can0);
+    assert_eq!(frames[0].2, frames[1].2);
+    reply(&mut a, 0x321, &[2, 1, 2], 3);
+    assert!(a.drain_output().is_empty());
+    input(&mut a, 4, &packet(0x25, &[]));
+    assert!(!a.is_binary());
+    assert_eq!(a.channel(), Channel::Can0);
+    input(&mut a, 5, b"DXDP1\r");
+    input(&mut a, 5, &packet(0x31, &[1, 4]));
+    assert_eq!(a.channel(), Channel::Can1);
+}
+
+#[test]
+fn dvi_flow_control_stays_on_the_selected_wire_and_drops_partial_data_on_rate_change() {
+    let mut a = Adapter::with_wiring(obdx_ft::Wiring {
+        pins_3_11: Channel::Can1,
+        ..Default::default()
+    });
+    input(&mut a, 0, b"DXDP1\r");
+    input(&mut a, 0, &packet(0x31, &[1, 4]));
+    input(&mut a, 0, &packet(0x34, &[0x15, 6]));
+    input(&mut a, 0, &packet(0x31, &[2, 1]));
+    let filter = [0, 3, 0, 1, 1, 0, 0, 4, 0x56, 0, 0, 7, 0xff, 0, 0, 1, 0x23];
+    input(&mut a, 0, &packet(0x34, &filter));
+    reply(&mut a, 0x456, &[0x10, 10, 1, 2, 3, 4, 5, 6], 1);
+    let frames = a.drain_frames();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(
+        (frames[0].0, frames[0].1, frames[0].2.id()),
+        (Channel::Can1, 500000, 0x123)
+    );
+    input(&mut a, 2, &packet(0x34, &[0x15, 0]));
+    input(&mut a, 2, &packet(0x34, &[0x15, 6]));
+    reply(&mut a, 0x456, &[0x21, 7, 8, 9, 10], 3);
+    assert!(a.drain_output().is_empty());
+    reply(&mut a, 0x456, &[2, 9, 8], 4);
+    assert_eq!(a.drain_output(), packet(8, &[0, 0, 4, 0x56, 9, 8]));
+}

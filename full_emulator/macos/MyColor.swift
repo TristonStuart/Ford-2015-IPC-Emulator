@@ -29,6 +29,62 @@ struct PaintRequest: Equatable {
     }
 }
 
+/// Mirrors only the controls on the virtual BCM. Rust selects the CAN
+/// payload and the firmware controls both RGB drivers and white PWM.
+enum PanelMode: String, CaseIterable {
+    case auto = "Auto"
+    case day = "Day"
+    case night = "Night"
+    var command: String { "set panelMode " + rawValue.lowercased() }
+}
+
+struct PanelControls: View {
+    @ObservedObject var model: Workbench
+
+    var body: some View {
+        let day = model.inputs.dayControls
+        let level = day ? "dayLevel" : "nightLevel"
+        let limit = day ? 6 : 12
+        let title = day ? "Day level" : "Night level"
+        VStack(spacing: 9) {
+            Picker(
+                "Panel mode",
+                selection: Binding(
+                    get: { model.inputs.panelMode }, set: { model.selectPanelMode($0) })
+            ) {
+                ForEach(PanelMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .help("Auto follows the parking lights. Day and Night override that switch for the panel.")
+            HStack(spacing: 8) {
+                Text(title)
+                Slider(
+                    value: Binding(
+                        get: { Double(model.inputs.values[level, default: limit]) },
+                        set: { model.set(level, Int($0.rounded())) }), in: 1...Double(limit), step: 1
+                )
+                .id(level).accessibilityLabel(title)
+                Text("\(model.inputs.values[level,default:limit]) / \(limit)").monospacedDigit()
+                    .frame(width: 47, alignment: .trailing)
+            }
+        }
+        .disabled(model.inputs.values["bcm"] == 0)
+    }
+}
+
+extension Reading {
+    var panelStatus: String {
+        guard let code = fields["panelCode"].flatMap(Int.init) else { return "Awaiting BCM" }
+        switch code {
+        case 0: return "No request"
+        case 1...12: return "Night  \(code)/12"
+        case 13...18: return "Day  \(code-12)/6"
+        default: return "Code  \(code)"
+        }
+    }
+}
+
 struct CabinLight: Equatable {
     let request: PaintRequest
     let low: Bool
@@ -36,7 +92,10 @@ struct CabinLight: Equatable {
     init?(frame: Reading, active: Bool, panel: PanelLighting?) {
         let parking = frame["lamps"] & (1 << Telltale.parking.rawValue) != 0
         let lit = panel?.left.energized == true || panel?.right.energized == true
-        guard active || parking, frame["standby"] == 0, parking || lit,
+        // [OBSERVER COLOR-02] The IPC continues to advertise the saved
+        // color in daylight. Only a night request lights the cabin preview.
+        guard (1...12).contains(frame["panelCode"]), active || parking,
+            frame["standby"] == 0, parking || lit,
             let choice = PaintRequest(frame, "ambient"), choice.light != nil
         else { return nil }
         request = choice
@@ -93,11 +152,11 @@ struct MyColorControl: View {
                 MyColorPanel(model: model)
             }
             Text(
-                model.profile.litPanel
-                    ? (model.profile.replayOnly
-                        ? "CAN replay" : "Dimmer  \(model.inputs.values["dimmer",default:0]) / 12")
-                    : model.profile.i2cMode.rawValue
+                model.connected
+                    ? r.panelStatus
+                    : (model.profile.replayOnly ? "CAN replay" : model.inputs.panelMode.rawValue)
             )
+            .help("Last received BCM illumination level")
             .font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
         }
     }
@@ -138,9 +197,14 @@ struct MyColorPanel: View {
         let lights = PanelLighting(sample)
         let ambient = CabinLight(frame: sample, active: model.inputs.power != .off, panel: lights)
         VStack(alignment: .leading, spacing: 12) {
-            Text("MyColor").font(.headline)
             HStack {
-                Text("Gauge Color setting")
+                Text("MyColor").font(.headline)
+                Spacer()
+                Text(model.connected ? sample.panelStatus : "Ignition off")
+                    .font(.system(size: 12, design: .monospaced)).foregroundColor(.dim)
+            }
+            HStack {
+                Text("Saved gauge color")
                 Spacer()
                 Text(PaintRequest(sample, "gauge")?.label ?? "—")
             }
@@ -154,17 +218,9 @@ struct MyColorPanel: View {
             if model.profile.replayOnly {
                 Text("Playback supplies the vehicle signals.")
             } else {
-                HStack {
-                    Text("Panel dimmer")
-                    Slider(
-                        value: Binding(
-                            get: { Double(model.inputs.values["dimmer", default: 0]) },
-                            set: { model.set("dimmer", Int($0.rounded())) }), in: 0...12, step: 1
-                    )
-                    .accessibilityLabel("Panel dimmer")
-                    Text("\(model.inputs.values["dimmer", default: 0]) / 12").monospacedDigit()
-                        .frame(width: 48, alignment: .trailing)
-                }
+                PanelControls(model: model)
+                Text("Auto follows the parking lights. Day keeps your saved colors for the next night drive.")
+                    .font(.caption).foregroundColor(.dim)
                 Toggle(
                     "Parking lights",
                     isOn: Binding(
@@ -180,11 +236,13 @@ struct MyColorPanel: View {
             }
             if !model.profile.replayOnly {
                 Text(
-                    "Use the wheel to open Settings → MyColor. Choose Gauge Color, Ambient Light or Set MyColor. Press OK to confirm."
+                    model.inputs.dayControls
+                        ? "Select Night to adjust colors in Settings → MyColor using the wheel."
+                        : "Use the wheel to open Settings → MyColor. Choose Gauge Color, Ambient Light or Set MyColor. Press OK to confirm."
                 )
                 .foregroundColor(.dim)
             }
         }.font(.system(size: 13)).frame(width: 330, alignment: .leading).padding(17)
-            .fixedSize(horizontal: false, vertical: true).preferredColorScheme(.dark)
+            .fixedSize(horizontal: false, vertical: true).background(Color.panel).preferredColorScheme(.dark)
     }
 }

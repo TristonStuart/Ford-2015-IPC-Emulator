@@ -22,7 +22,9 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `set head 85`, `set oil 90`, `set trans 55` | Independent PCM temperatures in °C, −60 through 195. Use `auto` instead of a number to resume following coolant. |
 | `set boost -600` | Relative manifold pressure in tenths of kPa. The encoded interval is −2068 through 6123. |
 | `set oilLow 1`, `set idleStatus 1` | Low-pressure switch (0/1) and PCM idle notice (0 clear, 1 countdown, 2 shut off). |
-| `set dimmer 12` | Set the virtual BCM panel request byte. Values 0 through 255 are accepted. The firmware determines the response. |
+| `set panelMode auto` | Follow the parking lights. `day` and `night` force a range. `raw` returns to the last raw byte. |
+| `set dayLevel 6`, `set nightLevel 12` | Set independent brightness levels 1–6 and 1–12. Only the selected range goes on the wire. |
+| `set dimmer 12` | Select raw mode and supply an explicit byte, 0–255. Use 13–18 for day. Zero can retain the previous drive. |
 | `set holdDimmer 1` | Hold the requested level when the key and parking lights are off. Set to zero for the usual key-off behavior. |
 | `chip dflash` | Request the 64 KiB committed internal data flash once. Use `run 0` for the current boundary. This shares the chip payload slot with EEPROM export. |
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
@@ -90,7 +92,7 @@ See [the encoder](../full_emulator/src/session/packet.rs) and [the session regre
 
 ### Adapter bytes
 
-Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
+Send `ft open` or `ft open 1` for the standard FR33 harness with pins 3/11 on CAN1. Use `ft open 0` to route that pair to CAN0. Both choices keep pins 6/14 on CAN1. Use `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. `ft`, `ftPins`, `ftHz`, `ftBus` and `ftMiss` give mode, connector pair, configured bit rate, selected wire and cumulative mismatch count. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
 
 ### Sensor inputs
 
@@ -125,7 +127,7 @@ Fields `pid`, `pir`, `hid0`, `hid1`, `bucsr`, `sprg0`, `sprg1`, `dsrr0` and `dsr
 
 ### External module power
 
-With a vehicle, `dimmer` reports the setting and `panelRequest` reports the power-conditioned value. With `--led-pair`, `ledGroup0` and `ledGroup1` are the two group registers. `red0`, `green0`, `blue0` and `white0` are the first dial's live drives, with the same keys ending in 1 for the second dial. The scale is 0–65535. See [lighting](lighting.md).
+With a vehicle, `dimmer` reports the active code before power conditioning and `panelRequest` reports the selected outgoing byte. Under `mycolor on`, `panelMode`, `dayLevel` and `nightLevel` expose the input settings. `panelCode` is the latest observed CAN1 byte, including during playback, and is absent until a matching delivery. See [lighting](lighting.md#day-and-night). With `--led-pair`, `ledGroup0` and `ledGroup1` are the two group registers. `red0`, `green0`, `blue0` and `white0` are the first dial's live drives, with the same keys ending in 1 for the second dial. The scale is 0–65535. See [lighting](lighting.md).
 
 See the [power experiment](power.md) for a runnable sequence. `standby` is the current halted state, `sleeps` counts accepted entries and `wkpu` is current WISR. `sleepTick` appears after entry. `wakeTick` and `wakeFlags` capture the latest wake before restarted firmware clears the source. These ticks are on the 64 MHz reference timeline. `reset=StandbyWake` distinguishes this path from a software or watchdog reset. An inactive panel returns width, height and pixel length zero. Clear the displayed image when that happens.
 

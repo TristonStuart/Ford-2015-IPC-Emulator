@@ -65,7 +65,12 @@ fn set_signal(s: &mut Vehicle, name: &str, v: i32) -> Result<(), String> {
     let invalid = || format!("invalid {name} value");
     match name {
         "ignition" => s.ignition = switch(v)?,
-        "dimmer" => s.dimmer = v.try_into().map_err(|_| invalid())?,
+        "dimmer" => {
+            s.dimmer = v.try_into().map_err(|_| invalid())?;
+            s.panel.mode = vehicle::PanelMode::Raw;
+        }
+        "dayLevel" if (1..=6).contains(&v) => s.panel.day = v as u8,
+        "nightLevel" if (1..=12).contains(&v) => s.panel.night = v as u8,
         "holdDimmer" => s.hold_dimmer = switch(v)?,
         "quietAfter" if v >= -1 => s.quiet_after_ms = u32::try_from(v).ok(),
         "rpm" => s.rpm = v.try_into().map_err(|_| invalid())?,
@@ -182,6 +187,15 @@ impl Runtime {
     }
     pub(super) fn command(&mut self, parts: &[&str]) -> Result<bool, String> {
         match parts {
+            ["set", "panelMode", mode] => {
+                self.car()?.panel.mode = match *mode {
+                    "auto" => vehicle::PanelMode::Auto,
+                    "day" => vehicle::PanelMode::Day,
+                    "night" => vehicle::PanelMode::Night,
+                    "raw" => vehicle::PanelMode::Raw,
+                    _ => return Err("expected panelMode auto, day, night or raw".into()),
+                };
+            }
             ["set", "ground", "auto"] => self.car()?.abs.ground_speed = None,
             ["set", name, "auto"] => temperature(self.car()?, name, None)?,
             ["set", name, v] => {
@@ -250,6 +264,7 @@ impl Runtime {
                 self.bench.debug.resume();
                 self.bench.machine.functional_reset();
                 self.bench.mycolor = None;
+                self.bench.panel_code = None;
                 self.bench.display = None;
                 self.bench.first_lcd = None;
                 self.bench.sample_events();

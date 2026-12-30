@@ -33,8 +33,12 @@ struct PanelLighting: Equatable {
             guard energized else {
                 return CGColor(srgbRed: 0.55 * scale, green: 0.57 * scale, blue: 0.59 * scale, alpha: alpha)
             }
+            // [OBSERVER LED-05] Compress the white channel's dynamic
+            // range continuously. The former 10x gain clipped every day
+            // level to white and made the day dimmer look unresponsive.
+            let whiteLight = pow(Double(white) / 65_535, 0.32)
             func channel(_ v: Int, _ gain: Double) -> CGFloat {
-                let radiance = (gain * Double(v) + 10 * Double(white)) / 65_535
+                let radiance = gain * Double(v) / 65_535 + whiteLight
                 return scale * CGFloat(pow(min(1.0, 0.019 + radiance), 1.0 / 2.2))
             }
             return CGColor(srgbRed: channel(red, 5.65), green: channel(green, 5.1),

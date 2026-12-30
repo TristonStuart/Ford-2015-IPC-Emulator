@@ -34,8 +34,28 @@ impl Address {
     }
 }
 
+/// Virtual harness between the adapter connector and the simulated CAN
+/// wires. Pin selection and wire rate are independent of the CAN identifier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wiring {
+    pub pins_6_14: Channel,
+    pub pins_3_11: Channel,
+}
+
+impl Default for Wiring {
+    /// The standalone adapter uses two different wires unless its host
+    /// supplies the vehicle's own harness with Adapter::with_wiring.
+    fn default() -> Self {
+        Self {
+            pins_6_14: Channel::Can1,
+            pins_3_11: Channel::Can0,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Adapter {
+    wiring: Wiring,
     binary: bool,
     line: Vec<u8>,
     bad_line: bool,
@@ -49,6 +69,18 @@ pub struct Adapter {
     now: u64,
 }
 impl Adapter {
+    /// Adapter resets clear protocol state without moving the cable.
+    pub fn with_wiring(wiring: Wiring) -> Self {
+        Self {
+            wiring,
+            ..Self::default()
+        }
+    }
+
+    pub fn uses_pins_3_11(&self) -> bool {
+        self.binary && self.dvi.network == 4
+    }
+
     pub fn rate(&self) -> u32 {
         if self.binary {
             self.dvi.rate()
@@ -60,10 +92,10 @@ impl Adapter {
         self.binary
     }
     pub fn channel(&self) -> Channel {
-        if self.binary && self.dvi.network == 4 {
-            Channel::Can0
+        if self.uses_pins_3_11() {
+            self.wiring.pins_3_11
         } else {
-            Channel::Can1
+            self.wiring.pins_6_14
         }
     }
     pub fn drain_output(&mut self) -> Vec<u8> {

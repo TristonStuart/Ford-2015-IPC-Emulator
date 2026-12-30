@@ -203,6 +203,10 @@ impl Adapter {
                     _ => *v < 2,
                 };
                 if valid {
+                    if *k == 21 && self.dvi.options[21] != *v {
+                        // An ISO-TP exchange cannot continue at a new bit rate.
+                        self.cancel_transport();
+                    }
                     self.dvi.options[*k as usize] = *v;
                     self.emit(0x44, d);
                 } else {

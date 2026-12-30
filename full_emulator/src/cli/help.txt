@@ -54,7 +54,7 @@ Ford 2015 IPC emulator · Rust bench
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
   --i2c-device N:HH        Attach a test register file at bus N, hex address HH
   --led-pair              Attach the modeled panel drivers on I2C1
-  --dimmer N              BCM illumination byte (0–255, 0–12 tested levels)
+  --dimmer N              Raw BCM byte (1–12 night, 13–18 day). LED pair defaults to auto.
   --lighting-report PATH   Save both drivers and white PWM levels (requires --led-pair)
   --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 

@@ -633,3 +633,99 @@ fn mycolor_subscription_is_passive_and_the_request_lives_in_the_checkpoint() {
         assert!(!header.contains("gaugeR="));
     }
 }
+
+#[test]
+fn day_night_controls_restore_and_raw_requests_remain_available() {
+    let script = b"mycolor on\nset panelMode auto\nset dayLevel 4\nset nightLevel 8\nrun 0\nsave\nset parking 1\nrun 0\nset panelMode day\nrun 0\nset dimmer 0\nrun 0\nrestore\nrun 0\nset panelMode night\nrun 0\nset ignition 0\nrun 0\nquit\n";
+    let mut out = Vec::new();
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut out).unwrap();
+    let frames = packets(&out);
+    assert_eq!(frames.len(), 7);
+    for ((packet, _), (mode, level)) in frames.iter().zip([
+        ("Auto", 16),
+        ("Auto", 8),
+        ("Day", 16),
+        ("Raw", 0),
+        ("Auto", 16),
+        ("Night", 8),
+        ("Night", 0),
+    ]) {
+        assert!(packet.contains(&format!("panelMode={mode} dayLevel=4 nightLevel=8")));
+        assert!(packet.contains(&format!("panelRequest={level} ")));
+        // No elapsed time. A requested value cannot stand in for a
+        // delivered frame or a command from the firmware.
+        assert!(!packet.contains("panelCode="));
+        assert!(!packet.contains("colorTick="));
+    }
+}
+
+#[test]
+fn invalid_panel_settings_do_not_mutate_the_next_bcm_frame() {
+    let mut session = session::Session::new(make(&synthetic::pattern()));
+    session.submit("set panelMode night").unwrap();
+    for bad in [
+        "set dayLevel 0",
+        "set dayLevel 7",
+        "set nightLevel 0",
+        "set nightLevel 13",
+        "set panelMode bogus",
+        "set dimmer 256",
+        "ft open 2",
+    ] {
+        assert!(session.submit(bad).is_err(), "{bad}");
+        let car = session.bench().vehicle.as_ref().unwrap();
+        assert_eq!(car.dimmer_request(), 12);
+        assert_eq!(car.panel.day, 6);
+        assert!(session.bench().adapter.is_none());
+    }
+}
+
+#[test]
+fn fr33_connector_defaults_to_can1_and_allows_an_independent_can0_fixture() {
+    for (open, wire, expected_rate, count) in [
+        ("ft open", Channel::Can1, 500_000, 1),
+        ("ft open 1", Channel::Can1, 500_000, 1),
+        ("ft open 0", Channel::Can0, 500_000, 1),
+        ("ft open", Channel::Can1, 125_000, 0),
+    ] {
+        let mut bench = make(&synthetic::pattern());
+        bench.vehicle = None;
+        let mut link = session::Session::new(bench);
+        link.submit(open).unwrap();
+        // Switch to binary and select pins 3/11, initially at 125 kbit/s.
+        link.submit("ft 44584450310d31020104c7").unwrap();
+        if expected_rate == 500_000 {
+            link.submit("ft 34021506ae").unwrap();
+        }
+        link.submit("ft 31020201c9").unwrap();
+        link.submit("run 0").unwrap();
+        link.submit("ft 1006000007203e0084").unwrap();
+        let session::Update::Reply(reply) = link.submit("run 10").unwrap() else {
+            panic!("no reply")
+        };
+        assert!(reply.header.contains(&format!(
+            "ftHz={expected_rate} ftBus={} ftPins=3/11",
+            wire as u8
+        )));
+        assert_eq!(reply.traffic.len(), count);
+        if count == 0 {
+            assert!(reply.header.contains("ftMiss=1"));
+        } else {
+            let t = reply.traffic[0];
+            assert_eq!(t.channel, wire);
+            assert_eq!(t.transfer.sender, ipc_core::Sender::Adapter);
+            assert_eq!(t.transfer.frame.id(), 0x720);
+            assert_eq!(t.transfer.frame.data(), [2, 0x3e, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(t.outcome, ipc_core::Outcome::Inactive);
+        }
+        // The synthetic ROM cannot respond. Only a DVI write ACK.
+        assert_eq!(
+            reply
+                .header
+                .lines()
+                .filter_map(|s| s.strip_prefix(':'))
+                .collect::<Vec<_>>(),
+            ["200100DE"]
+        );
+    }
+}

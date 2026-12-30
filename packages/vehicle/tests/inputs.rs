@@ -227,3 +227,74 @@ fn status_signals_coexist_with_the_mil_and_do_not_stop_the_virtual_engine() {
         assert_eq!(v.frame(1).unwrap(), rpm);
     }
 }
+
+#[test]
+fn panel_auto_uses_disjoint_ranges_and_preserves_the_inactive_setting() {
+    use vehicle::PanelMode;
+    let mut v = Vehicle::default();
+    v.panel.mode = PanelMode::Auto;
+    assert_eq!(v.frame(0).unwrap().data()[3], 18);
+    for day in 1..=6 {
+        v.panel.day = day;
+        assert_eq!(v.frame(20).unwrap().data()[3], 12 + day);
+        v.parking = true;
+        for night in 1..=12 {
+            v.panel.night = night;
+            assert_eq!(v.frame(40).unwrap().data()[3], night);
+        }
+        v.parking = false;
+        assert_eq!(v.frame(60).unwrap().data()[3], 12 + day);
+    }
+    v.panel.mode = PanelMode::Night;
+    v.panel.night = 7;
+    assert_eq!(v.frame(80).unwrap().data()[3], 7);
+    v.ignition = false;
+    assert_eq!(v.frame(100).unwrap().data()[3], 0);
+    v.hold_dimmer = true;
+    assert_eq!(v.frame(120).unwrap().data()[3], 7);
+    v.parking = true;
+    v.hold_dimmer = false;
+    v.panel.mode = PanelMode::Day;
+    assert_eq!(v.frame(140).unwrap().data()[3], 18);
+    v.panel.mode = PanelMode::Raw;
+    v.dimmer = 255;
+    assert_eq!(v.frame(160).unwrap().data()[3], 255);
+}
+
+#[test]
+fn cabin_uses_the_delivered_code_from_the_correct_wire_including_playback() {
+    use can::{Acknowledgement, Channel, Frame, Outcome, Sender, Traffic, Transmission};
+    let mut row = Traffic {
+        channel: Channel::Can1,
+        transfer: Transmission {
+            ack: Acknowledgement::Dominant,
+            start: 1,
+            end: 12345,
+            frame: Frame::new(0x3b3, &[0x40, 0, 0, 17, 0, 0, 0, 0]).unwrap(),
+            sender: Sender::Recorded,
+            rate: 500_000,
+        },
+        outcome: Outcome::Received,
+        mailbox: Some(2),
+        controller_hz: 500_000,
+    };
+    assert_eq!(vehicle::panel_code(&row), Some(17));
+    row.channel = Channel::Can0;
+    assert_eq!(vehicle::panel_code(&row), None);
+    row.channel = Channel::Can1;
+    row.outcome = Outcome::RateMismatch;
+    assert_eq!(vehicle::panel_code(&row), None);
+    row.outcome = Outcome::Received;
+    row.transfer.sender = Sender::Controller(1);
+    assert_eq!(vehicle::panel_code(&row), None);
+    row.transfer.sender = Sender::Vehicle;
+    for frame in [
+        Frame::new(0x3b3, &[0; 3]).unwrap(),
+        Frame::extended(0x3b3, &[0; 8]).unwrap(),
+        Frame::remote(0x3b3, false, 8).unwrap(),
+        Frame::new(0x3b4, &[0; 8]).unwrap(),
+    ] {
+        row.transfer.frame = frame;
+        assert_eq!(vehicle::panel_code(&row), None);
+    }
+}

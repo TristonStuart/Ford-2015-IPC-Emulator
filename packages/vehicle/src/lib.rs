@@ -4,6 +4,7 @@
 mod abs;
 pub use abs::AbsInputs;
 mod bcm;
+pub use bcm::{PanelMode, PanelSettings, panel_code};
 mod drive;
 pub use drive::{Ramp, RampTarget};
 mod gauges;
@@ -41,6 +42,8 @@ pub struct Vehicle {
     pub lateral_centi_g: i16,
     pub longitudinal_centi_g: i16,
     pub parking: bool,
+    pub panel: PanelSettings,
+    /// Explicit CAN byte, used only in raw mode.
     pub dimmer: u8,
     pub hold_dimmer: bool,
     pub high_beam: bool,
@@ -87,6 +90,7 @@ impl Default for Vehicle {
             lateral_centi_g: 0,
             longitudinal_centi_g: 0,
             parking: false,
+            panel: PanelSettings::default(),
             dimmer: 0,
             hold_dimmer: false,
             high_beam: false,

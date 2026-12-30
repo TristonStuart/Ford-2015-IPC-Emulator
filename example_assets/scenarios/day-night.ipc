@@ -1,0 +1,75 @@
+# AJ/RH reference, logical EEPROM with Purple selected and LED drivers.
+# Exercise the virtual BCM. No controller or display writes from the host.
+mycolor on
+set panelMode auto
+set dayLevel 6
+set nightLevel 12
+set parking 0
+run 3600
+tap ok
+set belt 1
+set rpm 850
+run 2000
+capture day
+expect panelCode == 18
+expect red0 == 0
+expect green0 == 0
+expect blue0 == 0
+expect red1 == 0
+expect green1 == 0
+expect blue1 == 0
+expect white0 > 0
+expect white1 > 0
+expect gaugeColor == 4
+
+set parking 1
+run 2000
+capture night
+expect panelCode == 12
+expect blue0 > 0
+expect blue1 > 0
+expect white0 == 0
+expect white1 == 0
+expect gaugeColor == @day
+
+set nightLevel 5
+run 2000
+capture dim
+expect panelCode == 5
+expect blue0 < @night
+expect blue0 > 0
+save
+
+# Day in spite of parking lights. Turning RGB off is a guest action.
+set panelMode day
+set dayLevel 1
+run 2000
+capture overcast
+expect panelCode == 13
+expect white0 > 0
+expect white0 < @day
+expect white1 < @day
+expect blue0 == 0
+expect red1 == 0
+
+# The saved night setting is independent of daytime brightness.
+set parking 0
+set panelMode night
+run 2000
+expect panelCode == @dim
+expect blue0 == @dim
+expect blue1 == @dim
+restore
+set parking 0
+run 2000
+capture restored
+expect panelMode == Auto
+expect panelCode == @day
+expect nightLevel == 5
+expect white0 == @day
+expect white1 == @day
+expect gaugeColor == @day
+expect blue0 == 0
+expect blue1 == 0
+expect ledGroup0 == 0
+expect ledGroup1 == 0

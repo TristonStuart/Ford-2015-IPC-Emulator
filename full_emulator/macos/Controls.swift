@@ -235,7 +235,8 @@ struct SignalsView: View {
                             ? "Power on" : model.inputs.power == .on ? "Start engine" : "Switch off"
                     ) { model.power() }
                     Button("Restore defaults") {
-                        for (name, defaultValue) in Inputs(lighting: model.profile.litPanel).values { model.set(name, defaultValue) }
+                        model.selectPanelMode(.auto)
+                        for (name, defaultValue) in Inputs().values { model.set(name, defaultValue) }
                         model.updateSensors { $0 = SensorInputs() }
                         model.inputs.drive = DriveSettings()
                     }
@@ -297,8 +298,7 @@ struct SignalsView: View {
             Divider()
             VStack(alignment: .leading, spacing: 19) {
                 SignalGroup(title: "BCM", subtitle: "Body and lighting", active: bool("bcm")) {
-                    slider("Panel dimmer", "dimmer", 0...12, 1, "/ 12")
-                        .help("BCM dimming request. Select LED drivers in the firmware profile for gauge lighting.")
+                    PanelControls(model: model)
                     Picker("Indicators", selection: value("turn")) {
                         Text("Off").tag(0)
                         Text("Left").tag(1)

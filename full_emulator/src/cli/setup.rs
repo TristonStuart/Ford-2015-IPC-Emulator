@@ -29,7 +29,7 @@ fn list_slots(images: &ImageSet) {
     }
 }
 
-fn network(bench: &mut Bench, env: &Environment) -> Result<(), String> {
+fn network(bench: &mut Bench, env: &Environment, led_pair: bool) -> Result<(), String> {
     let mut rates = env.rates.map(|rate| rate.unwrap_or(500_000));
     if let Some(path) = &env.recording {
         let log = load::recording(path, env.route)?;
@@ -68,6 +68,8 @@ fn network(bench: &mut Bench, env: &Environment) -> Result<(), String> {
         let mut car = Vehicle::default();
         if let Some(level) = env.dimmer {
             car.dimmer = level
+        } else if led_pair {
+            car.panel.mode = vehicle::PanelMode::Auto;
         }
         if let Some(policy) = env.key_off {
             car.quiet_after_ms = match policy {
@@ -101,7 +103,7 @@ pub(super) fn prepare(opts: &Options) -> Result<Bench, String> {
     let machine = Machine::with_clocks(&images, hw.boot(), hw.coverage, hw.clocks)
         .map_err(|e| e.to_string())?;
     let mut bench = Bench::new(machine);
-    network(&mut bench, &opts.env)?;
+    network(&mut bench, &opts.env, hw.led_pair)?;
     if let Some(us) = hw.eeprom_us {
         bench.machine.set_eeprom_cycle_us(us)
     }
