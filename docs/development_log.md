@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · FlexCAN receive FIFO and remote mailboxes
+
+The two controllers now support [receive queues and remote requests](can.md#receive-fifo-and-remote-frames). Replaced the FEN coverage stop with six slots, four filter formats, mailbox fallback, release, warning and lost-frame flags. The guest’s ID masks select traffic. Matching remote-answer buffers put a frame into normal arbitration. A completed outgoing request changes into a receive buffer.
+
+Seven fixture tests checked the queue and remote paths. The full workspace passed 169 tests. The AJ/RH first menu, CAN and PWM exports, assumed-write report and strict error addresses matched the preceding build. This reference session uses regular mailboxes. Queue behavior remains unverified on a physical controller.
+
 ## 2026-12-30 · Descriptor validation and pixel operations
 
 [Display](display.md) now supports direct internal tiles, both transparency and luminance sizes, selected-pixel alpha, blend stack limits, gamma, inversion and a frame-counted hardware cursor. Programming errors are latched independently of scan selection. Removed the 1024 × 512 host cap from both rendering and desktop receipt. The ordinary LCD pipeline handles any nonzero dimensions representable by DISP_SIZE. The PDI source and per-pixel bus arbitration still need implementation.

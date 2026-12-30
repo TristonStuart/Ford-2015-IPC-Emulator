@@ -14,6 +14,24 @@ The report contains one row per completed transmission, including traffic ignore
 - **RateMismatch** reports different programmed rates. No receiving mailbox is filled on that link.
 - **Sent** indicates a completed outgoing data or remote frame. **Loopback** is local to the controller.
 
+- **FifoOverflow** identifies a lost frame. It matched the FIFO, which was full, and no ordinary mailbox accepted it. This differs from replacing a previous mailbox value.
+- **ResponseQueued** identifies an exact matching remote request. The subsequent answer has its own arbitration and transmission result.
+
+### Receive FIFO and remote frames
+
+The guest selects FIFO reception with MCR.FEN. Its first eight mailbox slots become a six-entry queue, a host read window at offset `0x80` and eight table words at `0xE0`. A matching frame enters the FIFO before a regular mailbox is considered. A full FIFO can still deliver a matching data frame to a mailbox at index eight or higher. When enabled, timer synchronization moves from mailbox zero to eight.
+
+| IDAM | Per table word | Comparison |
+| --- | --- | --- |
+| A | One | Standard or extended ID, format and remote bit |
+| B | Two | Standard ID or 14 most significant extended bits, format and remote bit |
+| C | Four | 8 most significant ID bits, including remote requests |
+| D | None | Reject every FIFO candidate. The ordinary mailboxes remain available. |
+
+With BCC enabled, each table word has its own individual mask. In legacy mode the first six use RXGMASK and the last two use RX14MASK and RX15MASK. IFRL bit 5 signals an available frame. Reading the frame or timer alone leaves it queued. Clearing bit 5 advances to the next frame and can immediately reassert the interrupt. Bits 6 and 7 are the four-entry warning and overflow indication.
+
+A remote request that misses the FIFO can trigger a code-10 answer mailbox. The remote comparison uses the full ID and frame format. The guest supplies the outgoing data and length. After a successful answer, code 14 changes back to 10. Sending an ordinary remote request instead makes that mailbox receive-ready. See the [queue](../packages/mpc5606s/src/flexcan/fifo.rs), [ordered tests](../packages/mpc5606s/tests/fifo.rs) and [PXD10RM §§18.4.5–18.4.8.1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=703). Timing assumptions are listed under CAN-06.
+
 ### What the reference run showed
 
 The local PBL and AJ exercise distinct configurations. With the provisional oscillator and clock profile both settle at 500 kbit/s on CAN1. CAN0 remains disabled in the observed startup path.
@@ -44,4 +62,4 @@ Continue stepping and consume `event.traffic` for both buses. The legacy `event.
 
 - [Frame](../packages/can/src/frame.rs) and [Wire](../packages/can/src/wire.rs) own serialization length, the classic CAN CRC sequence for stuffing, ordering and intermission. See the [Bosch CAN 2.0 specification](https://www.tekeye.uk/downloads/can2spec.pdf#page=44).
 - [Controller](../packages/mpc5606s/src/flexcan.rs), [mailboxes](../packages/mpc5606s/src/flexcan/mailbox.rs) and [bit timing](../packages/mpc5606s/src/flexcan/timing.rs) follow [PXD10RM chapter 18](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=671), [peripheral set 2](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=181) and [interrupt vectors](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=769). Individual ID masks and legacy global masks work independently of the interrupt mask. A read of a receive mailbox control word can lock it. A different control word or timer read releases that lock. A passive peek does neither.
-- [Hardware limitations](restrictions.md) distinguish the virtual link model from silicon. In particular, automatic retransmission, physical error signaling and receive FIFO operation are incomplete. The code is offline. These observations cannot establish diagnostic or recovery compatibility.
+- [Hardware limitations](restrictions.md) distinguish the virtual link model from silicon. In particular, automatic retransmission and physical error signaling are incomplete. The code is offline. These observations cannot establish diagnostic or recovery compatibility.

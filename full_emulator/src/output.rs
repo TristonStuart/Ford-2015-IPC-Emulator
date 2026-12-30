@@ -61,6 +61,12 @@ pub fn report(bench: &Bench) {
             bus.overruns,
             bus.timing_errors
         );
+        if bus.fifo_overflows != 0 {
+            println!(
+                "CAN{}   {} receive FIFO overflows",
+                channel as u8, bus.fifo_overflows
+            )
+        }
     }
     for i in 0..4 {
         if let Some(s) = p.i2c_activity(i)

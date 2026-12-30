@@ -20,6 +20,20 @@ fn identifier(f: Frame) -> u32 {
         f.id() << 18
     }
 }
+pub(super) fn store_frame(r: &mut Registers, p: u32, frame: Frame, stamp: u16, code: u32) {
+    let flags =
+        if frame.is_extended() { IDE | SRR } else { 0 } | if frame.is_remote() { RTR } else { 0 };
+    r.put(
+        p,
+        (code << 24) | flags | u32::from(frame.dlc()) << 16 | u32::from(stamp),
+    );
+    r.put(p + 4, identifier(frame));
+    if !frame.is_remote() {
+        for (j, &byte) in frame.data().iter().enumerate() {
+            r.set(p + 8 + j as u32, Width::Byte, u32::from(byte));
+        }
+    }
+}
 impl Port {
     pub(super) fn slot(&self, i: u32) -> u32 {
         self.base + 128 + i * 16
@@ -45,19 +59,7 @@ impl Port {
             stamp,
         } = w;
         let p = self.slot(index);
-        let flags = if frame.is_extended() { IDE | SRR } else { 0 }
-            | if frame.is_remote() { RTR } else { 0 };
-        let code = if overrun { OVERRUN } else { FULL };
-        r.put(
-            p,
-            (code << 24) | flags | u32::from(frame.dlc()) << 16 | u32::from(stamp),
-        );
-        r.put(p + 4, identifier(frame));
-        if !frame.is_remote() {
-            for (j, &byte) in frame.data().iter().enumerate() {
-                r.set(p + 8 + j as u32, Width::Byte, u32::from(byte));
-            }
-        }
+        store_frame(r, p, frame, stamp, if overrun { OVERRUN } else { FULL });
         self.serviced &= !(1u64 << index);
         self.flag(r, irq, index);
     }
@@ -72,8 +74,39 @@ impl Port {
             return Outcome::Inactive;
         }
         let mcr = r.word(self.base);
+        let first = if mcr & FIFO != 0 { 8 } else { 0 };
+        let hit = first == 8 && self.fifo_matches(r, frame);
+        if hit && !self.fifo_full() {
+            self.push_fifo(r, irq, frame, stamp);
+            return Outcome::Received;
+        }
+        // §18.4.8.1. Remote requests compare the complete identifier
+        // against a remote-answer mailbox, independent of RX masks.
+        // A FIFO match (even if lost) never requests an automatic reply.
+        if frame.is_remote() {
+            if hit {
+                self.flag(r, irq, 7);
+                return Outcome::FifoOverflow;
+            }
+            for i in first..=(mcr & 63) {
+                let p = self.slot(i);
+                let cs = r.word(p);
+                if cs >> 24 & 15 == 10
+                    && (cs & IDE != 0) == frame.is_extended()
+                    && self.frame(r, i).id() == frame.id()
+                {
+                    r.put(p, cs | 4 << 24);
+                    self.pending_tx |= 1u64 << i;
+                    self.last_match = Some(i as u8);
+                    self.request(self.last_rx_tick);
+                    return Outcome::ResponseQueued;
+                }
+            }
+            return Outcome::Unmatched;
+        }
+        // A full FIFO allows the remaining regular mailboxes to match.
         let mut candidate = None;
-        for i in 0..=(mcr & 63) {
+        for i in first..=(mcr & 63) {
             let p = self.slot(i);
             let cs = r.word(p);
             let code = cs >> 24 & 15;
@@ -97,10 +130,14 @@ impl Port {
             }
         }
         let Some((index, free)) = candidate else {
+            if hit {
+                self.flag(r, irq, 7);
+                return Outcome::FifoOverflow;
+            }
             return Outcome::Unmatched;
         };
         self.last_match = Some(index as u8);
-        if index == 0 && r.word(self.base + 4) & 0x20 != 0 {
+        if index == first && r.word(self.base + 4) & 0x20 != 0 {
             self.timer.set(0, self.last_rx_tick);
         }
         let arrival = Waiting {
@@ -155,7 +192,7 @@ impl Port {
         }
         self.pending_tx &= !bit;
         match cs >> 24 & 15 {
-            12 => {
+            12 | 14 => {
                 self.pending_tx |= bit;
                 self.request(now);
             }

@@ -36,6 +36,10 @@ pub enum Outcome {
     Received,
     Unmatched,
     Overrun,
+    /// Lost frame. FIFO was full and no regular mailbox matched.
+    FifoOverflow,
+    /// Exact remote match. Transmission still competes in arbitration.
+    ResponseQueued,
     Deferred,
     Inactive,
     RateMismatch,

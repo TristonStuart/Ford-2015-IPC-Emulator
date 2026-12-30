@@ -316,9 +316,7 @@ impl Peripherals {
             return Ok(());
         }
         if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
-            if !self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now) {
-                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
-            }
+            self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now);
             if a & 0x3fff < 8 {
                 self.sync_can_clocks(now)
             }

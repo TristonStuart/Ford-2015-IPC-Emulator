@@ -124,6 +124,7 @@ impl Machine {
     }
     pub fn receive(&mut self, f: Frame) -> bool {
         let accepted = self.board.mcu.receive(f, self.board.now);
+        self.board.schedule();
         self.received += u64::from(accepted);
         accepted
     }
@@ -167,7 +168,10 @@ impl Machine {
                 .filter(|e| {
                     matches!(
                         e.outcome,
-                        can::Outcome::Received | can::Outcome::Overrun | can::Outcome::Deferred
+                        can::Outcome::Received
+                            | can::Outcome::Overrun
+                            | can::Outcome::Deferred
+                            | can::Outcome::ResponseQueued
                     )
                 })
                 .count() as u64;

@@ -1,6 +1,7 @@
 //! Two independent FlexCAN engines, PXD10RM chapter 18. The controller
 //! owns masks, mailboxes and interrupt state. The wire owns arbitration
 //! between nodes, bit stuffing, serialization and intermission.
+mod fifo;
 mod mailbox;
 mod timing;
 use crate::{REFERENCE_HZ, interrupts::Interrupts, registers::Registers};
@@ -47,12 +48,14 @@ pub struct Statistics {
     pub overruns: u64,
     pub filtered: u64,
     pub timing_errors: u64,
+    pub fifo_overflows: u64,
 }
 #[derive(Clone)]
 pub(super) struct Port {
     channel: Channel,
     base: u32,
     wire: Wire,
+    fifo: fifo::ReceiveQueue,
     start: u64,
     timer: timing::Timer,
     pending_tx: u64,
@@ -69,6 +72,7 @@ impl Port {
         Self {
             channel,
             base: FIRST + 0x4000 * channel as u32,
+            fifo: Default::default(),
             wire: Wire::new(REFERENCE_HZ, 500_000),
             start: NEVER,
             timer: Default::default(),
@@ -93,7 +97,8 @@ impl Port {
         self.wire.set_rate(hz)
     }
     fn running(&self, r: &Registers) -> bool {
-        self.timer.rate != 0 && r.word(self.base) & (NOT_READY | FIFO) == 0
+        let mode = r.word(self.base);
+        self.timer.rate != 0 && mode & NOT_READY == 0 && (mode & FIFO == 0 || mode & 63 >= 7)
     }
     pub fn inject(&mut self, r: &mut Registers, irq: &mut Interrupts, f: Frame, now: u64) -> bool {
         self.last_rx_tick = now;
@@ -101,7 +106,7 @@ impl Port {
         self.record(result);
         matches!(
             result,
-            Outcome::Received | Outcome::Overrun | Outcome::Deferred
+            Outcome::Received | Outcome::Overrun | Outcome::Deferred | Outcome::ResponseQueued
         )
     }
     pub fn enqueue(&mut self, sender: Node, f: Frame, now: u64) {
@@ -167,7 +172,10 @@ impl Port {
             self.unlock(r, irq);
             return self.timer_value(a, w, now);
         }
-        if (128..0x480).contains(&offset) && a & 15 < 4 {
+        if (128..0x480).contains(&offset)
+            && a & 15 < 4
+            && (offset >= 0x100 || r.word(self.base) & FIFO == 0)
+        {
             self.lock(r, irq, (offset - 128) / 16);
         }
         r.read(a, w)
@@ -180,7 +188,7 @@ impl Port {
         w: Width,
         v: u32,
         now: u64,
-    ) -> bool {
+    ) {
         let p = a & !3;
         let shift = 8 * (4 - (a & 3) - w as u32);
         let bits = (v & w.mask()) << shift;
@@ -189,14 +197,9 @@ impl Port {
         let next = (old & !mask) | bits;
         match p - self.base {
             0 => {
-                // [UNIMPLEMENTED CAN-06] FIFO has a distinct filter table and
-                // entry layout. Do not accidentally treat it as 8 ordinary MBs.
-                if next & FIFO != 0 {
-                    return false;
-                }
                 // [MODEL CAN-02] Freeze, module disable and soft reset
                 // acknowledge synchronously, without clock crossing delay.
-                let mut ctl = next & 0xd0a7_333f;
+                let mut ctl = next & 0xf0a7_333f;
                 if bits & RESET != 0 {
                     ctl = (ctl & MDIS) | 0x5080_000f;
                     self.pending_tx = 0;
@@ -213,6 +216,9 @@ impl Port {
                     ctl |= NOT_READY | LOW_POWER
                 } else if ctl & (FREEZE | HALT) == (FREEZE | HALT) {
                     ctl |= NOT_READY | FREEZE_ACK
+                }
+                if (old ^ ctl) & FIFO != 0 {
+                    self.reassign_fifo(r, irq)
                 }
                 r.put(p, ctl);
             }
@@ -234,25 +240,33 @@ impl Port {
             }
             44 | 48 => {
                 r.put(p, old & !bits);
+                if p == self.base + 48
+                    && r.word(self.base) & FIFO != 0
+                    && old & bits & fifo::AVAILABLE != 0
+                {
+                    self.pop_fifo(r, irq)
+                }
                 self.sync_irq(r, irq);
             }
             offset @ 128..=0x47f => {
                 r.put(p, next);
-                if a & 15 == 0 {
+                if a & 15 == 0 && (offset >= 0x100 || r.word(self.base) & FIFO == 0) {
                     self.control_written(r, irq, (offset - 128) / 16, now);
                 }
             }
             _ => r.put(p, next),
         }
-        true
     }
     fn record(&mut self, outcome: Outcome) {
         match outcome {
-            Outcome::Received | Outcome::Deferred => self.stats.received += 1,
+            Outcome::Received | Outcome::Deferred | Outcome::ResponseQueued => {
+                self.stats.received += 1
+            }
             Outcome::Overrun => {
                 self.stats.received += 1;
                 self.stats.overruns += 1;
             }
+            Outcome::FifoOverflow => self.stats.fifo_overflows += 1,
             Outcome::Unmatched => self.stats.filtered += 1,
             Outcome::RateMismatch => self.stats.timing_errors += 1,
             Outcome::Sent | Outcome::Loopback => self.stats.transmitted += 1,
@@ -270,15 +284,25 @@ impl Port {
             Sender::Controller(i) => {
                 let p = self.slot(i.into());
                 let cs = r.word(p);
-                if cs >> 24 & 15 != 12 {
+                if i < 8 && r.word(self.base) & FIFO != 0 {
                     return Outcome::Inactive;
                 }
-                r.put(p, (cs & 0xf0ff0000) | 0x08000000 | u32::from(self.stamp));
+                // Table 18-6. Sending a remote request arms the same
+                // mailbox for reception. Answers return to code 10.
+                let next = match cs >> 24 & 15 {
+                    12 if tx.frame.is_remote() => 4,
+                    12 => 8,
+                    14 => 10,
+                    _ => return Outcome::Inactive,
+                };
+                r.put(p, (cs & 0xf0ff0000) | next << 24 | u32::from(self.stamp));
                 self.flag(r, irq, i.into());
                 if !loopback && tx.rate != self.timer.rate {
                     return Outcome::RateMismatch;
                 }
-                if loopback || r.word(self.base) & NO_SELF == 0 {
+                if (loopback || r.word(self.base) & NO_SELF == 0)
+                    && !(tx.frame.is_remote() && next == 10)
+                {
                     self.accept(r, irq, tx.frame, self.stamp);
                 }
                 if loopback {

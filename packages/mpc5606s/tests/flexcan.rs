@@ -1,6 +1,6 @@
 //! Peripheral tests use synthetic CAN data, with reset FIRC at 16 MHz.
 use can::{Channel::*, Frame, Node, Outcome};
-use e200::{FaultKind, Width::*};
+use e200::Width::*;
 use mpc5606s::{Coverage, Peripherals, ResetCause};
 const A: u32 = 0xfffc0000;
 const B: u32 = 0xfffc4000;
@@ -134,10 +134,9 @@ fn soft_reset_preserves_ctrl_and_mailbox_data_but_clears_events() {
     assert_eq!(m.peek_at(B + 8, Word, 4096), Some(0));
     assert_eq!(m.can_stats(Can1).rate, 0);
     assert!(!m.receive(Frame::new(7, &[]).unwrap(), 4096));
-    assert_eq!(
-        m.write(B, Word, 1 << 29, 4096).err().unwrap().kind,
-        FaultKind::UnsupportedRegister
-    );
+    // FIFO requires at least eight slots. An undersized MAXMB is inactive.
+    m.write(B, Word, 1 << 29, 4096).unwrap();
+    assert!(!m.receive(Frame::new(7, &[]).unwrap(), 4096));
 }
 #[test]
 fn clock_selection_prescale_freeze_and_link_rate_are_independent() {
