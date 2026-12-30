@@ -11,6 +11,14 @@ The controller owns 16 channel descriptors. The board supplies memory through th
 
 When embedding only `mpc5606s`, call `advance(now)` at the published deadline and poll `poll_dma(now)` until empty. Execute each returned `Beat` once, then call `complete_dma(result)` before polling again. The return type of `Peripherals::write` is now `Result<(), BusFault>`. Previous callers that performed the returned transfer synchronously need to move this work into their clock loop. The integrated `Machine` handles it for you.
 
+## Descriptor reload and channel links
+
+A major-loop transfer can set E_SG and supply a pointer in DLAST_SGA. The [reload path](../packages/mpc5606s/src/dma/reload.rs) uses eight word reads through the board bus. Payload writes and the old interrupt request precede the fetch. The controller installs the staged descriptor after the last read. A new START, an already pending request, or a major link then competes in arbitration. The pointer is never added as a destination adjustment.
+
+The [DMAES fields](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=484) distinguish a count error (NCE, `0x08`), misaligned successor (SGE, `0x04`) and a failed source read (SBE, `0x02`). Scatter alignment is checked at the major boundary. A minor link mismatch is checked when that link would be serviced. See [dynamic link coherency](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=525). After DONE, software must clear that flag before setting the link or scatter bit.
+
+[Ordered tests](../packages/mpc5606s/tests/dma.rs) cover cancellation, an invalid pointer, upper-layer errors, a checkpoint halfway through the descriptor, a major link and the final arbitration order. The [board test](../packages/ipc_core/tests/boot_paths.rs) executes synthetic guest stores into SRAM before loading the channel. DMA-06 identifies timing assumptions.
+
 ## I²C experiment
 
 Four master ports use prescaled nine-pulse byte intervals, interrupt status and separate DMA request lines. A transaction with an absent address gets a negative acknowledgement on the ninth clock. No external I²C chips have been identified on the physical board. The serial Microwire EEPROM is on its own GPIO connection.

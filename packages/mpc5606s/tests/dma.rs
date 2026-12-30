@@ -179,7 +179,7 @@ fn configuration_and_bus_errors_are_not_cpu_exceptions() {
     m.write(DMA + 26, Byte, 0x40, 0).unwrap();
     descriptor(&mut m, 0, 0, 0x200, 0, 1, 3);
     until(&mut m, 24);
-    assert_eq!(m.peek(DMA + 4, Word), Some(0x80000004));
+    assert_eq!(m.peek(DMA + 4, Word), Some(0x80000008));
     assert_eq!(m.peek(DMA + 44, Word), Some(1));
     assert_eq!(m.interrupt(), Some(10));
     assert_eq!(m.dma_count, 0);
@@ -311,4 +311,201 @@ fn mixed_width_cancel_never_leaves_a_partial_destination_group() {
             value: 0x10111213
         })
     )
+}
+
+const RELOAD: u32 = 0x40000100;
+fn link_first(m: &mut Peripherals, ptr: u32, csr: u32) {
+    descriptor(m, 0, 0x13, 0x200, 1, 1, csr);
+    write(m, TCD + 24, ptr);
+}
+fn next_descriptor(csr: u32) -> [u32; 8] {
+    [0x26, 1, 1, 0, 0x180, 0x10001, 0, 0x10000 | csr]
+}
+fn reload_word(m: &mut Peripherals, i: u32, value: u32) {
+    let at = 44 + 4 * u64::from(i);
+    assert_eq!(m.deadline(), at);
+    m.advance(at);
+    assert_eq!(
+        m.poll_dma(at),
+        Some(Beat::Read {
+            address: RELOAD + 4 * i,
+            width: Word
+        })
+    );
+    m.complete_dma(Ok(value)).unwrap();
+}
+#[test]
+fn scatter_reads_eight_words_before_installing_and_arbitrating_a_new_descriptor() {
+    let mut m = controller();
+    write(&mut m, DMA + 12, 1);
+    link_first(&mut m, RELOAD, 0x1b);
+    assert_eq!(
+        until(&mut m, 43),
+        [
+            Beat::Read {
+                address: 0x13,
+                width: Byte
+            },
+            Beat::Write {
+                address: 0x200,
+                width: Byte,
+                value: 0x13
+            },
+        ]
+    );
+    assert_eq!(m.peek(DMA + 36, Word), Some(0));
+    let words = next_descriptor(3);
+    for (i, value) in words.into_iter().enumerate() {
+        reload_word(&mut m, i as u32, value);
+        assert_eq!(m.peek(DMA + 36, Word), Some(1));
+        assert_eq!(m.peek(DMA + 12, Word), Some(0));
+        assert_eq!(m.peek(TCD, Word), Some(0x14));
+        assert_eq!(m.peek(TCD + 16, Word), Some(0x201));
+        assert_eq!(m.peek(TCD + 30, Half).unwrap() & 0xc0, 64);
+    }
+    assert_eq!(m.deadline(), 76);
+    assert!(until(&mut m, 76).is_empty());
+    assert_eq!(m.peek(TCD, Word), Some(0x26));
+    assert_eq!(m.peek(TCD + 30, Half), Some(0x83));
+    assert_eq!(m.dma_count, 1);
+    assert_eq!(m.deadline(), 84);
+    assert_eq!(
+        until(&mut m, 200),
+        [
+            Beat::Read {
+                address: 0x26,
+                width: Byte
+            },
+            Beat::Write {
+                address: 0x180,
+                width: Byte,
+                value: 0x26
+            },
+        ]
+    );
+    assert_eq!(m.dma_count, 2);
+    assert_eq!(m.peek(TCD + 30, Half), Some(0x82));
+    assert_eq!(m.deadline(), u64::MAX);
+}
+#[test]
+fn the_scatter_alignment_fault_happens_after_the_old_payload_not_on_channel_start() {
+    let mut m = controller();
+    m.write(DMA + 26, Byte, 0, 0).unwrap();
+    link_first(&mut m, RELOAD + 4, 0x11);
+    assert_eq!(until(&mut m, 43).len(), 2);
+    assert_eq!(m.peek(DMA + 4, Word), Some(0));
+    assert!(until(&mut m, 44).is_empty());
+    assert_eq!(m.interrupt(), Some(10));
+    assert_eq!(m.peek(DMA + 4, Word), Some(0x80000004));
+    assert_eq!(m.peek(TCD + 16, Word), Some(0x201));
+    assert_eq!(m.dma_count, 1);
+    assert_eq!(m.deadline(), u64::MAX);
+}
+#[test]
+fn dynamic_scatter_is_sampled_at_retirement_and_writes_after_done_cannot_relink() {
+    let mut m = controller();
+    link_first(&mut m, RELOAD, 1);
+    assert_eq!(until(&mut m, 28).len(), 2);
+    m.write(TCD + 30, Half, 0x10, 30).unwrap();
+    for (i, word) in next_descriptor(0).into_iter().enumerate() {
+        reload_word(&mut m, i as u32, word);
+    }
+    assert!(until(&mut m, 200).is_empty());
+    assert_eq!(m.peek(TCD, Word), Some(0x26));
+    assert_eq!(m.peek(TCD + 30, Half), Some(128));
+    m.write(TCD + 30, Half, 0x30, 201).unwrap();
+    assert_eq!(m.peek(TCD + 30, Half), Some(128));
+    m.write(DMA + 31, Byte, 0, 202).unwrap();
+    m.write(TCD + 30, Half, 0x30, 203).unwrap();
+    assert_eq!(m.peek(TCD + 30, Half), Some(0x30));
+}
+#[test]
+fn a_partial_descriptor_is_in_a_checkpoint_but_never_installed_after_a_bus_error() {
+    let mut m = controller();
+    link_first(&mut m, RELOAD, 0x11);
+    until(&mut m, 43);
+    let words = next_descriptor(0);
+    for (i, v) in words[..4].iter().enumerate() {
+        reload_word(&mut m, i as u32, *v)
+    }
+    let mut healthy = m.clone();
+    assert!(m.poll_dma(60).is_some());
+    m.complete_dma(Err(BusFault {
+        address: RELOAD + 16,
+        access: Access::Read,
+        width: Word,
+        kind: FaultKind::Unmapped,
+    }))
+    .unwrap();
+    assert_eq!(m.peek(DMA + 4, Word), Some(0x80000002));
+    assert_eq!(m.peek(TCD, Word), Some(0x14));
+    assert_eq!(m.deadline(), u64::MAX);
+    for (i, v) in words[4..].iter().enumerate() {
+        reload_word(&mut healthy, 4 + i as u32, *v)
+    }
+    assert!(until(&mut healthy, 76).is_empty());
+    assert_eq!(healthy.peek(TCD, Word), Some(0x26));
+    assert_eq!(healthy.peek(DMA + 4, Word), Some(0));
+}
+
+#[test]
+fn a_minor_link_mismatch_is_reported_only_after_the_first_minor_transfer() {
+    let mut m = controller();
+    descriptor(&mut m, 0, 0x11, 0x20, 1, 0x8202, 1);
+    m.write(TCD + 28, Half, 2, 0).unwrap();
+    assert_eq!(until(&mut m, 43).len(), 2);
+    assert_eq!(m.peek(DMA + 4, Word), Some(0));
+    assert!(until(&mut m, 44).is_empty());
+    assert_eq!(m.peek(DMA + 4, Word), Some(0x80000008));
+    assert_eq!(m.peek(TCD + 16, Word), Some(0x21));
+    assert_eq!(m.peek(TCD + 20, Half), Some(0x8201));
+}
+
+#[test]
+fn a_major_link_waits_until_the_reload_finishes_and_uses_the_original_target() {
+    let mut m = controller();
+    descriptor(&mut m, 1, 0x32, 0x43, 1, 1, 0);
+    link_first(&mut m, RELOAD, 0x131);
+    until(&mut m, 43);
+    for (i, word) in next_descriptor(0).into_iter().enumerate() {
+        reload_word(&mut m, i as u32, word);
+        assert_eq!(m.peek(TCD + 62, Half), Some(0));
+    }
+    assert!(until(&mut m, 76).is_empty());
+    assert_eq!(m.peek(TCD + 62, Half), Some(1));
+    assert_eq!(
+        until(&mut m, 200),
+        [
+            Beat::Read {
+                address: 0x32,
+                width: Byte
+            },
+            Beat::Write {
+                address: 0x43,
+                width: Byte,
+                value: 0x32
+            },
+        ]
+    );
+}
+
+#[test]
+fn descriptor_cancellation_finishes_a_group_or_reports_ecx() {
+    for (cmd, accepted) in [(1 << 17, true), (1 << 16, false)] {
+        let mut m = controller();
+        link_first(&mut m, RELOAD, 0x11);
+        until(&mut m, 43);
+        for (i, v) in next_descriptor(0).into_iter().enumerate() {
+            reload_word(&mut m, i as u32, v);
+            if i == 1 {
+                m.write(DMA, Word, cmd, 48).unwrap()
+            }
+        }
+        assert!(until(&mut m, 76).is_empty());
+        assert_eq!(m.peek(TCD, Word), Some(if accepted { 0x26 } else { 0x14 }));
+        assert_eq!(
+            m.peek(DMA + 4, Word),
+            Some(if accepted { 0 } else { 0x80010000 })
+        );
+    }
 }

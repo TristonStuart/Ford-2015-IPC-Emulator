@@ -1,12 +1,14 @@
 //! eDMA engine and request mux. PXD10RM chapters 13 and 15.
 //! The CPU schedules requests. The board services bus beats in time order.
 mod descriptor;
+mod reload;
 use crate::{
     interrupts::Interrupts,
     registers::{DMA, Registers, TCD},
 };
 use descriptor::{Job, iterations};
 use e200::{Access, BusFault, FaultKind, Width};
+use reload::Reload;
 const MUX: u32 = 0xfffdc000;
 const PRIORITY: u32 = DMA + 0x100;
 const ES: u32 = DMA + 4;
@@ -16,6 +18,10 @@ const INT: u32 = DMA + 36;
 const ERR: u32 = DMA + 44;
 const HRS: u32 = DMA + 52;
 const CSR_START: u32 = 1;
+const CSR_SCATTER: u32 = 16;
+const CSR_LINK: u32 = 32;
+const SCATTER_ERROR: u32 = 4;
+const COUNT_ERROR: u32 = 8;
 const CSR_ACTIVE: u32 = 64;
 const CANCEL: u32 = 1 << 17;
 const ERROR_CANCEL: u32 = 1 << 16;
@@ -50,6 +56,7 @@ impl Beat {
 #[derive(Clone)]
 pub(super) struct Engine {
     job: Option<Job>,
+    reload: Option<Reload>,
     pending: u32,
     previous: u8,
     lines: u64,
@@ -61,6 +68,7 @@ impl Default for Engine {
     fn default() -> Self {
         Self {
             job: None,
+            reload: None,
             pending: 0,
             previous: 15,
             lines: 0xff00_0000_0000_0000,
@@ -96,7 +104,7 @@ impl Engine {
         (self.pending | (r.word(ERQ) & r.word(HRS))) & !r.word(ERR) & 65535
     }
     fn schedule(&mut self, r: &Registers, now: u64) {
-        if self.job.is_some() {
+        if self.job.is_some() || self.reload.is_some() {
             return;
         }
         if r.word(DMA) & 32 != 0 || self.requests(r) == 0 {
@@ -163,6 +171,7 @@ impl Engine {
     }
     fn fail(&mut self, r: &mut Registers, irq: &mut Interrupts, ch: u8, error: u32, at: u64) {
         self.job = None;
+        self.reload = None;
         r.put(DMA, r.word(DMA) & !(CANCEL | ERROR_CANCEL));
         self.pending &= !(1 << ch);
         let a = descriptor(ch) + 30;
@@ -203,14 +212,14 @@ impl Engine {
             let ch = ((a - TCD) / 32) as u8;
             let csr = descriptor(ch) + 30;
             if a + w as u32 > csr {
-                let before = r.read(a, w);
                 let old = r.half(csr);
                 r.set(a, w, v);
-                let cfg =
+                let mut cfg =
                     (r.half(csr) & !(CSR_ACTIVE | CSR_DONE)) | (old & (CSR_ACTIVE | CSR_DONE));
-                if cfg & 16 != 0 {
-                    r.set(a, w, before);
-                    return false;
+                // PXD10RM 15.4.7.2. A late dynamic request cannot
+                // retroactively link a channel that already retired.
+                if old & CSR_DONE != 0 {
+                    cfg &= !(CSR_SCATTER | CSR_LINK);
                 }
                 r.set(csr, Width::Half, cfg);
                 if cfg & CSR_START != 0 {
@@ -286,7 +295,7 @@ impl Engine {
                     let old = r.word(p);
                     r.set(a, w, v);
                     let control = r.word(p);
-                    let request = if self.job.is_some() {
+                    let request = if self.job.is_some() || self.reload.is_some() {
                         (old | control) & (CANCEL | ERROR_CANCEL)
                     } else {
                         0
@@ -311,7 +320,19 @@ impl Engine {
         let last = iterations(job.citer) == 1;
         let half = iterations(job.citer) - 1 == iterations(job.biter) / 2;
         let ptr = descriptor(ch) + 30;
-        job.update(r, last);
+        // Minor-loop link consistency is checked when the link would
+        // be serviced, after the initial transfer (Table 15-3).
+        if !last && (job.citer ^ job.biter) & 0x8000 != 0 {
+            job.update(r, false, false);
+            self.fail(r, irq, ch, COUNT_ERROR, at);
+            return;
+        }
+        // PXD10RM 15.4.7.2. Link and scatter fields can change
+        // during the transfer. Sample both again on major completion.
+        let control = r.half(ptr);
+        let gather = last && control & CSR_SCATTER != 0;
+        let link = (last && control & CSR_LINK != 0).then_some(((control >> 8) & 63) as u8);
+        job.update(r, last, gather);
         let mut csr = (r.half(ptr) & !(CSR_ACTIVE | CSR_DONE | CSR_START))
             | if self.pending & (1 << ch) != 0 {
                 CSR_START
@@ -330,8 +351,25 @@ impl Engine {
             r.put(INT, r.word(INT) | (1 << ch));
             irq.raise(11 + u16::from(ch));
         }
-        if last && job.csr & 32 != 0 {
-            self.software(r, ((job.csr >> 8) & 15) as u8);
+        if link.is_some_and(|n| n >= 16) {
+            self.fail(r, irq, ch, COUNT_ERROR, at);
+            return;
+        }
+        if gather {
+            let address = r.word(descriptor(ch) + 24);
+            // SGE is checked only after the old major loop transferred
+            // its last payload. No read takes place on a bad pointer.
+            if !address.is_multiple_of(32) {
+                self.fail(r, irq, ch, SCATTER_ERROR, at);
+                return;
+            }
+            r.set(ptr, Width::Half, (csr & !CSR_DONE) | CSR_ACTIVE);
+            self.reload = Some(Reload::new(ch, address, link));
+            self.next = at;
+            return;
+        }
+        if let Some(target) = link {
+            self.software(r, target);
         }
         if !last && job.citer & 0x8000 != 0 {
             self.software(r, ((job.citer >> 9) & 15) as u8);
@@ -339,9 +377,36 @@ impl Engine {
         self.next = NEVER;
         self.schedule(r, at);
     }
+    fn finish_reload(&mut self, r: &mut Registers, irq: &mut Interrupts, at: u64) {
+        let reload = self.reload.take().unwrap();
+        let ch = reload.channel;
+        // [ASSUMPTION DMA-06] Treat the descriptor as one group for
+        // cancellation. ECX rejects it. CX lets the group complete.
+        let cancel = r.word(DMA) & (CANCEL | ERROR_CANCEL);
+        r.put(DMA, r.word(DMA) & !cancel);
+        if cancel & ERROR_CANCEL != 0 {
+            self.fail(r, irq, ch, ERROR_CANCEL, at);
+            return;
+        }
+        if reload.install(r, self.pending & (1 << ch) != 0) {
+            self.software(r, ch);
+        }
+        if let Some(link) = reload.link {
+            self.software(r, link);
+        }
+        self.next = NEVER;
+        self.schedule(r, at)
+    }
     pub fn poll(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) -> Option<Beat> {
         while self.next <= now && self.next != NEVER {
             let at = self.next;
+            if let Some(reload) = &self.reload {
+                if let Some(beat) = reload.beat() {
+                    return Some(beat);
+                }
+                self.finish_reload(r, irq, at);
+                continue;
+            }
             if let Some(job) = &self.job {
                 let cancel = r.word(DMA) & (CANCEL | ERROR_CANCEL);
                 // [MODEL DMA-05] Finish the staged operand group before
@@ -388,6 +453,23 @@ impl Engine {
             access: Access::Read,
             kind: FaultKind::UnsupportedDma,
         };
+        if let Some(reload) = &mut self.reload {
+            let beat = reload.beat().ok_or_else(invalid)?;
+            match result {
+                Ok(word) => {
+                    reload.accept(word);
+                    self.next = self.next.saturating_add(beat.cost());
+                }
+                Err(fault)
+                    if matches!(fault.kind, FaultKind::Unmapped | FaultKind::TransferError) =>
+                {
+                    let channel = reload.channel;
+                    self.fail(r, irq, channel, 2, self.next);
+                }
+                Err(fault) => return Err(fault),
+            }
+            return Ok(());
+        }
         let job = self.job.as_mut().ok_or_else(invalid)?;
         let beat = job.beat().ok_or_else(invalid)?;
         match result {

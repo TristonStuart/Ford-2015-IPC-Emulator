@@ -331,3 +331,39 @@ fn a_data_array_load_holds_the_cpu_while_external_wires_continue() {
     }
     assert_eq!(input.get(Slot::DataFlash), Some(raw.as_slice()));
 }
+
+#[test]
+fn dma_fetches_the_next_descriptor_from_guest_ram_using_board_reads() {
+    let mut ops = Vec::new();
+    let ram = 0x4000_0000;
+    let tcd = 0xfff4_5000;
+    let mut store = |a: u32, v: u32| {
+        ops.extend(literal(3, a));
+        ops.extend(literal(4, v));
+        ops.push(0x54830000);
+    };
+    store(ram, 0x55aa0000);
+    // The second descriptor is entirely populated by emulated CPU stores.
+    for (base, words) in [
+        (
+            ram + 0x100,
+            [ram + 1, 1, 1, 0, ram + 0x51, 0x10001, 0, 0x10001],
+        ),
+        (
+            tcd,
+            [ram, 1, 1, 0, ram + 0x50, 0x10001, ram + 0x100, 0x10011],
+        ),
+    ] {
+        for (i, word) in words.into_iter().enumerate() {
+            store(base + 4 * i as u32, word)
+        }
+    }
+    ops.push(0xe8000000);
+    let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
+    m.run(150).unwrap();
+    assert_eq!(m.board().peek(ram + 0x50, Width::Half), Some(0x55aa));
+    assert_eq!(m.board().peripherals().dma_count, 2);
+    assert_eq!(m.board().peek(tcd + 30, Width::Half), Some(0x80));
+    assert_eq!(m.exceptions(), 0);
+    assert!(m.board().peripherals().unmodeled.is_empty());
+}

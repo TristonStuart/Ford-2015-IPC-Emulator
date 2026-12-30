@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Linked DMA descriptors
+
+The eDMA engine now [reads successor descriptors](dma.md#descriptor-reload-and-channel-links) over the guest bus and samples dynamic links at completion. The byte-count error was previously recorded as SGE. The status now distinguishes NCE from an unaligned scatter/gather address. A synthetic VLE program wrote its second TCD into SRAM and both transfers completed. The 293 passing tests include interrupt ordering, mid-reload restore, abort, late configuration and independent error paths.
+
 ## 2026-12-30 · Recover sustained real-time performance
 
 The release build keeps the board clock, interrupt check, fetch, optional timing and execution calls together in the interpreter loop. Compared the [30-second driving workload](performance.md#sustained-driving-through-the-session-protocol) against `ad36823`. The session rate went from 0.92× to 1.08× for Core, 1.03× to 1.18× for Board and 2.57× to 3.24× for Fixed. The complete replies matched per timing profile. A larger cache and a different memory representation did not establish a consistent gain and were left out. No change to instruction costs or background devices.

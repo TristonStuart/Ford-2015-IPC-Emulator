@@ -98,11 +98,10 @@ impl Job {
             || !bytes.is_multiple_of(group)
             || iterations(citer) == 0
             || iterations(biter) == 0
-            || (citer ^ biter) & 0x8000 != 0
             || (citer & 0x8000 != 0 && (citer >> 9) & 63 >= 16)
             || (csr & 32 != 0 && (csr >> 8) & 63 >= 16)
         {
-            error |= 4;
+            error |= super::COUNT_ERROR;
         }
         if error != 0 {
             return Err(error);
@@ -159,14 +158,17 @@ impl Job {
             }
         }
     }
-    pub fn update(&mut self, r: &mut Registers, last: bool) {
+    pub fn update(&mut self, r: &mut Registers, last: bool, gather: bool) {
         let p = descriptor(self.channel);
         let source = if last {
             r.word(p + 12) as i32
         } else {
             self.src.offset
         };
-        let dest = if last {
+        // DLAST_SGA is a descriptor pointer during a reload.
+        let dest = if gather {
+            0
+        } else if last {
             r.word(p + 24) as i32
         } else {
             self.dst.offset
