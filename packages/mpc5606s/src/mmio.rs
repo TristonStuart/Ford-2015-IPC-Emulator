@@ -3,6 +3,13 @@
 use super::*;
 use e200::{Access, FaultKind};
 
+/// Result and scheduling hint for a board that caches device deadlines.
+/// The hint also applies when the transfer stopped or is waiting.
+pub struct DeviceRead {
+    pub value: Result<u32, BusFault>,
+    pub refresh_deadline: bool,
+}
+
 impl Peripherals {
     pub const fn data_flash_address(a: u32) -> bool {
         matches!(FlashBank::for_address(a), Some(FlashBank::Data))
@@ -209,7 +216,29 @@ impl Peripherals {
         }
     }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
+        self.read_scheduled(a, w, now).value
+    }
+    /// Like read(), with an indication to recalculate the next event.
+    /// Keep each hint beside the operation that can change a deadline.
+    /// The board does not need a second copy of this register map.
+    pub fn read_scheduled(&mut self, a: u32, w: Width, now: u64) -> DeviceRead {
+        let mut refresh_deadline = false;
+        let value = self.read_device(a, w, now, &mut refresh_deadline);
+        DeviceRead {
+            value,
+            refresh_deadline,
+        }
+    }
+
+    fn read_device(
+        &mut self,
+        a: u32,
+        w: Width,
+        now: u64,
+        refresh: &mut bool,
+    ) -> Result<u32, BusFault> {
         if let Some(bank) = FlashBank::for_address(a) {
+            *refresh = self.flash.active == Some(bank);
             return self.read_flash(bank, a, w, Access::Read, now);
         }
         if a == ecsm::MIR && w == Width::Byte {
@@ -262,6 +291,8 @@ impl Peripherals {
             });
         }
         if (adc::BASE..adc::BASE + 0x4000).contains(&a) && adc::handles(a, w) {
+            // Both result banks can withdraw a read-clear DMA request.
+            *refresh = adc::data(a);
             let value = self.adc.read(&mut self.r, a);
             self.sync_adc_dma(self.clocks.domain.at(now));
             return Ok(value);
@@ -305,6 +336,7 @@ impl Peripherals {
             let value = self.r.read(a, w);
             if a & 0x3fff == 4 {
                 let at = self.clocks.domain.at(now);
+                *refresh = true;
                 self.i2c[i].receive(&mut self.r, i, self.gates[gates::I2C[i]].at(at));
                 self.sync_i2c(i, at);
             }
@@ -323,6 +355,7 @@ impl Peripherals {
         }
         if let Some(i) = spi::index(a, w) {
             if a & 0x3fff == 56 {
+                *refresh = true;
                 let value = self.spi[i].pop(&mut self.r, i);
                 self.sync_spi(i, self.clocks.domain.at(now));
                 return Ok(value);

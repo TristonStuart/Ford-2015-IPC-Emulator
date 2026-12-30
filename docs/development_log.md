@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Read side effects and cached deadlines
+
+[Device reads](dma.md#device-reads-and-the-next-deadline) can now report a required schedule refresh at the actual dispatch site. The board no longer duplicates a list of active addresses. The ADC regression failed on external channel 64 before this change. The peripheral withdrew its grant at tick 104, but the board retained the old tick 112 wake-up. No spurious data beat was observed. Both channel groups now drop the obsolete deadline. The hint also covers I²C data, DSPI pops and reads from an active flash bank.
+
+422 tests passed including the board deadline regression, pending flash and existing DMA tests. Earlier unmodified read callers can continue using the original API.
+
 ## 2026-12-30 · PIT-driven ADC and clock boundary ordering
 
 Added [normal conversions started by PIT](sensors.md#timer-starts), with a provisional channel choice and pulse width. The scheduler accounts for the conversion already in flight, the timer and periodic DMA grants at their respective boundaries. A failing [clock gate test](../packages/mpc5606s/tests/gates.rs) exposed an old pulse entering the ADC after its clock was re-enabled. Work before a mode transition now runs under the old device gates.

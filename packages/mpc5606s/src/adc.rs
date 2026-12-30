@@ -66,7 +66,7 @@ pub(super) fn initialize(r: &mut Registers) {
 fn supported(index: u32) -> bool {
     index < 40 && AVAILABLE & (1 << index) != 0
 }
-fn data(a: u32) -> bool {
+pub(super) fn data(a: u32) -> bool {
     (DATA..=DATA + 39 * 4).contains(&a) && supported((a - DATA) / 4)
 }
 pub(super) fn handles(a: u32, w: Width) -> bool {

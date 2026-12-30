@@ -50,6 +50,7 @@ pub type DataFlashActivity = FlashActivity;
 pub type DataFlashPhase = FlashPhase;
 pub use flash::timing::ReadBuffers;
 pub use flexcan::{BusOffHistory, Statistics as CanStatistics};
+pub use mmio::DeviceRead;
 pub use mode_entry::ClockPhase;
 pub use quadspi::Statistics as QuadSpiStatistics;
 pub use quadspi::ahb::{

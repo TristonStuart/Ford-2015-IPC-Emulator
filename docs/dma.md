@@ -11,6 +11,12 @@ The controller owns 16 channel descriptors. The board supplies memory through th
 
 When embedding only `mpc5606s`, call `advance(now)` at the published deadline and poll `poll_dma(now)` until empty. Execute each returned `Beat` once, then call `complete_dma(result)` before polling again. The return type of `Peripherals::write` is now `Result<(), BusFault>`. Previous callers that performed the returned transfer synchronously need to move this work into their clock loop. The integrated `Machine` handles it for you.
 
+### Device reads and the next deadline
+
+A host using a cached event deadline can use [`Peripherals::read_scheduled`](../packages/mpc5606s/src/mmio.rs). It performs the read once. Inspect `value` for the bus result and refresh the deadline when `refresh_deadline` is set, including after a held access. The regular `read` method is still available when the caller already recalculates the deadline after each operation.
+
+The [board](../packages/ipc_core/src/fr33/mod.rs) uses this signal for both ADC result groups, SPI FIFO pops, I²C data reads and accesses to an active flash bank. The hint is conservative. An empty FIFO read can request a refresh even when no event was canceled. [The board regression](../packages/ipc_core/src/fr33/deadlines.rs) reads a completed ADC result at tick 104 before DMA arbitration at tick 112. With read-to-clear enabled the obsolete arbitration deadline disappears immediately. A debugger peek leaves it intact.
+
 ## Descriptor reload and channel links
 
 A major-loop transfer can set E_SG and supply a pointer in DLAST_SGA. The [reload path](../packages/mpc5606s/src/dma/reload.rs) uses eight word reads through the board bus. Payload writes and the old interrupt request precede the fetch. The controller installs the staged descriptor after the last read. A new START, an already pending request, or a major link then competes in arbitration. The pointer is never added as a destination adjustment.

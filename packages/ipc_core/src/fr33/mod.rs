@@ -1,4 +1,6 @@
 //! FR33 board wiring. All inputs are explicit, including unknown register handling.
+#[cfg(test)]
+mod deadlines;
 pub mod eeprom;
 mod lighting;
 pub use lighting::{FaceLight, Lighting};
@@ -247,19 +249,14 @@ impl Bus for Board {
             });
         }
         if Peripherals::mapped(a) || FlashBank::for_address(a).is_some() {
-            let result = self.mcu.read(a, w, self.now);
-            if Peripherals::data_flash_address(a) {
-                if result.is_ok() {
-                    self.data_reads += 1;
-                }
-                self.schedule();
-            } else if (a < images::PROGRAM_SIZE as u32 && self.mcu.modifying_bank().is_some())
-                || ((0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4)
-                || (0xffe00180..=0xffe001c0).contains(&a)
-            {
+            let read = self.mcu.read_scheduled(a, w, self.now);
+            if Peripherals::data_flash_address(a) && read.value.is_ok() {
+                self.data_reads += 1;
+            }
+            if read.refresh_deadline {
                 self.schedule();
             }
-            return result;
+            return read.value;
         }
         if let Some(value) = self.mcu.serial_window(a, w) {
             return Ok(value);
