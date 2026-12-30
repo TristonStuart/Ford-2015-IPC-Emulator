@@ -11,7 +11,8 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | obdx_ft | can | [Virtual FT serial API](adapter.md) |
 | vehicle | can | [Vehicle, Button](../packages/vehicle/src/lib.rs) · [RampTarget](../packages/vehicle/src/drive.rs) |
 | display | none | [Scanout, Framebuffer, render](../packages/display/src/lib.rs) |
-| mpc5606s | e200, can, i2c_bus | [Peripherals, Coverage, ClockConfig, ResetCause](../packages/mpc5606s/src/lib.rs) |
+| serial_nor | none | [Device, Page, Timing](../packages/serial_nor/src/lib.rs) · [external flash model](quadspi.md#external-array-and-write-timing) |
+| mpc5606s | e200, can, i2c_bus, serial_nor | [Peripherals, Coverage, ClockConfig, ResetCause](../packages/mpc5606s/src/lib.rs) |
 | ipc_core | images, e200, can, i2c_bus, mpc5606s, display | [Machine, Event](../packages/ipc_core/src/machine.rs) |
 | debugger | e200 | [Trace](../packages/debugger/src/lib.rs), [Control, Target, Position](../packages/debugger/src/stops.rs) |
 | full_emulator | obdx_ft, images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |

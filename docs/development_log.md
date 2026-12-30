@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · External graphics chip and transmit FIFO
+
+Added the independently reusable [serial_nor package](../packages/serial_nor/src/lib.rs). The [QuadSPI transmit engine](../packages/mpc5606s/src/quadspi/tx.rs) now separates a completed serial transaction from an external array pulse. A chip-select edge can leave a change pending through a controller reset. An incomplete transfer or starved FIFO leaves the page uncommitted in this model. NOR-01 through NOR-04 record the assumed part behavior. Device identity, exact timing and the effect of removing supply remain unverified.
+
+401 tests passed, including a VLE test where CPU loads, display reads and debugger peeks saw one committed word and a prior checkpoint preserved the earlier view. Status, wrap, protection defaults, overflow, underrun, sector boundaries and reset ordering use synthetic inputs. The five earlier reference images and traces matched. Across all three timing policies the original first-screen workload performed one explicit status read and no external modification. The native app passed the extended input, event, lighting, drive, standby and serial tests. The CLI replay reproduced all 3,681 recorded events.
+
 ## 2026-12-30 · Reusable event history
 
 Added a [generic timestamped history](../packages/debugger/src/timeline.rs), the [bench observer](../full_emulator/src/events.rs), desktop **Processor → Events**, session metadata and retained CSV exports. This view separates the device tick, the observation boundary and a faulting instruction. A report never performs a peripheral bus read. See [coverage and usage](debugger.md#event-history).

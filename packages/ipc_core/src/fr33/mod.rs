@@ -39,7 +39,7 @@ impl Board {
             timed_graphics: false,
         };
         assert!(b.mcu.initialize_code_flash(Memory::initial_program(input)));
-        b.mcu.attach_graphics(b.mem.graphics());
+        assert!(b.mcu.attach_graphics(Memory::graphics(input)));
         if let Some(bytes) = input.get(Slot::DataFlash) {
             b.mcu
                 .initialize_data_flash(bytes.try_into().expect("validated data flash length"));
@@ -69,7 +69,16 @@ impl Board {
             self.mcu.drive_pin(pin, true)
         }
     }
+    fn graphics_bytes(&self, a: u32) -> Option<&[u8]> {
+        self.mcu
+            .graphics_device()
+            .committed()
+            .get((a - 0x8000_0000) as usize..)
+    }
     pub fn peek(&self, address: u32, width: Width) -> Option<u32> {
+        if (0x8000_0000..=0x80ff_ffff).contains(&address) {
+            return Memory::value(self.graphics_bytes(address)?, width);
+        }
         if address >= BOOT_WINDOW_BASE {
             return self.mem.peek(address, width);
         }
@@ -189,12 +198,16 @@ impl Board {
             self.schedule();
             result?;
         }
-        let value = self.mem.peek(a, w).ok_or(BusFault {
-            address: a,
-            width: w,
-            access: Access::Read,
-            kind: FaultKind::Unmapped,
-        })?;
+        self.mcu.observe_graphics_read();
+        let value = self
+            .graphics_bytes(a)
+            .and_then(|bytes| Memory::value(bytes, w))
+            .ok_or(BusFault {
+                address: a,
+                width: w,
+                access: Access::Read,
+                kind: FaultKind::Unmapped,
+            })?;
         self.graphics_reads += 1;
         Ok(value)
     }
@@ -302,6 +315,9 @@ impl display::Scanout for Board {
         }
         if (0x00800000..=0x0080ffff).contains(&address) {
             return self.mcu.data_flash().get((address - 0x00800000) as usize..);
+        }
+        if (0x8000_0000..=0x80ff_ffff).contains(&address) {
+            return self.graphics_bytes(address);
         }
         self.mem.region(address)
     }

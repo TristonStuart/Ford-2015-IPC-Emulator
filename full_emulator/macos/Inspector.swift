@@ -136,6 +136,17 @@ struct Inspector: View {
                 }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
                  .help("Mapped graphics reads   CPU \(r["gfxCpuReads"])   DMA \(r["gfxDmaReads"])\nWait ticks   CPU \(r["gfxCpuTicks"])   DMA \(r["gfxDmaTicks"])")
             }
+            if r["norStatus"] != 0 || r["norPrograms"] + r["norErases"] + r["norIgnored"] > 0
+                || r["qspiUnderruns"] + r["qspiRejected"] + r["qspiBusyReads"] > 0 {
+                HStack(spacing: 13) {
+                    Text("Graphics  " + (r.fields["norPhase"] ?? "Idle"))
+                    Text("P / E  \(r["norPrograms"]) / \(r["norErases"])")
+                    Text("Ignored  \(r["norIgnored"])")
+                    Text("Underruns  \(r["qspiUnderruns"])")
+                    Text("Changed bytes  \(r["norChanges"])")
+                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+                 .help("Command status \(r["norStatus"])  ·  Rejected TX words \(r["qspiRejected"])  ·  Reads during a pulse \(r["qspiBusyReads"])")
+            }
             if r["qspiOverflow"] != 0 || r["qspiDma"] != 0 {
                 Text("QuadSPI  \(r["qspiBytes"]) bytes received    DMA pops \(r["qspiDma"])    Overflows \(r["qspiOverflow"])")
                     .font(.system(size: 11, design: .monospaced))

@@ -13,3 +13,4 @@ workspace = true
 e200 = { path = "../e200" }
 can = { path = "../can" }
 i2c_bus = { path = "../i2c_bus" }
+serial_nor = { path = "../serial_nor" }

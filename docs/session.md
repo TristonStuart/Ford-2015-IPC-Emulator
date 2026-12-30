@@ -62,6 +62,8 @@ When `armed` is present its value names the pending condition. When `stopped` is
 
 [QuadSPI](quadspi.md) activity appears as `qspiCommands`, `qspiDone`, `qspiBytes`, `qspiBuffered` and `qspiPending`. `qspiCpu` and `qspiDma` count words removed by flag writes and DMA. `qspiOverflow` and `qspiInterrupted` are separate from successful completion. `qspiOpcode` is absent until the first accepted instruction.
 
+For the [external graphics array](quadspi.md#external-array-and-write-timing), `norPhase` identifies the pulse, `norDue` gives its absolute deadline or zero, and `norStatus` contains the BUSY and WEL bits. `norPrograms`, `norErases` and `norIgnored` count completed and ignored chip commands. `norChanges` counts changed bytes over time. `norChanged` is the last change tick, if any. `qspiTxBytes` is FIFO occupancy. `qspiUnderruns`, `qspiRejected` and `qspiBusyReads` identify starvation, rejected words and overlapping reads. Command completion and chip completion are separate.
+
 With Board timing the [graphics bus](quadspi.md#memory-mapped-bursts) reports `gfxBursts`, `gfxDone`, `gfxReplaced`, `gfxWords` and `gfxHits`. `gfxReady` and `gfxPending` count bytes in the current burst. `gfxCpuReads`, `gfxCpuWaits`, `gfxCpuTicks` and the corresponding `gfxDma` fields split completed reads, held requests and elapsed reference ticks by master. `busClockStopped` identifies a CPU read waiting on an unclocked peripheral without a scheduled clock transition. A time budget can advance external devices in this state.
 
 The `region` label describes the current PC. `dflashReads` and `graphicsReads` report successful CPU and DMA reads. With `--trace-regions`, `attemptsN`, `retiredN` and `entriesN` are cumulative. Indices 0 through 4 denote PBL, application, SRAM, other addresses and the MCU boot window in that order. See [boot cases](boot_cases.md).
@@ -82,7 +84,7 @@ The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [s
 
 The header carries reference ticks, retirements, PC, MSR, link, stack, clocks, exception and reset counters, two bus summaries, signal and chip state. Motor indices 0–3 are speed, fuel, temperature and tach. `m0` is mechanical displacement in phase units, `a0` and `b0` are signed winding duties, and `u0` counts applied vectors. Lamp bits follow [the board pin list](../packages/ipc_core/src/fr33/outputs.rs). CAN rows contain end tick, channel, sender, hex ID, format, DLC, data, result and mailbox (−1 if none). Packets drain the observer log. Use short slices for interactive sessions to bound host memory and latency.
 
-See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint keeps independent device state in memory. Code and internal data flash share committed bytes until a write. External graphics storage is immutable. Checkpoints include controller phases, pending writes and scheduled deadlines.
+See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint keeps independent device state in memory. Code and internal data flash share committed bytes until a write. The external graphics image also uses copy-on-write storage and tracks its own chip deadline. Checkpoints include controller phases, pending writes and scheduled deadlines.
 
 ### Adapter bytes
 

@@ -143,6 +143,26 @@ impl Runtime {
             )?;
         }
         let q = p.quadspi_activity();
+        let nor = p.graphics_device();
+        let chip_stats = nor.activity();
+        write!(
+            header,
+            " norPhase={} norStatus={} norDue={} norPrograms={} norErases={} norIgnored={} norChanges={} qspiTxBytes={} qspiUnderruns={} qspiRejected={} qspiBusyReads={}",
+            nor.phase().name(),
+            nor.status(),
+            nor.deadline().unwrap_or(0),
+            chip_stats.programs,
+            chip_stats.erases,
+            chip_stats.ignored,
+            chip_stats.changed_bytes,
+            q.tx_buffered,
+            q.underruns,
+            q.rejected_tx_words,
+            q.busy_reads
+        )?;
+        if let Some(tick) = chip_stats.last_change {
+            write!(header, " norChanged={tick}")?
+        }
         write!(
             header,
             " qspiCommands={} qspiDone={} qspiBytes={} qspiBuffered={} qspiPending={} qspiCpu={} qspiDma={} qspiOverflow={} qspiInterrupted={}",

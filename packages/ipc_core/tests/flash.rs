@@ -396,3 +396,48 @@ fn direct_graphics_stores_in_serial_mode_take_the_guest_bus_error_path() {
     );
     assert_eq!(m.board().peek(0x80000004, Width::Word), Some(0x04050607));
 }
+
+#[test]
+fn the_cpu_display_and_earlier_checkpoint_have_consistent_views_of_external_flash() {
+    use display::Scanout;
+    let mut ops = Vec::new();
+    let q = 0xfffa8000;
+    let a = 0x8000_0040;
+    for (reg, v) in [
+        (0xc3fd_c080, 8),
+        (0xc3fd_c004, 0x3000_5af0),
+        (0xc3fd_c004, 0x3000_a50f),
+        (q, 0x88),
+        (q + 0x104, 6),
+        (q + 0x100, a),
+        (q + 0x154, 0x11223344),
+        (q + 0x104, 4 << 16 | 2),
+    ] {
+        store(&mut ops, reg, v)
+    }
+    let issued = ops.len() as u64;
+    ops.extend(literal(3, a));
+    ops.extend(std::iter::repeat_n(0x1800d000, 3000));
+    ops.extend([0x50a30000, 0xe8000000]);
+    let mut input = program(&ops, 8);
+    let raw = vec![0xff; images::DATA_SIZE - 16];
+    input.put(Slot::Graphics, &raw).unwrap();
+    let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    m.run(issued + 20).unwrap();
+    let mut fork = m.clone();
+    assert_eq!(m.board().peripherals().graphics_device().status(), 3);
+    assert_eq!(&m.board().pixels(a).unwrap()[..4], &[0xff; 4]);
+    m.run(3000).unwrap();
+    assert_eq!(m.regs().gpr[5], 0x11223344);
+    assert_eq!(m.board().peek(a, Width::Word), Some(0x11223344));
+    assert_eq!(
+        &m.board().pixels(a).unwrap()[..4],
+        &[0x11, 0x22, 0x33, 0x44]
+    );
+    assert_eq!(m.board().peek(0x80ff_fffc, Width::Word), Some(u32::MAX));
+    assert_eq!(fork.board().peek(a, Width::Word), Some(u32::MAX));
+    fork.functional_reset();
+    fork.run(3000).unwrap();
+    assert_eq!(fork.board().peek(a, Width::Word), Some(0x11223344));
+    assert_eq!(input.get(Slot::Graphics), Some(raw.as_slice()));
+}

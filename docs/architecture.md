@@ -8,7 +8,8 @@ full_emulator
     │
     └─ ipc_core::Machine
           ├─ e200::Processor ↔ fr33::Board through e200::Bus
-          │                   ├─ program, SRAM, graphics, data flash
+          │                   ├─ program, SRAM, internal data flash
+          │                   ├─ QuadSPI ↔ serial_nor (external graphics)
           │                   ├─ serial pins ↔ external EEPROM
           │                   ├─ auxiliary clocks → eMIOS → SIUL and SGL
           │                   └─ mpc5606s::Peripherals ↔ can::Frame

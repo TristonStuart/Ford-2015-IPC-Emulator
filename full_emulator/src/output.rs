@@ -106,6 +106,29 @@ pub fn report(bench: &Bench) {
             q.interrupted
         );
     }
+    let nor = p.graphics_device();
+    let stats = nor.activity();
+    if stats != Default::default()
+        || nor.status() != 0
+        || q.tx_buffered != 0
+        || q.underruns != 0
+        || q.busy_reads != 0
+        || q.rejected_tx_words != 0
+    {
+        println!(
+            "NOR    {}   status {:#04x}   {} programs   {} erases   {} ignored   {} changed bytes",
+            nor.phase().name(),
+            nor.status(),
+            stats.programs,
+            stats.erases,
+            stats.ignored,
+            stats.changed_bytes
+        );
+        println!(
+            "QSPI   {} TX bytes buffered   {} underruns   {} rejected words   {} reads during pulse",
+            q.tx_buffered, q.underruns, q.rejected_tx_words, q.busy_reads
+        );
+    }
     let gfx = p.graphics_activity();
     if gfx.bursts != 0 || gfx.cpu.waits != 0 || gfx.dma.waits != 0 {
         println!(

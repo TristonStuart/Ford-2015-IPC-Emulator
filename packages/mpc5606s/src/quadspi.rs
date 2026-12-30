@@ -3,6 +3,7 @@
 pub(super) mod ahb;
 mod rx;
 mod transfer;
+mod tx;
 use crate::{
     REFERENCE_HZ,
     clocks::{ClockConfig, PLL1},
@@ -32,6 +33,10 @@ pub struct Statistics {
     pub drained: u64,
     pub dma_drained: u64,
     pub overflows: u64,
+    pub underruns: u64,
+    pub tx_buffered: u8,
+    pub rejected_tx_words: u64,
+    pub busy_reads: u64,
     pub interrupted: u64,
     pub last_opcode: Option<u8>,
     pub pending: u16,
@@ -42,7 +47,9 @@ const NEVER: u64 = u64::MAX;
 
 #[derive(Clone)]
 pub(super) struct Flash {
-    graphics: Option<Arc<[u8]>>,
+    pub(super) device: serial_nor::Device,
+    tx: tx::Buffer,
+    outgoing: Option<tx::Send>,
     pub due: u64,
     transfer: Option<Transfer>,
     rx: rx::Buffer,
@@ -55,7 +62,9 @@ impl Default for Flash {
         // [ASSUMPTION QSPI-02] Provisional second status byte with QE set.
         // It is visible only after a serial status command completes.
         Self {
-            graphics: None,
+            device: serial_nor::Device::blank(serial_nor::Timing::nominal(REFERENCE_HZ)),
+            tx: Default::default(),
+            outgoing: None,
             due: NEVER,
             transfer: None,
             rx: Default::default(),
@@ -66,10 +75,7 @@ impl Default for Flash {
     }
 }
 pub(super) fn handles(a: u32, w: Width) -> bool {
-    a >= BASE
-        && w == Width::Word
-        && a & 3 == 0
-        && matches!(a-BASE,0x100..=0x148|0x150|0x158..=0x164)
+    a >= BASE && w == Width::Word && a & 3 == 0 && matches!(a-BASE,0x100..=0x148|0x150..=0x164)
 }
 pub(super) fn initialize(r: &mut Registers) {
     r.put(BASE + 0x158, 0x403);
@@ -93,23 +99,30 @@ fn source(r: &Registers, profile: ClockConfig, sys: u32) -> u32 {
     }
 }
 impl Flash {
-    pub fn attach(&mut self, bytes: Arc<[u8]>) {
-        self.graphics = Some(bytes);
+    pub fn attach(&mut self, bytes: Arc<[u8]>) -> bool {
+        if self.transfer.is_some() || self.outgoing.is_some() || self.ahb.active() {
+            return false;
+        }
+        self.device.attach(bytes)
     }
     pub fn stats(&self) -> Statistics {
         Statistics {
-            pending: self.transfer.map_or(0, |t| t.remaining),
+            pending: self.transfer.map_or_else(
+                || self.outgoing.as_ref().map_or(0, |s| s.remaining),
+                |t| t.remaining,
+            ),
+            tx_buffered: self.tx.bytes(),
             buffered: self.rx.len(),
             ..self.stats
         }
     }
     pub fn reset(&mut self) {
-        if self.transfer.is_some() {
+        if self.transfer.is_some() || self.outgoing.is_some() {
             self.stats.interrupted += 1
         }
         self.ahb.invalidate();
         *self = Self {
-            graphics: self.graphics.take(),
+            device: self.device.clone(),
             ahb: std::mem::take(&mut self.ahb),
             stats: self.stats,
             status2: self.status2,
@@ -142,7 +155,7 @@ impl Flash {
         self.ahb.stats()
     }
     pub fn mapped_held(&self, master: ahb::Master) -> bool {
-        self.transfer.is_some() || self.ahb.held(master)
+        self.transfer.is_some() || self.outgoing.is_some() || self.ahb.held(master)
     }
     pub fn request(
         &mut self,
@@ -156,7 +169,7 @@ impl Flash {
         if !active(r) || r.word(BASE) & 0x78 != 8 {
             return Err(e200::FaultKind::UnsupportedRegister);
         }
-        if self.transfer.is_some() {
+        if self.transfer.is_some() || self.outgoing.is_some() {
             // An in-flight register command owns the serial clock.
             return Err(e200::FaultKind::WaitState);
         }
@@ -186,19 +199,22 @@ impl Flash {
         Some(value)
     }
     pub fn read(&self, r: &Registers, a: u32) -> u32 {
-        if a == FLAGS && !active(r) {
+        if a == BASE + 0x154 || a == FLAGS && !active(r) {
             0
         } else {
             r.word(a)
         }
     }
     pub fn configure(&mut self, r: &mut Registers, v: u32) {
+        if v & 0x800 != 0 || !active(r) {
+            self.tx.clear(r)
+        }
         if v & 0x400 != 0 || !active(r) {
             self.rx.clear(r)
         }
         if !active(r) {
             self.ahb.reset(r);
-            if self.transfer.take().is_some() {
+            if self.transfer.take().is_some() || self.outgoing.take().is_some() {
                 self.stats.interrupted += 1
             }
             self.due = NEVER;
@@ -235,27 +251,31 @@ impl Flash {
                     return true;
                 }
                 // [UNIMPLEMENTED QSPI-03] Other devices and operations
-                // are host model gaps. Do not synthesize an ID or a
-                // successful modification of the graphics image.
+                // are host model gaps. Do not invent a part ID or
+                // acknowledge an unsupported chip operation.
                 if r.word(BASE) & 0x78 != 8 {
                     return false;
                 }
-                let Some(transfer) = Transfer::read(
-                    v,
-                    r.word(BASE + 0x100),
-                    self.status2 & 2 != 0,
-                    now,
-                    source(r, profile, sys),
-                    r.word(BASE + 0x108) & 1 != 0,
-                ) else {
+                let address = r.word(BASE + 0x100);
+                let quad = self.status2 & 2 != 0;
+                let hz = source(r, profile, sys);
+                if let Some(transfer) =
+                    Transfer::read(v, address, quad, now, hz, r.word(BASE + 0x108) & 1 != 0)
+                {
+                    self.due = transfer.due();
+                    self.transfer = Some(transfer);
+                } else if let Some(cmd) =
+                    tx::Send::new(v, address, quad, now, hz, self.device.deadline().is_some())
+                {
+                    self.due = cmd.due();
+                    self.outgoing = Some(cmd);
+                } else {
                     return false;
-                };
+                }
                 r.put(a, v);
                 r.put(STATUS, r.word(STATUS) | BUSY);
-                self.due = transfer.due();
                 self.stats.commands += 1;
-                self.stats.last_opcode = Some(transfer.opcode);
-                self.transfer = Some(transfer);
+                self.stats.last_opcode = Some(v as u8);
             }
             0x108 => {
                 if r.word(BASE) & 0x4000 != 0 {
@@ -263,10 +283,16 @@ impl Flash {
                 }
             }
             0x10c..=0x150 | 0x15c => {} // read-only
+            0x154 => {
+                if active(r) && !self.tx.push(r, v) {
+                    self.stats.rejected_tx_words += 1
+                }
+            }
             0x158 => r.put(a, v & 0x00fffcff),
             0x160 => {
                 if active(r) {
                     r.put(a, r.word(a) & !(v & 0x0c0302e1));
+                    self.tx.update(r);
                     if v & RXNE != 0 && self.rx.pop(r) {
                         self.stats.drained += 1;
                     }
@@ -282,25 +308,55 @@ impl Flash {
         for (i, byte) in data.iter_mut().take(t.count().into()).enumerate() {
             *byte = match t.opcode {
                 0x35 => self.status2,
-                0x05 => 0,
-                _ => self
-                    .graphics
-                    .as_ref()
-                    .and_then(|g| g.get((t.address as usize + i) & 0xffffff))
-                    .copied()
-                    .unwrap_or(0xff),
+                0x05 => self.device.status(),
+                _ => self.device.committed()[(t.address as usize + i) & 0xff_ffff],
             };
         }
         u32::from_be_bytes(data)
     }
-    pub fn advance(&mut self, r: &mut Registers, now: u64) {
+    pub fn chip_due(&self) -> u64 {
+        self.device.deadline().unwrap_or(NEVER)
+    }
+    /// [ASSUMPTION NOR-04] Reads overlapping a self-timed pulse see
+    /// committed bytes. Clear the AHB line when those bytes change.
+    pub fn chip_tick(&mut self, r: &mut Registers, now: u64) {
+        if self.device.advance(now) && !self.ahb.active() {
+            self.ahb.reset(r)
+        }
+    }
+    pub fn count_busy_read(&mut self) {
+        if self.device.deadline().is_some() {
+            self.stats.busy_reads += 1
+        }
+    }
+    pub fn advance(&mut self, r: &mut Registers, now: u64, gate: crate::gates::Line) {
         if self.ahb.active() {
             self.ahb.advance(r, now);
             self.due = self.ahb.due();
             return;
         }
         while self.due <= now && self.due != NEVER {
+            let at = gate.due(self.due);
+            self.chip_tick(r, at);
+            if let Some(cmd) = &mut self.outgoing {
+                match cmd.edge(r, &mut self.tx, &mut self.device, at) {
+                    tx::Result::More => {
+                        self.due = cmd.due();
+                        continue;
+                    }
+                    tx::Result::Starved => self.stats.underruns += 1,
+                    tx::Result::Finished => self.stats.completed += 1,
+                }
+                self.outgoing = None;
+                self.due = NEVER;
+                r.put(STATUS, r.word(STATUS) & !BUSY);
+                r.put(FLAGS, r.word(FLAGS) | COMPLETE);
+                continue;
+            }
             let mut t = self.transfer.take().expect("scheduled serial operation");
+            if !matches!(t.opcode, 0x05 | 0x35) {
+                self.count_busy_read()
+            }
             let n = t.count();
             if self.rx.push(r, self.receive(t), n) {
                 self.stats.received += u64::from(n);

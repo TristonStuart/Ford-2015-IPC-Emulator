@@ -10,6 +10,7 @@ impl Peripherals {
             return self.can[0]
                 .deadline()
                 .min(self.can[1].deadline())
+                .min(self.quad.chip_due())
                 .min(g[gates::RTC].due(self.rtc.deadline()))
                 .min(g[gates::SAMPLER].due(self.sampler.due));
         }
@@ -45,6 +46,7 @@ impl Peripherals {
             .min(self.flash.due())
             .min(g[gates::RTC].due(self.rtc.deadline()))
             .min(g.quad().due(self.quad.due))
+            .min(self.quad.chip_due())
             .min(g[gates::SAMPLER].due(self.sampler.due))
             .min(self.can[0].deadline())
             .min(self.can[1].deadline())
@@ -89,6 +91,11 @@ impl Peripherals {
         // [MODEL MODE-04] In PD0, enabled RTC and CAN sampler time
         // continue independently of the halted CPU. The external links
         // remain live even if neither FlexCAN controller has a clock.
+        // [ASSUMPTION NOR-04] A completed serial command can leave
+        // an external pulse running independently through standby.
+        if self.quad.chip_due() <= time {
+            self.quad.chip_tick(&mut self.r, time)
+        }
         self.advance_links(time, &mut traffic);
         self.rtc
             .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(time));
@@ -191,8 +198,11 @@ impl Peripherals {
         let sysclk = self.clocks.domain.at(time);
         let local = self.gates.quad().at(time);
         if self.quad.due <= local && self.quad.due != u64::MAX {
-            self.quad.advance(&mut self.r, local);
+            self.quad.advance(&mut self.r, local, self.gates.quad());
             self.sync_spi(2, sysclk);
+        }
+        if self.quad.chip_due() <= time {
+            self.quad.chip_tick(&mut self.r, time)
         }
         for (n, gate) in gates::SPI.into_iter().enumerate() {
             let local = self.gates[gate].at(sysclk);

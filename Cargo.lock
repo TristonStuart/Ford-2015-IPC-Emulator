@@ -60,6 +60,7 @@ dependencies = [
  "can",
  "e200",
  "i2c_bus",
+ "serial_nor",
 ]
 
 [[package]]
@@ -68,6 +69,10 @@ version = "0.1.0"
 dependencies = [
  "can",
 ]
+
+[[package]]
+name = "serial_nor"
+version = "0.1.0"
 
 [[package]]
 name = "vehicle"

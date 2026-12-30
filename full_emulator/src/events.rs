@@ -31,6 +31,7 @@ pub struct Events {
     can: [BusOffHistory; 2],
     flash: [FlashPhase; 3],
     clock_wait: bool,
+    graphics_due: Option<u64>,
 }
 fn position(m: &Machine) -> Position {
     Position {
@@ -68,6 +69,7 @@ impl Events {
             can: Channel::ALL.map(|ch| *p.bus_off_history(ch)),
             flash: FlashBank::ALL.map(|bank| p.flash_phase(bank)),
             clock_wait: m.waiting_for_clock(),
+            graphics_due: p.graphics_device().deadline(),
         }
     }
     fn push(
@@ -191,6 +193,16 @@ impl Events {
                 Some(true) => "Populated",
             };
             self.push(pos, pos.tick, "LCD", name, Some(m.scans() as u32), None)
+        }
+        let nor = p.graphics_device();
+        if self.graphics_due != nor.deadline() {
+            let tick = if nor.deadline().is_some() {
+                pos.tick
+            } else {
+                self.graphics_due.unwrap_or(pos.tick).min(pos.tick)
+            };
+            self.graphics_due = nor.deadline();
+            self.push(pos, tick, "Graphics", nor.phase().name(), None, None)
         }
         for bank in FlashBank::ALL {
             let phase = p.flash_phase(bank);

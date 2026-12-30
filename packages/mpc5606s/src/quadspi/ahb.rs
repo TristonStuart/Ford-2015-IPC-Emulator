@@ -1,5 +1,5 @@
 //! Memory-mapped reads. PXD10RM 30.4.4.2, 30.5.3.3 and 30.6.7.
-//! This buffer keeps address tags. The immutable serial device supplies
+//! This buffer keeps address tags. The serial device supplies
 //! the same bytes to the CPU, eDMA and passive display providers.
 use super::{BASE, COMPLETE, FLAGS, STATUS, Transfer};
 use crate::registers::Registers;

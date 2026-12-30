@@ -6,7 +6,6 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct Memory {
     boot_rom: Arc<[u8]>,
-    data: Arc<[u8]>,
     ram: Box<[u8]>,
     pixels: Box<[u8]>,
 }
@@ -23,23 +22,21 @@ impl Memory {
         }
         program.into()
     }
-    pub fn new(images: &ImageSet) -> Self {
+    pub fn graphics(images: &ImageSet) -> Arc<[u8]> {
         let mut data = vec![0xff; DATA_SIZE];
         if let Some(p) = images.get(Slot::Graphics) {
             data[..p.len()].copy_from_slice(p)
         }
+        data.into()
+    }
+    pub fn new(images: &ImageSet) -> Self {
         Self {
             // [MODEL MEM-03] Use only supplied bytes. Do not mirror
             // the lower 8 KiB into the unconfirmed upper half.
             boot_rom: images.get(Slot::BootRom).unwrap_or_default().into(),
-            data: data.into(),
             ram: vec![0; 49152].into(),
             pixels: vec![0; 0x28000].into(),
         }
-    }
-    #[inline]
-    pub(super) fn graphics(&self) -> Arc<[u8]> {
-        Arc::clone(&self.data)
     }
     // [MODEL QSPI-01] Direct byte storage is passive here. Board timing
     // admits CPU and DMA requests through the QuadSPI AHB engine first.
@@ -51,12 +48,14 @@ impl Memory {
                 .filter(|b| !b.is_empty())?,
             0x40000000..=0x4000bfff => &self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &self.pixels[(a - 0x60000000) as usize..],
-            0x80000000..=0x80ffffff => &self.data[(a - 0x80000000) as usize..],
             _ => return None,
         })
     }
     pub fn peek(&self, a: u32, width: Width) -> Option<u32> {
-        let slice = self.region(a)?.get(..width as usize)?;
+        Self::value(self.region(a)?, width)
+    }
+    pub(super) fn value(region: &[u8], width: Width) -> Option<u32> {
+        let slice = region.get(..width as usize)?;
         Some(match width {
             Width::Byte => slice[0] as u32,
             Width::Half => u16::from_be_bytes(slice.try_into().unwrap()) as u32,
@@ -93,12 +92,15 @@ impl Memory {
             access: Access::Write,
             kind,
         };
-        // [UNIMPLEMENTED MEM-02] External graphics flash writes are
-        // still a coverage gap. Internal arrays use the MCU controller.
+        // [UNIMPLEMENTED MEM-02] Direct stores while serial mode is off
+        // are not characterized here. Active writes use the bus error path.
         let bytes = match a {
             0x40000000..=0x4000bfff => &mut self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &mut self.pixels[(a - 0x60000000) as usize..],
-            _ if a >= BOOT_WINDOW_BASE || self.region(a).is_some() => {
+            _ if a >= BOOT_WINDOW_BASE
+                || (0x8000_0000..=0x80ff_ffff).contains(&a)
+                || self.region(a).is_some() =>
+            {
                 return Err(fail(FaultKind::ReadOnly));
             }
             _ => return Err(fail(FaultKind::Unmapped)),

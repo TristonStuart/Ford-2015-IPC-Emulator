@@ -239,8 +239,16 @@ impl Peripherals {
         }
         linflex::accept(&mut self.r, &mut self.irq, id, bytes)
     }
-    pub fn attach_graphics(&mut self, bytes: std::sync::Arc<[u8]>) {
+    pub fn attach_graphics(&mut self, bytes: std::sync::Arc<[u8]>) -> bool {
         self.quad.attach(bytes)
+    }
+    /// Passive, committed user array. A controller reset does not
+    /// remove power from an already programming external device.
+    pub fn graphics_device(&self) -> &serial_nor::Device {
+        &self.quad.device
+    }
+    pub fn observe_graphics_read(&mut self) {
+        self.quad.count_busy_read()
     }
     pub fn serial_window(&self, a: u32, w: Width) -> Option<u32> {
         self.quad.window(&self.r, a, w)
@@ -417,6 +425,7 @@ impl Peripherals {
             port.reset();
         }
         let mut quad = std::mem::take(&mut self.quad);
+        quad.chip_tick(&mut self.r, now);
         quad.reset();
         let si = self.spi.each_ref().map(|s| s.input);
         let analog = self.adc.inputs;
