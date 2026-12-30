@@ -5,6 +5,8 @@ struct ProfileEditor: View {
     @ObservedObject var model: Workbench
     @State var selection: Profile
     @State private var message = ""
+    @StateObject private var check = InputCheck()
+    @State private var checking = false
     @State var advanced = false
     func file(_ title: String, _ key: WritableKeyPath<Profile, String>, _ hint: String) -> some View {
         let path = selection[keyPath: key]
@@ -82,6 +84,11 @@ struct ProfileEditor: View {
             HStack {
                 Text("Firmware profile").font(.title2.weight(.semibold))
                 Spacer()
+                Button("Check inputs") {
+                    guard let app = Bundle.main.executableURL else { return }
+                    check.run(selection, executable: app.deletingLastPathComponent().appendingPathComponent("full_emulator"))
+                    checking = true
+                }.disabled(!selection.complete)
                 Button("Open profile…", action: open)
                 Button("Save as…", action: save)
             }
@@ -106,12 +113,12 @@ struct ProfileEditor: View {
                     TimingSettings(profile: $selection)
                 } else {
                     VStack(spacing: 4) {
-                        if selection.boot == .reset { file("Primary loader", \.pbl, "Required   ·   BIN or VBF") }
+                        if selection.boot == .reset { file("Primary loader", \.pbl, "Required   ·   BIN, VBF or ZIP") }
                         file(
                             "Application", \.exe,
                             selection.boot == .reset
-                                ? "Optional for PBL-only testing" : "Required   ·   BIN or VBF")
-                        file("Graphics", \.graphics, "BIN or VBF")
+                                ? "Optional   ·   BIN, VBF or ZIP" : "Required   ·   BIN, VBF or ZIP")
+                        file("Graphics", \.graphics, "BIN, VBF or ZIP")
                         file("Data flash", \.flash, "Optional 64 KiB dump")
                         file("MCU boot ROM", \.romPath, "Optional 8 KiB ROM or 16 KiB window")
                         file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
@@ -153,6 +160,7 @@ struct ProfileEditor: View {
                     !selection.complete)
             }
         }.padding(23).frame(width: 610).background(Color.panel).preferredColorScheme(.dark)
+            .sheet(isPresented: $checking) { InputCheckView(check: check) }
     }
 }
 

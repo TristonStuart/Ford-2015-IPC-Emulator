@@ -1,24 +1,41 @@
 //! Local file handling stays out of the portable image decoders.
-use images::{Encoding, ImageSet, MAX_BYTES, Slot, as_built, decode_vbf};
+use images::{
+    Encoding, ImageSet, MAX_BYTES, MAX_ZIP_BYTES, Slot, as_built, decode_vbf, decode_vbf_zip,
+};
 use std::{fs::File, io::Read, path::Path};
+
+pub fn label(slot: Slot) -> &'static str {
+    match slot {
+        Slot::Pbl => "PBL",
+        Slot::Application => "EXE",
+        Slot::Graphics => "DATA",
+        Slot::Eeprom(_) => "EEPROM",
+        Slot::DataFlash => "DFlash",
+        Slot::BootRom => "ROM",
+    }
+}
 
 pub fn insert(
     set: &mut ImageSet,
     slot: Slot,
     path: &Path,
     configuration: bool,
-) -> Result<(), String> {
-    let file = File::open(path).map_err(|e| format!("opening {slot:?}: {e}"))?;
+) -> Result<&'static str, String> {
+    let label = label(slot);
+    let file = File::open(path).map_err(|e| format!("Cannot open {label}. {e}"))?;
     let meta = file.metadata().map_err(|e| e.to_string())?;
     let ext = path
         .extension()
         .and_then(|s| s.to_str())
         .unwrap_or_default();
-    if ext.eq_ignore_ascii_case("zip") {
-        return Err("Extract the VBF from this ZIP before loading it.".into());
+    let archive = ext.eq_ignore_ascii_case("zip");
+    if archive && !matches!(slot, Slot::Pbl | Slot::Application | Slot::Graphics) {
+        return Err("ZIP input is for PBL, EXE or graphics VBF files only".into());
     }
     let vbf = ext.eq_ignore_ascii_case("vbf");
-    let limit = if configuration {
+    let limit = if archive {
+        MAX_ZIP_BYTES
+    } else if configuration {
         2_000_000
     } else if vbf {
         MAX_BYTES
@@ -27,7 +44,7 @@ pub fn insert(
     };
     if !meta.is_file() || meta.len() > limit as u64 {
         return Err(format!(
-            "Expected a regular file of at most {limit} bytes for {slot:?}"
+            "Expected a regular file of at most {limit} bytes for {label}"
         ));
     }
     let mut bytes = Vec::new();
@@ -39,9 +56,11 @@ pub fn insert(
             as_built(std::str::from_utf8(&bytes).map_err(|_| "expected UTF-8 .ab or .abt")?)?;
         eprintln!("Model  [INPUT-02] Using six As-Built blocks. Remaining EEPROM erased.");
         set.put(Slot::Eeprom(Encoding::Physical), &chip)
-    } else if vbf {
-        let region = decode_vbf(&bytes, slot)?;
-        eprintln!("VBF    {slot:?} file and decoded record checksums match");
+    } else if vbf || archive {
+        let decoder = if archive { decode_vbf_zip } else { decode_vbf };
+        let region = decoder(&bytes, slot).map_err(|e| format!("{label} — {e}"))?;
+        let kind = if archive { "ZIP/VBF" } else { "VBF" };
+        eprintln!("{kind}    {slot:?} file and decoded record checksums match");
         set.put(slot, &region)
     } else {
         if slot == Slot::Eeprom(Encoding::Logical) {
@@ -49,7 +68,21 @@ pub fn insert(
         }
         set.put(slot, &bytes)
     }
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?;
+    Ok(if archive {
+        "ZIP/VBF"
+    } else if vbf {
+        "VBF"
+    } else if configuration {
+        "As-Built"
+    } else if let Slot::Eeprom(format) = slot {
+        match format {
+            Encoding::Logical => "Logical",
+            Encoding::Physical => "Physical",
+        }
+    } else {
+        "Raw"
+    })
 }
 
 /// Offline CAN input only. The parser retains timestamps and actual

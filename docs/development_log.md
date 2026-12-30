@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Ford ZIP input and checking a profile before power-on
+
+Added [direct ZIP import](load_firmware.md#direct-ford-zips) to the standalone image crate. It reads stored and DEFLATE members entirely in memory. Selection uses the VBF type. Duplicate roles fail, and unselected slots remain untouched. INPUT-03 lists the host limits. The [profile checker](load_firmware.md#check-a-set-before-boot) uses the same import path as a full run and returns before the first instruction or any capture file is created.
+
+The local AK and RJ archives used two different ZIP descriptor layouts. Their normalized images matched the unzipped pair. Application-only imports from the two archives, the two standalone files and one combined archive gave the same first LCD, CAN and gauge traces. With the original PBL, ZIP and unzipped inputs produced the same four-second PBL/SRAM path and zero application retirements. The check also reported odd and absent-region entries in synthetic images without changing them.
+
+367 tests passed. The native input sheet reported valid and incomplete test files and loaded a private ZIP pair with As-Built input. A second worker reached a firmware screen in application-only mode. Checking inputs left the first worker's tick and retirement count unchanged. The image reader gained no third-party dependencies.
+
 ## 2026-12-30 · Timed drives and Track Apps
 
 [Signals → Drive](driving.md) sends timed inputs to virtual modules. The public driver interpolates speed and RPM, calculates acceleration and integrates distance. Its checkpoint includes the starting values and temporary pedal input. The virtual ABS model adds a speed estimate and a separate pedal message. Disabling each status reproduced a missing or canceled test on the supplied AJ/RH files. The host never calls a firmware function or writes to guest RAM to arm an app.

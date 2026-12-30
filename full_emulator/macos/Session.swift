@@ -88,8 +88,9 @@ struct Profile: Codable, Equatable {
         case .pattern: return true
         }
     }
-    var arguments: [String] {
-        var result = ["--session"]
+    var arguments: [String] { ["--session"] + setupArguments }
+    var setupArguments: [String] {
+        var result = [String]()
         guard boot != .pattern else { return result }
         if boot == .application { result += ["--application-only"] } else { result += ["--pbl", pbl] }
         switch coverage {

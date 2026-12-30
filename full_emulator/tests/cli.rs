@@ -141,3 +141,24 @@ fn processor_versions_are_explicit_and_invalid_fields_never_default_to_zero() {
         assert!(!run(&args).status.success())
     }
 }
+
+#[test]
+fn profile_check_reports_normalized_slots_without_running_or_creating_output() {
+    let dest = std::env::temp_dir().join(format!("ipc-check-output-{}.bmp", std::process::id()));
+    assert!(!dest.exists());
+    let out = run(&["--check-inputs", "--frame", dest.to_str().unwrap()]);
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("Boot    Reset    0x00000008"));
+    assert!(text.contains("PBL     Synthetic"));
+    assert!(text.contains("ROM     Unknown"));
+    assert!(text.contains("PASS input check only."));
+    assert!(!text.contains("CPU    PC"));
+    assert!(!dest.exists());
+    assert!(!run(&["--check-inputs", "--session"]).status.success());
+    assert!(
+        !run(&["--check-inputs", "--application-only"])
+            .status
+            .success()
+    );
+}

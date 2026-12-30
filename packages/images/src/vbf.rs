@@ -13,7 +13,7 @@ pub fn crc32(data: &[u8]) -> u32 {
     }
     !crc
 }
-fn crc16(data: &[u8]) -> u16 {
+pub(super) fn crc16(data: &[u8]) -> u16 {
     let mut crc = 0xffffu16;
     for &v in data {
         crc ^= u16::from(v) << 8;
@@ -89,24 +89,47 @@ fn be32(data: &[u8]) -> u32 {
     u32::from_be_bytes(data[..4].try_into().unwrap())
 }
 
-/// [RESTRICTION INPUT-01] Exact, contiguous FR33 images. Bounded host
-/// parsing is an import rule only. It says nothing about IPC acceptance.
-pub fn decode_vbf(input: &[u8], slot: Slot) -> Result<Vec<u8>, &'static str> {
+fn parsed(input: &[u8]) -> Result<(String, &[u8]), &'static str> {
     if input.len() > MAX_BYTES {
         return Err("VBF larger than 20 MiB");
     }
-    let (text, mut tail) = header(input)?;
-    let (prefix, body) = text.split_once('{').ok_or("missing VBF header")?;
+    let (text, tail) = header(input)?;
+    let (prefix, _) = text.split_once('{').ok_or("missing VBF header")?;
     let (version, key) = prefix.split_once(';').ok_or("missing VBF version")?;
     let (label, n) = version.split_once('=').ok_or("invalid VBF version")?;
     if label.trim() != "vbf_version" || !n.trim().starts_with("2.") || key.trim() != "header" {
         return Err("expected VBF v2");
     }
-    let address = match (slot, field(body, "sw_part_type")?) {
-        (Slot::Pbl, "pbl") => 0u32,
-        (Slot::Application, "exe") => 0x8000,
-        (Slot::Graphics, "data") => 0x80000000,
-        _ => return Err("VBF type does not match requested slot"),
+    Ok((text, tail))
+}
+fn role(body: &str) -> Result<Option<Slot>, &'static str> {
+    Ok(match field(body, "sw_part_type")? {
+        "pbl" => Some(Slot::Pbl),
+        "exe" => Some(Slot::Application),
+        "data" => Some(Slot::Graphics),
+        _ => None,
+    })
+}
+/// Match an archive member by its declared content, never its name.
+pub(super) fn declared_slot(input: &[u8]) -> Result<Option<Slot>, &'static str> {
+    let (text, _) = parsed(input)?;
+    let (_, body) = text.split_once('{').ok_or("missing VBF header")?;
+    role(body)
+}
+
+/// [RESTRICTION INPUT-01] Exact, contiguous FR33 images. Bounded host
+/// parsing is an import rule only. It says nothing about IPC acceptance.
+pub fn decode_vbf(input: &[u8], slot: Slot) -> Result<Vec<u8>, &'static str> {
+    let (text, mut tail) = parsed(input)?;
+    let (_, body) = text.split_once('{').ok_or("missing VBF header")?;
+    if role(body)? != Some(slot) {
+        return Err("VBF type does not match requested slot");
+    }
+    let address = match slot {
+        Slot::Pbl => 0u32,
+        Slot::Application => 0x8000,
+        Slot::Graphics => 0x80000000,
+        _ => return Err("invalid VBF slot"),
     };
     if number(field(body, "ecu_address")?)? != 0x720 {
         return Err("unexpected VBF module");

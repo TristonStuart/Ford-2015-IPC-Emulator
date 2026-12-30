@@ -1,4 +1,5 @@
 //! The first host is a headless bench. Run without images for a synthetic scan.
+mod inputs;
 mod load;
 mod output;
 mod scenario;
@@ -27,6 +28,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
   --compat                 Log unknown MMIO and keep running through transfer errors
                            Strict mode delivers transfer errors and stops on unknown MMIO
+  --check-inputs           Validate the selected inputs without running the guest
   --session                Drive the bench over standard input and output
   --scenario FILE          Run a text session with captures and expectations
   --artifacts DIR          Create a new local scenario report directory
@@ -66,7 +68,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --lighting-report PATH   Save both drivers and white PWM levels (requires --led-pair)
   --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 
-Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
+Use raw images, .vbf or .zip packages for the PBL, EXE and DATA slots.";
 
 fn run() -> Result<(), String> {
     let mut args = env::args_os().skip(1);
@@ -80,6 +82,8 @@ fn run() -> Result<(), String> {
     let mut chip_outputs = Vec::new();
     let mut data_output = None;
     let mut session = false;
+    let mut check_inputs = false;
+    let mut formats = [""; 6];
     let mut scenario_path = None;
     let mut artifacts = None;
     let mut target = None;
@@ -145,6 +149,10 @@ fn run() -> Result<(), String> {
                 if artifacts.replace(PathBuf::from(value()?)).is_some() {
                     return Err("use one --artifacts directory".into());
                 }
+                continue;
+            }
+            "--check-inputs" => {
+                check_inputs = true;
                 continue;
             }
             "--session" => {
@@ -399,8 +407,11 @@ fn run() -> Result<(), String> {
             _ => return Err(format!("Unknown option {flag}. Use --help.")),
         };
         let path = PathBuf::from(value()?);
-        load::insert(&mut images, role, &path, flag == "--as-built")?;
+        formats[role.index()] = load::insert(&mut images, role, &path, flag == "--as-built")?;
         real = true;
+    }
+    if check_inputs && (session || scenario_path.is_some()) {
+        return Err("use --check-inputs separately from --session and --scenario".into());
     }
     if artifacts.is_some() && scenario_path.is_none() {
         return Err("--artifacts requires --scenario".into());
@@ -424,7 +435,7 @@ fn run() -> Result<(), String> {
         if mode != Boot::Reset {
             return Err("application-only mode requires --exe".into());
         }
-        if !session {
+        if !session && !check_inputs {
             println!("Synthetic CPU and LCD self-test. No vehicle firmware loaded.");
         }
         images = synthetic::pattern();
@@ -443,7 +454,7 @@ fn run() -> Result<(), String> {
     if (silent || external_only) && (idle != 0 || !keys.is_empty()) {
         return Err("wheel and idle inputs require the virtual vehicle".into());
     }
-    if real && (!session || scenario_path.is_some()) {
+    if real && !check_inputs && (!session || scenario_path.is_some()) {
         for slot in [
             Slot::Pbl,
             Slot::Application,
@@ -560,6 +571,12 @@ fn run() -> Result<(), String> {
         bench.vehicle = Some(car)
     } else if quiet_after.is_some() {
         return Err("--quiet-after-ms requires the virtual vehicle".into());
+    }
+    if check_inputs {
+        // All firmware, recording and device options have been
+        // validated. Exit before creating outputs or executing a slot.
+        inputs::report(&images, &bench, &formats, mode, real);
+        return Ok(());
     }
     if session {
         let source = scenario_path

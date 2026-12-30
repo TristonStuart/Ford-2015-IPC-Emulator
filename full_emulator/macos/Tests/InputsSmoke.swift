@@ -1,0 +1,74 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
+                 _ window: NSWindow, _ directory: URL, _ capture: (String) throws -> Void) async throws {
+    let input = InputCheck()
+    let original = window.contentView!
+    let size = original.frame.size
+    let before = try session.exchange(["run 0"])
+    defer {
+        input.cancel()
+        window.contentView = original
+        window.setContentSize(size)
+    }
+    func examine(_ p: Profile, name: String) async throws {
+        input.run(p, executable: app)
+        let end = ProcessInfo.processInfo.systemUptime + 12
+        while input.report == nil && input.failure == nil {
+            guard ProcessInfo.processInfo.systemUptime < end else {
+                throw LinkError.issue("Input check timed out")
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let view = NSHostingView(rootView: InputCheckView(check: input))
+        window.contentView = view
+        window.setContentSize(view.fittingSize)
+        try await Task.sleep(nanoseconds: 125_000_000)
+        try capture(name)
+        window.contentView = original
+    }
+    try await examine(selection, name: "input-report")
+    guard let report = input.report, report.rows.count == 6,
+        report.rows[0].length == 32768, report.buses.count == 2 else {
+        throw LinkError.issue(input.failure ?? "Missing PBL or CAN input report")
+    }
+    let bad = directory.appendingPathComponent("invalid-synthetic.zip")
+    try Data([0x50, 0x4b, 3, 4]).write(to: bad, options: .withoutOverwriting)
+    var invalid = Profile()
+    invalid.pbl = bad.path
+    try await examine(invalid, name: "input-error")
+    guard input.failure?.contains("ZIP directory") == true, input.report == nil else {
+        throw LinkError.issue("Invalid ZIP did not produce an import failure")
+    }
+    let args = CommandLine.arguments
+    if let index = args.firstIndex(of: "--check-zip"), index + 3 < args.count,
+       selection.boot == .reset {
+        var zip = Profile()
+        zip.boot = .application
+        zip.coverage = .slots
+        zip.exe = args[index+1]
+        zip.graphics = args[index+2]
+        zip.eeprom = args[index+3]
+        zip.memory = .asBuilt
+        try await examine(zip, name: "input-zip")
+        guard let report = input.report, report.rows[0].source == "Erased",
+            report.rows[1].source == "ZIP/VBF", report.rows[2].source == "ZIP/VBF",
+            report.rows[3].source == "As-Built", report.rows[1].length == 1_015_808 else {
+            throw LinkError.issue(input.failure ?? "Unexpected ZIP or As-Built profile report")
+        }
+        let second = try Session(profile: zip, executable: app)
+        defer { second.close() }
+        let result = try second.exchange(["run 4000"])
+        guard result.image != nil, result.error == nil, result["resets"] == 0 else {
+            throw LinkError.issue("Could not boot the selected application-only ZIP pair")
+        }
+        print("PASS ZIP pair, As-Built and independent application-only scanout")
+    }
+    let after = try session.exchange(["run 0"])
+    guard before["ops"] == after["ops"], before["tick"] == after["tick"] else {
+        throw LinkError.issue("Checking files advanced the original session")
+    }
+    print("PASS profile check, incomplete archive feedback and existing session isolation")
+}

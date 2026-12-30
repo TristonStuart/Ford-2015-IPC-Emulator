@@ -135,6 +135,7 @@ func startTest(_ app: App) {
                 try capture(name)
                 window.contentView = original
             }
+            try await inputChecks(profile, engine, pipe, window, dir, capture)
             if profile.boot != .pattern {
                 let isolated = try pipe.exchange(["ack 1 0", "run 400"])
                 let linked = try pipe.exchange(["save", "ack 1 1", "run 450"])

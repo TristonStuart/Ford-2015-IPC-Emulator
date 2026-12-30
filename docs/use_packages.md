@@ -5,7 +5,7 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | Crate | Direct local dependencies | Public starting point |
 | --- | --- | --- |
 | e200 | none | [Processor, Bus, Registers](../packages/e200/src/lib.rs) |
-| images | none | [ImageSet, Boot, Slot, decode_vbf, as_built](../packages/images/src/lib.rs) |
+| images | none | [ImageSet, Boot, Slot, decode_vbf, as_built](../packages/images/src/lib.rs) · [ZIP VBF decoder](../packages/images/src/archive.rs) |
 | i2c_bus | none | [Bus, Device, RegisterFile](../packages/i2c_bus/src/lib.rs) · [PCA9952/55](../packages/i2c_bus/src/pca995x.rs) |
 | can | none | [Frame](../packages/can/src/frame.rs) |
 | obdx_ft | can | [Virtual FT serial API](adapter.md) |

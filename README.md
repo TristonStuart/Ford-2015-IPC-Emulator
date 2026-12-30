@@ -18,7 +18,7 @@ There are **no external Cargo dependencies**. The bundled test program draws col
 
 ## Run a cluster
 
-Supply your own local files. No firmware, vehicle data, saved captures or prebuilt binary is in Git. The bench never opens a physical vehicle interface.
+Supply your own local files. The Mac app and CLI both accept [raw images, VBF and Ford ZIP packages](docs/load_firmware.md). Check the selected slots with **Check inputs** or `--check-inputs` before starting. No firmware, vehicle data, saved captures or prebuilt binary is in Git. The bench never opens a physical vehicle interface.
 
 ```sh
 # A full reset. Strict register coverage is the default.
@@ -27,8 +27,9 @@ cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj --
 # Run the same reset in the explicit unused-slot experiment with a logical EEPROM.
 cargo run --release -- --assume-unused-writes --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv --pwm-report pwm.csv
 
-# No PBL. Use the separate application-only entry and unzipped VBF records.
-cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-built IPC.abt --compat --until-screen --frame application.bmp
+# No PBL. Check the distribution files, then try the application-only entry.
+cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-built IPC.abt --check-inputs
+cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-built IPC.abt --assume-unused-writes --until-screen --frame application.bmp
 ```
 
 **Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.

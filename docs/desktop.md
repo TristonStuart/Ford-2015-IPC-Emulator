@@ -6,6 +6,8 @@ Install stable Rust and Apple's Command Line Tools. On an Apple Silicon Mac with
 
 On first launch, choose **LCD self-test** for a quick check, or configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
 
+The primary loader, application and graphics pickers accept BIN, VBF or ZIP. Select **Check inputs** to see normalized lengths and CRC32 values before closing an active session. This opens a separate worker and leaves the current machine intact. Read [input checks and ZIP selection](load_firmware.md#check-a-set-before-boot) for role and size rules.
+
 - **PBL reset** starts at the supplied reset vector. The application, graphics, data flash and EEPROM are optional. Leave out the application to test a PBL by itself.
 - **Application only** uses the supplied EXE and leaves the PBL region erased. Choosing this mode excludes the PBL field from the launch arguments.
 - **Strict** makes the processor handle modeled transfer errors. The current FR33 reference run repeats a [checkstop reset](emios.md#why-strict-mode-restarts). Choose **Unused slots** to test the [narrower hardware hypothesis](board_profiles.md) or **Compatibility** for general fallback. The footer reports which experiment is active. The advanced controls can attach two optional [I²C fixtures](dma.md). A successful picture in that mode cannot validate a boot failure or recovery hypothesis.
