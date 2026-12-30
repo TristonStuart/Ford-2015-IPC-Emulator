@@ -19,6 +19,8 @@ Signal units are integers. `speed` is hundredths of km/h, `rpm` is revolutions p
 
 Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switches are `ignition belt hood driver passenger parking high fog brake parkbrake pedal airbag absfault slip stability mil readiness charging`. The sender implementation lives in [vehicle](../packages/vehicle/src/lib.rs).
 
+The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.
+
 ## Reading a packet
 
 1. Read four bytes as a big-endian unsigned length N. Read exactly N bytes of UTF-8 metadata.

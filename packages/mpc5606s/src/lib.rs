@@ -34,6 +34,7 @@ mod watchdog;
 
 use can::{Channel, Frame, Node, Traffic};
 pub use clocks::{ClockConfig, REFERENCE_HZ};
+pub use dcu::Raster;
 pub use dma::Beat;
 use e200::{BusFault, Width};
 pub use emios::ChannelState as EmiosChannel;
@@ -274,7 +275,17 @@ impl Peripherals {
     pub fn emios_pin(&self, pin: u8) -> Option<(u8, u8, bool)> {
         self.emios.output(&self.r, pin)
     }
+    /// Last locked raster configuration. Unlike peek(), this is what
+    /// the panel uses for the current frame, including its palette.
+    pub fn scan_register(&self, offset: u32) -> u32 {
+        self.display.register(offset)
+    }
+    pub fn raster(&self) -> Option<dcu::Raster> {
+        self.display.raster()
+    }
     fn sync_aux_clocks(&mut self, now: u64) {
+        let source = self.clocks.profile.auxiliary(&self.r, CGM + 0x380);
+        self.display.clock(source, now);
         let sources = self.clocks.profile.emios_clocks(&self.r);
         let sys = self.system_hz();
         self.emios.clocks(&mut self.irq, now, sources, sys);

@@ -140,7 +140,7 @@ impl<'a> Layer<'a> {
 }
 pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
     let mode = bus.register(0x1d0);
-    if mode & 0x4003 != 0x4001 {
+    if !matches!(mode & 0x4003, 0x4001 | 0x4003) {
         return None;
     }
     let dims = bus.register(0x1d8);
@@ -150,6 +150,24 @@ pub fn render(bus: &impl Scanout) -> Option<Framebuffer> {
         return None;
     }
     let bg = rgb(bus.register(0x1d4));
+    if mode & 3 == 3 {
+        // PXD10RM §12.4.3. COLBAR overrides layer lookup. Hardware
+        // patterns have zero layers so they cannot pass the optional
+        // populated-layer test in the host.
+        let mut rgba = vec![255; width * height * 4];
+        let colors: [_; 8] = std::array::from_fn(|i| rgb(bus.register(0x1f4 + i as u32 * 4)));
+        for (n, pixel) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel[..3].copy_from_slice(&colors[(n % width) / (width / 8)]);
+        }
+        let non_background = colors.iter().filter(|&&c| c != bg).count() * (width / 8) * height;
+        return Some(Framebuffer {
+            width,
+            height,
+            rgba,
+            non_background,
+            ..Default::default()
+        });
+    }
     let mut layers = Vec::new();
     let mut skipped = 0;
     for i in 0..16 {

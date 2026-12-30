@@ -32,9 +32,12 @@ impl Runtime {
             (0, 0, &[][..])
         };
         let r = m.regs();
+        let refresh = p
+            .raster()
+            .map_or(0, |t| (t.refresh_hz() * 1000.0).round() as u64);
         write!(
             header,
-            "IPC1 tick={} ops={} pc={} msr={} lr={} sp={} hz={} phase={:?} scans={} width={width} height={height} pixels={} saved={}",
+            "IPC1 tick={} ops={} pc={} msr={} lr={} sp={} hz={} phase={:?} scans={} panelMilliHz={refresh} width={width} height={height} pixels={} saved={}",
             m.cycles(),
             m.retired(),
             r.pc,

@@ -1,0 +1,172 @@
+use e200::{FaultKind, Width::*};
+use mpc5606s::{Coverage, Peripherals};
+
+const DCU: u32 = 0xffe7c000;
+const SOURCE: u32 = 0xc3fe0380;
+const MODE: u32 = DCU + 0x1d0;
+const INT: u32 = DCU + 0x1ec;
+const MASK: u32 = DCU + 0x1f0;
+const INTC: u32 = 0xfff48000;
+const EOI: u32 = INTC + 24;
+
+fn panel() -> Peripherals {
+    let mut m = Peripherals::new(Coverage::Strict);
+    // 16x4, 20 clocks per line, 8 lines per frame, 8 MHz pixels.
+    // 160 reference ticks/line. VSYNC precedes two lines of back porch.
+    for (a, v) in [
+        (INTC, 1),
+        (INTC + 8, 0),
+        (SOURCE, 1 << 24),
+        (DCU + 0x214, 1),
+        (DCU + 0x1d8, 4 << 16 | 1),
+        (DCU + 0x1dc, 1 << 22 | 2 << 11 | 1),
+        (DCU + 0x1e0, 2 << 22 | 1 << 11 | 1),
+        (DCU + 0x1e8, 2 << 16 | 0x780a),
+        (MODE, 0x4001),
+    ] {
+        m.write(a, Word, v, 0).unwrap()
+    }
+    for n in [184, 186] {
+        m.write(INTC + 64 + n, Byte, 5, 0).unwrap()
+    }
+    m
+}
+
+#[test]
+fn raster_follows_programmed_edges_even_while_masked() {
+    let mut m = panel();
+    let t = m.raster().unwrap();
+    assert_eq!(
+        (t.source_hz, t.divisor, t.line_pixels, t.lines),
+        (16_000_000, 2, 20, 8)
+    );
+    assert_eq!(t.refresh_hz(), 50000.0);
+    for (at, flag) in [(320, 0x400), (800, 4), (960, 0x4000), (1120, 8), (1280, 1)] {
+        assert_eq!(m.deadline(), at);
+        assert!(!m.advance(at - 1).frame_due);
+        assert_eq!(m.read(INT, Word, at - 1).unwrap(), 0);
+        assert_eq!(m.advance(at).frame_due, flag == 0x4000);
+        assert_eq!(m.read(INT, Word, at).unwrap(), flag);
+        assert_eq!(m.interrupt(), None);
+        m.write(INT, Word, flag, at).unwrap();
+    }
+    assert_eq!(m.deadline(), 1600)
+}
+
+#[test]
+fn pending_status_drives_a_level_until_cleared_or_masked() {
+    let mut m = panel();
+    assert!(m.advance(1120).frame_due);
+    assert_eq!(m.read(INT, Word, 1120).unwrap(), 0x440c);
+    assert_eq!(m.interrupt(), None);
+    m.write(MASK, Word, !0x4008, 1120).unwrap();
+    assert_eq!(m.interrupt(), Some(184));
+    m.write(INT, Word, 8, 1120).unwrap();
+    m.write(EOI, Word, 0, 1120).unwrap();
+    assert_eq!(m.interrupt(), Some(184));
+    m.write(MASK, Word, u32::MAX, 1120).unwrap();
+    m.write(EOI, Word, 0, 1120).unwrap();
+    assert_eq!(m.interrupt(), None);
+    m.write(INT, Word, 0x4000, 1120).unwrap();
+    m.write(MASK, Word, !0x4008, 1120).unwrap();
+    assert_eq!(m.interrupt(), None);
+    assert_eq!(m.read(INT, Word, 1120).unwrap(), 0x404)
+}
+
+#[test]
+fn program_end_latches_the_descriptor_and_palette_until_next_frame() {
+    let mut m = panel();
+    for offset in [8, 0x2000] {
+        m.write(DCU + offset, Word, 0x1234, 319).unwrap();
+    }
+    m.advance(320);
+    for offset in [8, 0x2000] {
+        m.write(DCU + offset, Word, 0x5678, 325).unwrap();
+        assert_eq!(m.peek(DCU + offset, Word), Some(0x5678));
+    }
+    assert!(m.advance(960).frame_due);
+    for offset in [8, 0x2000] {
+        assert_eq!(m.scan_register(offset), 0x1234)
+    }
+    assert!(m.advance(2240).frame_due);
+    for offset in [8, 0x2000] {
+        assert_eq!(m.scan_register(offset), 0x5678)
+    }
+    assert_eq!(m.scan_register(0x4000), 0);
+    assert_eq!(m.scan_register(3), 0)
+}
+
+#[test]
+fn missing_clock_freezes_partial_line_and_divider_updates_at_frame_boundary() {
+    let mut m = panel();
+    m.write(SOURCE, Word, 3 << 24, 111).unwrap(); // PLL disabled
+    assert_eq!(m.deadline(), u64::MAX);
+    assert!(!m.advance(10111).frame_due);
+    m.write(SOURCE, Word, 1 << 24, 10111).unwrap();
+    assert_eq!(m.deadline(), 10320);
+    m.write(DCU + 0x214, Word, 0xab00_0003, 10112).unwrap();
+    assert_eq!(m.peek(DCU + 0x214, Word), Some(3));
+    assert!(m.advance(11280).frame_due);
+    assert_eq!(m.raster().unwrap().divisor, 4);
+    assert_eq!(m.deadline(), 11280 + 640);
+    m.advance(11920);
+    m.write(MODE, Word, 0, 11921).unwrap();
+    assert!(m.advance(13840).frame_due);
+    assert_eq!(m.raster(), None);
+    assert_eq!(m.deadline(), u64::MAX)
+}
+
+#[test]
+fn zero_pulse_reports_parameter_error_without_an_invented_frame() {
+    let mut m = panel();
+    m.write(MODE, Word, 1 << 31, 0).unwrap();
+    m.write(DCU + 0x230, Word, 0, 1).unwrap();
+    m.write(DCU + 0x1dc, Word, 1 << 22 | 1, 1).unwrap();
+    m.write(DCU + 0x1d8, Word, 0x040001, 1).unwrap();
+    m.write(MODE, Word, 0x4001, 1).unwrap();
+    assert_eq!(m.deadline(), u64::MAX);
+    assert_eq!(m.read(DCU + 0x22c, Word, 2).unwrap(), 0x10000);
+    assert_eq!(m.interrupt(), Some(186));
+    m.write(DCU + 0x22c, Word, 0x10000, 2).unwrap();
+    m.write(EOI, Word, 0, 2).unwrap();
+    assert_eq!(m.interrupt(), None);
+    m.write(DCU + 0x1dc, Word, 1 << 22 | 1 << 11 | 1, 2)
+        .unwrap();
+    assert!(m.deadline() < u64::MAX);
+}
+
+#[test]
+fn register_holes_width_and_soft_lock_do_not_behave_as_scratch_ram() {
+    let mut m = panel();
+    for (offset, w) in [
+        (0x2d0, Word),
+        (0x320, Word),
+        (0x1400, Word),
+        (0x1d0, Half),
+        (0x2000, Byte),
+        (1, Word),
+    ] {
+        assert_eq!(
+            m.write(DCU + offset, w, 42, 0).unwrap_err().kind,
+            FaultKind::UnsupportedRegister
+        );
+        assert_eq!(
+            m.read(DCU + offset, w, 0).unwrap_err().kind,
+            FaultKind::UnsupportedRegister
+        );
+    }
+    m.write(DCU + 0x304, Word, 0x88000000, 1).unwrap();
+    m.write(DCU, Word, 8, 1).unwrap();
+    m.write(DCU + 4, Word, 7, 1).unwrap();
+    assert_eq!(m.read(DCU, Word, 1).unwrap(), 0);
+    assert_eq!(m.read(DCU + 4, Word, 1).unwrap(), 7);
+    m.write(DCU + 0x304, Word, 0x80000000, 2).unwrap();
+    m.write(DCU, Word, 8, 2).unwrap();
+    assert_eq!(m.read(DCU, Word, 2).unwrap(), 8);
+    m.write(DCU + 0x30c, Word, 0x88000000, 2).unwrap();
+    m.write(DCU + 0x300, Word, 0x80000000, 2).unwrap();
+    m.write(DCU + 0x300, Word, 0, 2).unwrap();
+    m.write(DCU + 0x30c, Word, 0x80000000, 2).unwrap();
+    m.write(DCU + 0x1d8, Word, 0, 2).unwrap();
+    assert_eq!(m.read(DCU + 0x1d8, Word, 2).unwrap(), 0x40001);
+}

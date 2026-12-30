@@ -27,7 +27,7 @@ impl Registers {
         crate::flexcan::initialize(&mut r);
         r.put(crate::timers::CONTROL, 2);
         r.put(INTC + 8, 15);
-        r.put(DCU + 0x1f0, u32::MAX);
+        crate::dcu::initialize(&mut r);
         r
     }
     fn index(addr: u32) -> usize {
@@ -49,6 +49,10 @@ impl Registers {
         let i = Self::index(a);
         let n = w as usize;
         self.0[i..i + n].copy_from_slice(&v.to_be_bytes()[4 - n..]);
+    }
+    pub(crate) fn copy_panel(&self, into: &mut [u8; 0x4000]) {
+        let at = Self::index(DCU);
+        into.copy_from_slice(&self.0[at..at + 0x4000]);
     }
     pub(crate) fn word(&self, a: u32) -> u32 {
         self.read(a, Width::Word)

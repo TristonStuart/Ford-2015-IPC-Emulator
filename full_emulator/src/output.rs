@@ -39,6 +39,16 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    if let Some(t) = p.raster() {
+        println!(
+            "Raster {} Hz / {}   {} clocks x {} lines   {:.4} Hz",
+            t.source_hz,
+            t.divisor,
+            t.line_pixels,
+            t.lines,
+            t.refresh_hz()
+        );
+    }
     for channel in ipc_core::Channel::ALL {
         let bus = p.can_stats(channel);
         println!(

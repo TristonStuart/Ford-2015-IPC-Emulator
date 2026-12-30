@@ -9,8 +9,14 @@ fn constant(program: &mut Vec<u32>, reg: u32, value: u32) {
 
 pub fn pattern() -> ImageSet {
     let mut program = vec![0x005a005a, 8];
+    // Select the reset oscillator on AC0 and divide it by two. The
+    // controller's reset porch and sync values give 489 x 281 clocks.
+    constant(&mut program, 3, 0xc3fe0000);
+    constant(&mut program, 4, 0x01000000);
+    program.push(0x54830380); // e_stw r4,CGM_AC0_SC(r3)
     constant(&mut program, 3, 0xffe7c000);
     for (offset, value) in [
+        (0x214, 1),
         (0x1d8, 272 << 16 | 30),
         (0, 272 << 16 | 480),
         (8, 0x80000000),

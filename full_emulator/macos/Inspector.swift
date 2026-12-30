@@ -75,7 +75,7 @@ struct Inspector: View {
                     metric("Interrupts", String(r["irq"]))
                     metric("Exceptions", String(r["exceptions"]))
                     metric("DMA", String(r["dma"]))
-                    metric("Scans", String(r["scans"]))
+                    metric("Scans", String(r["scans"]) + (r["panelMilliHz"] > 0 ? String(format: "  %.2f Hz", Double(r["panelMilliHz"]) / 1000) : ""))
                     metric("EEPROM R / W", "\(r["reads"]) / \(r["writes"])")
                     metric("Resets", "\(r["resets"]) " + (r.fields["reset"] ?? ""))
                     metric("Checkstops", String(r["stops"]))

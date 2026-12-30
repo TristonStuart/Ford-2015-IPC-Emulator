@@ -7,14 +7,9 @@ const CPR: u32 = INTC + 8;
 const IACK: u32 = INTC + 16;
 const SSCIR: u32 = INTC + 32;
 const PSR: u32 = INTC + 64;
-#[derive(Clone)]
-struct Line {
-    vector: u16,
-    held: bool,
-}
 #[derive(Clone, Default)]
 pub(crate) struct Interrupts {
-    pending: Vec<Line>,
+    pending: Vec<u16>,
     stack: Vec<u32>,
     offered: Option<(u16, u32)>,
     vector: u16,
@@ -30,22 +25,12 @@ pub(super) fn handles(a: u32, w: Width) -> bool {
 
 impl Interrupts {
     pub(crate) fn raise(&mut self, vector: u16) {
-        if !self.pending.iter().any(|line| line.vector == vector) {
-            self.pending.push(Line { vector, held: true });
-        }
-    }
-    /// [MODEL INTC-01] Display requests still issue discrete pulses.
-    /// Other sources remain asserted through acknowledge until deasserted.
-    pub(crate) fn pulse(&mut self, vector: u16) {
-        if !self.pending.iter().any(|line| line.vector == vector) {
-            self.pending.push(Line {
-                vector,
-                held: false,
-            });
+        if !self.pending.contains(&vector) {
+            self.pending.push(vector);
         }
     }
     pub(crate) fn clear(&mut self, vector: u16) {
-        self.pending.retain(|line| line.vector != vector);
+        self.pending.retain(|&n| n != vector);
     }
     fn update_vector(&self, r: &mut Registers) {
         let large = r.word(INTC) & 0x20 != 0;
@@ -56,9 +41,7 @@ impl Interrupts {
         )
     }
     fn acknowledge(&mut self, r: &mut Registers) {
-        if let Some((vector, priority)) = self.offered.take() {
-            self.pending
-                .retain(|line| line.vector != vector || line.held);
+        if let Some((_, priority)) = self.offered.take() {
             self.stack.push(r.word(CPR) & 15);
             r.put(CPR, priority);
         }
@@ -121,7 +104,7 @@ impl Interrupts {
         let (vector, priority) = self
             .pending
             .iter()
-            .map(|line| line.vector)
+            .copied()
             .map(|n| (n, r.read(PSR + u32::from(n), Width::Byte) & 15))
             .filter(|&(_, p)| p > threshold)
             .max_by_key(|&(n, p)| (p, std::cmp::Reverse(n)))?;

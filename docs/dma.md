@@ -21,11 +21,11 @@ The reference AJ/RH compatibility run produced the following counts through the 
 
 | I²C1 fixtures | Starts | Bytes | NACKs |
 | --- | ---: | ---: | ---: |
-| None | 1,132 | 1,132 | 1,132 |
-| 0x60 only | 1,128 | 9,769 | 563 |
-| 0x60 and 0x61 | 1,126 | 18,372 | 0 |
+| None | 1,136 | 1,136 | 1,136 |
+| 0x60 only | 1,131 | 9,797 | 565 |
+| 0x60 and 0x61 | 1,130 | 18,441 | 0 |
 
-These observations show how much additional firmware activity a second endpoint can cause. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
+At [scan 87](display.md) both fixtures together gave 1,415 DMA transfers and two completed EEPROM writes. With neither fixture there were 286 transfers and three writes. Counts at a screen boundary depend on event order. They do not validate the external devices or their effects. Capture timing and independent hardware identification are still needed.
 
 ## Verification
 

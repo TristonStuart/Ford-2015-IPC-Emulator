@@ -12,7 +12,7 @@ fn trace_labels_and_slicing_cannot_change_execution() {
     b.trace = Some(Trace::new(&[
         (8, "entry"),
         (16, "observer"),
-        (0x4c, "loop"),
+        (0x6c, "loop"),
     ]));
     assert_eq!(a.run(320000, false).unwrap(), Progress::Budget);
     for n in [11, 523, 100000, 219466] {

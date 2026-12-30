@@ -68,29 +68,35 @@ impl ClockConfig {
         let rate = hz * u64::from(multiplier) / u64::from(input * output);
         u32::try_from(rate).ok().filter(|v| *v > 0)
     }
+    /// Auxiliary selectors 0..2 use the same source codes. Preserve
+    /// the input divisor as a ratio, including after a change of source.
+    pub(super) fn auxiliary(self, r: &Registers, select: u32) -> Clock {
+        let enabled = r.word(ME);
+        let (hz, divisor) = match r.word(select) >> 24 {
+            0 if enabled & 0x20 != 0 => (
+                self.crystal_hz.map(NonZeroU32::get),
+                1 + ((r.word(FXOSC) >> 8) & 31),
+            ),
+            1 if enabled & 0x10 != 0 => (Some(FIRC_HZ), 1 + ((r.word(CGM + 0x60) >> 8) & 31)),
+            2 if r.word(PLL1) & LOCK != 0 => (self.pll_hz(r, PLL1), 1),
+            3 if r.word(PLL0) & LOCK != 0 => (self.pll_hz(r, PLL0), 1),
+            _ => return Clock::OFF,
+        };
+        Clock {
+            hz: hz.unwrap_or(0),
+            divisor,
+        }
+    }
     /// CGM_AC1/2_SC and DC0, PXD10RM tables 8-9 through 8-12.
-    /// A disabled divider or an unavailable source supplies no clock.
     pub(super) fn emios_clocks(self, r: &Registers) -> [Clock; 2] {
         [CGM + 0x388, CGM + 0x390].map(|select| {
             let dc = r.word(select + 4) >> 24;
             if dc & 128 == 0 {
                 return Clock::OFF;
             }
-            let enabled = r.word(ME);
-            let (hz, pre) = match r.word(select) >> 24 {
-                0 if enabled & 0x20 != 0 => (
-                    self.crystal_hz.map(NonZeroU32::get),
-                    1 + ((r.word(FXOSC) >> 8) & 31),
-                ),
-                1 if enabled & 0x10 != 0 => (Some(FIRC_HZ), 1 + ((r.word(CGM + 0x60) >> 8) & 31)),
-                2 if r.word(PLL1) & LOCK != 0 => (self.pll_hz(r, PLL1), 1),
-                3 if r.word(PLL0) & LOCK != 0 => (self.pll_hz(r, PLL0), 1),
-                _ => return Clock::OFF,
-            };
-            Clock {
-                hz: hz.unwrap_or(0),
-                divisor: pre * ((dc & 15) + 1),
-            }
+            let mut source = self.auxiliary(r, select);
+            source.divisor *= (dc & 15) + 1;
+            source
         })
     }
     pub(crate) fn source_hz(self, r: &Registers, source: u32) -> Option<u32> {

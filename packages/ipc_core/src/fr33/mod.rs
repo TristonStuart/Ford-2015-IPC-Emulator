@@ -177,10 +177,7 @@ impl Bus for Board {
 
 impl display::Scanout for Board {
     fn register(&self, offset: u32) -> u32 {
-        if offset >= 0x4000 {
-            return 0;
-        }
-        self.mcu.peek(0xffe7c000 + offset, Width::Word).unwrap_or(0)
+        self.mcu.scan_register(offset)
     }
     fn pixels(&self, address: u32) -> Option<&[u8]> {
         self.mem.region(address)

@@ -92,16 +92,6 @@ impl Peripherals {
         }
         Ok(())
     }
-    fn coverage(&mut self, a: u32, w: Width, access: Access, now: u64) -> Result<(), BusFault> {
-        Self::check(a, w, access)?;
-        // [MODEL REG-01] These modeled blocks have partial register semantics.
-        // Access elsewhere either stops or is counted as a compatibility fallback.
-        let known = matches!(a, 0xffe7c000..=0xffe7ffff);
-        if !known {
-            self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
-        }
-        Ok(())
-    }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w);
@@ -198,7 +188,12 @@ impl Peripherals {
         if quadspi::handles(a, w) {
             return Ok(self.quad.read(&self.r, a));
         }
-        self.coverage(a, w, Access::Read, now)?;
+        // [MODEL REG-01] Strict coverage is operation-specific. Storage
+        // outside the known blocks is accessible only in compatibility.
+        if !dcu::handles(a, w) {
+            Self::check(a, w, Access::Read)?;
+            self.register_fault(a, w, Access::Read, FaultKind::UnsupportedRegister, now)?;
+        }
         Ok(self.r.read(a, w))
     }
     pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
@@ -409,16 +404,13 @@ impl Peripherals {
             }
             return Ok(());
         }
-        self.coverage(a, w, Access::Write, now)?;
-        let r = &mut self.r;
-        let old = r.read(a, w);
-        r.set(a, w, v);
-        if a == DCU + 0x1ec {
-            r.set(a, w, old & !v);
+        if dcu::handles(a, w) {
+            self.display.write(&mut self.r, &mut self.irq, a, v, now);
+            return Ok(());
         }
-        if a == DCU + 0x1d0 {
-            self.display.mode(v, now)
-        }
+        Self::check(a, w, Access::Write)?;
+        self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+        self.r.set(a, w, v);
         Ok(())
     }
 }

@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Firmware-programmed display timing
+
+Replaced the nominal 60 Hz scan with the [DCU raster](display.md). The CPU now sees held interrupts, status and masking, register locks, configuration latching and five timing events. AC0 follows source availability. The synthetic VLE program selects its own clock. The desktop inspector and CLI report the modeled panel rate.
+
+Using the Unused slots profile with AJ/RH, the same first populated screen moved from scan 104 at 3,115.260 ms to scan 87 at 3,125.619 ms. The extra time permitted a third EEPROM write to complete. Compared the first BMP, CAN and PWM across ordinary, traced and 1× paced runs. Gauge Detail, Track Apps, Driver Assist, the first menu and the alternate application-only VBF menu still matched the earlier five BMPs. Disabled crystal, strict reset and PBL-only results held. DMA lead, frame phase and hardware FIFO behavior still need a physical timing capture.
+
 ## 2026-12-29 · Peripheral coverage and a narrower bus experiment
 
 Added timed RTC, CAN sampler, segment LCD, LINFlex setup and slave input, SPI and QuadSPI read behavior. Moved register dispatch and event scheduling to separate files. The old unconditional serial-flash status constant is gone. The status read now requires command issue and completion. The assumed QE value is documented.

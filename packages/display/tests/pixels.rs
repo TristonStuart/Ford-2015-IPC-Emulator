@@ -48,3 +48,32 @@ fn incomplete_pixel_source_is_reported() {
     let f = render(&p).unwrap();
     assert_eq!((f.skipped, f.layers, f.populated()), (1, 0, false))
 }
+
+#[test]
+fn programmable_bars_ignore_layers_and_are_not_firmware_content() {
+    struct Bars;
+    impl Scanout for Bars {
+        fn register(&self, offset: u32) -> u32 {
+            match offset {
+                0x1d0 => 0x4003,
+                0x1d8 => 0x20001,
+                0x1f4..=0x210 => 0xff000000 + ((offset - 0x1f4) / 4) * 0x10203,
+                0x1d4 => 0,
+                _ => panic!("color bars touched a layer"),
+            }
+        }
+        fn pixels(&self, _: u32) -> Option<&[u8]> {
+            panic!("test bars read system memory")
+        }
+    }
+    let f = render(&Bars).unwrap();
+    assert_eq!(
+        (f.width, f.height, f.layers, f.non_background),
+        (16, 2, 0, 28)
+    );
+    assert!(!f.populated());
+    for (i, rgba) in f.rgba.as_chunks::<4>().0.iter().copied().enumerate() {
+        let bar = (i % 16 / 2) as u8;
+        assert_eq!(rgba, [bar, bar * 2, bar * 3, 255]);
+    }
+}

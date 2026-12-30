@@ -44,12 +44,17 @@ impl Peripherals {
         }
         // Settle both banks at each edge before sampling the mixer. A
         // complete pulse may be shorter than one guest instruction.
+        let mut frame_due = false;
         loop {
             let clock = self.clocks.deadline();
             let sound = self.clocks.domain.time_of(self.sound.deadline());
-            let at = clock.min(self.emios.deadline()).min(sound);
+            let raster = self.display.deadline();
+            let at = clock.min(self.emios.deadline()).min(sound).min(raster);
             if at > time || at == u64::MAX {
                 break;
+            }
+            if at == raster {
+                frame_due |= self.display.advance(&mut self.r, &mut self.irq, at);
             }
             if at == clock {
                 self.clocks.advance(&mut self.r, at);
@@ -104,7 +109,6 @@ impl Peripherals {
         self.adc.advance(&mut self.r, &mut self.irq, sysclk);
         self.stepper.advance(&mut self.r, &mut self.irq, sysclk);
         self.motors.advance(&mut self.r, &mut self.irq, sysclk);
-        let frame_due = self.display.advance(&mut self.r, &mut self.irq, time);
         Tick {
             frame_due,
             transmitted,
