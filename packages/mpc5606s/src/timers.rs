@@ -103,9 +103,16 @@ impl Timers {
             _ => unreachable!(),
         }
     }
-    pub(crate) fn advance(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) {
+    pub(crate) fn advance(
+        &mut self,
+        r: &mut Registers,
+        irq: &mut Interrupts,
+        now: u64,
+    ) -> [u64; 4] {
+        let mut pulses = [NEVER; 4];
         for (i, deadline) in self.due.iter_mut().enumerate() {
             if *deadline != NEVER && *deadline <= now {
+                pulses[i] = *deadline;
                 let a = PIT + 16 * i as u32;
                 let period = u64::from(r.word(a)) + 1;
                 *deadline = now.saturating_add(period - (now - *deadline) % period);
@@ -113,5 +120,6 @@ impl Timers {
                 sync(r, irq, i)
             }
         }
+        pulses
     }
 }

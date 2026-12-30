@@ -233,7 +233,7 @@ fn unavailable_modes_and_invalid_periods_do_not_start_counters() {
         (ch(A, 9), PWM),
         (ch(B, 20), PWM),
         (ch(B, 16), 0x60),
-        (ch(B, 17), 0x1000001),
+        (ch(B, 17), 0x40000001), // unmodeled output disable feedback
     ] {
         assert_eq!(
             m.write(c + 12, Word, v, 0).err().unwrap().kind,
@@ -241,6 +241,10 @@ fn unavailable_modes_and_invalid_periods_do_not_start_counters() {
         );
         assert_eq!(m.peek(c + 12, Word), Some(0));
     }
+    assert_eq!(m.deadline(), u64::MAX);
+    // A DMA-selected GPIO output is legal. No FEN, no request.
+    write(&mut m, ch(B, 17) + 12, 0x01000001, 0);
+    assert_eq!(m.peek(ch(B, 17) + 12, Word), Some(0x01000001));
     assert_eq!(m.deadline(), u64::MAX);
 }
 
@@ -377,4 +381,90 @@ fn active_invalid_period_is_reported_only_at_the_boundary_and_never_spins() {
     m.advance(1_000_000);
     assert_eq!(m.invalid_pwm_reloads(), 1);
     assert_eq!(m.deadline(), u64::MAX);
+}
+
+#[test]
+fn both_timer_banks_route_flag_dma_and_acknowledge_only_hardware_service() {
+    use mpc5606s::Beat;
+    const DMA: u32 = 0xfff44000;
+    const MUX: u32 = 0xfffdc000;
+    const TCD: u32 = DMA + 0x1000;
+    for (bank, n, source) in [
+        (A, 16, 23),
+        (A, 23, 30),
+        (B, 16, 31),
+        (B, 18, 33),
+        (B, 23, 38),
+    ] {
+        let mut m = board();
+        write(&mut m, INTC, 1, 0);
+        write(&mut m, INTC + 8, 0, 0);
+        for vector in 141..=160 {
+            m.write(INTC + 64 + vector, Byte, 6, 0).unwrap();
+        }
+        for (i, v) in [0x100, 1, 1, 0, 0x200, 0x10001, 0, 0x10008]
+            .into_iter()
+            .enumerate()
+        {
+            write(&mut m, TCD + 4 * i as u32, v, 0);
+        }
+        let channel = ch(bank, n);
+        setup(&mut m, channel, 2, 48, PWM | FEN | 1 << 24);
+        m.write(MUX, Byte, 0x80 | source, 0).unwrap();
+        m.advance(20);
+        assert_eq!(m.interrupt(), None);
+        assert_eq!(m.peek(bank + 4, Word), Some(1 << n));
+        assert_eq!(m.peek(DMA + 52, Word), Some(1));
+        assert!(m.poll_dma(20).is_none());
+        m.write(DMA + 24, Byte, 0, 20).unwrap();
+        m.advance(28);
+        assert_eq!(m.poll_dma(28), None);
+        assert_eq!(m.peek(bank + 4, Word), Some(0));
+        assert_eq!(m.peek(DMA + 52, Word), Some(0));
+        assert_eq!(
+            m.poll_dma(44),
+            Some(Beat::Read {
+                address: 0x100,
+                width: Byte
+            })
+        );
+        m.complete_dma(Ok(0x55)).unwrap();
+        assert_eq!(
+            m.poll_dma(48),
+            Some(Beat::Write {
+                address: 0x200,
+                width: Byte,
+                value: 0x55
+            })
+        );
+        m.complete_dma(Ok(0)).unwrap();
+        m.poll_dma(64);
+        assert_eq!(m.dma_count, 1);
+        m.advance(205);
+        assert_eq!(m.peek(DMA + 52, Word), Some(1));
+        assert_eq!(m.peek(DMA + 12, Word), Some(0));
+        m.write(channel + 16, Word, 1, 205).unwrap();
+        assert_eq!(m.peek(DMA + 52, Word), Some(0));
+    }
+}
+#[test]
+fn changing_a_pending_pwm_flag_between_irq_and_dma_does_not_hide_the_sibling() {
+    const MUX: u32 = 0xfffdc000;
+    const HRS: u32 = 0xfff44034;
+    let mut m = board();
+    write(&mut m, INTC, 1, 0);
+    write(&mut m, INTC + 8, 0, 0);
+    m.write(INTC + 64 + 158, Byte, 4, 0).unwrap();
+    m.write(MUX + 2, Byte, 0x80 | 33, 0).unwrap();
+    setup(&mut m, ch(B, 18), 2, 48, PWM | FEN | 1 << 24);
+    setup(&mut m, ch(B, 19), 2, 48, PWM | FEN);
+    m.advance(20);
+    assert_eq!(m.interrupt(), Some(158));
+    assert_eq!(m.peek(HRS, Word), Some(4));
+    write(&mut m, ch(B, 19) + 16, 1, 20);
+    write(&mut m, INTC + 24, 0, 20);
+    assert_eq!(m.interrupt(), None);
+    write(&mut m, ch(B, 18) + 12, PWM | FEN, 20);
+    assert_eq!(m.interrupt(), Some(158));
+    assert_eq!(m.peek(HRS, Word), Some(0));
 }

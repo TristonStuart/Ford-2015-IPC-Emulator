@@ -75,7 +75,7 @@ impl Bank {
         let vector = self.vector + ((even - self.first) / 2) as u16;
         let active = self.channels[even..=even + 1]
             .iter()
-            .any(|ch| ch.status & FLAG != 0 && ch.control & FEN != 0);
+            .any(|ch| ch.status & FLAG != 0 && ch.control & (FEN | channel::DMA) == FEN);
         if active {
             irq.raise(vector)
         } else {
@@ -265,6 +265,32 @@ impl Emios {
     /// inputs 8–15 from the same channel numbers in eMIOS1.
     pub fn pwm(&self, input: usize) -> bool {
         self.banks[input / 8].channels[16 + input % 8].high()
+    }
+    // [ASSUMPTION EMIOS-07] Assign the F0 through F15 and F0
+    // through F7 DMA inputs in physical channel order. Table 13-4
+    // numbers the flags separately from the UC register indices.
+    fn route(source: u8) -> (usize, usize) {
+        match source {
+            15..=30 => (0, 8 + usize::from(source - 15)),
+            31..=38 => (1, 16 + usize::from(source - 31)),
+            _ => unreachable!(),
+        }
+    }
+    pub fn request(&self, source: u8, clocked: [bool; 2]) -> bool {
+        let (unit, n) = Self::route(source);
+        let bank = &self.banks[unit];
+        let ch = &bank.channels[n];
+        let enable = channel::DMA | FEN;
+        clocked[unit] && bank.enabled(n) && ch.control & enable == enable && ch.status & FLAG != 0
+    }
+    pub fn acknowledge(&mut self, irq: &mut Interrupts, source: u8) {
+        let (unit, n) = Self::route(source);
+        let bank = &mut self.banks[unit];
+        if bank.channels[n].control & channel::DMA != 0 {
+            // Use the same FLAG and overrun clear as a software write.
+            bank.channels[n].write(n as u8, 16, FLAG, false);
+            bank.irq(irq, n)
+        }
     }
     pub fn output(&self, r: &Registers, pad: u8) -> Option<(u8, u8, bool)> {
         let (module, n) = pins::output_route(r, pad)?;

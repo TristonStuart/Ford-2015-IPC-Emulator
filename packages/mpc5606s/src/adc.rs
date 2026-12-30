@@ -10,6 +10,8 @@ const ISR: u32 = BASE + 0x10;
 const PENDING: u32 = BASE + 0x18;
 const IMR: u32 = BASE + 0x20;
 const CIMR: u32 = BASE + 0x28;
+const DMAE: u32 = BASE + 0x40;
+const DMAR1: u32 = BASE + 0x48;
 const TIMING: u32 = BASE + 0x98;
 const CHANNELS: u32 = BASE + 0xa8;
 const DATA: u32 = BASE + 0x180;
@@ -50,14 +52,6 @@ pub(super) fn handles(a: u32, w: Width) -> bool {
                 | 0x98 | 0x9c | 0xa8 | 0xac | 0xb8 | 0xbc | 0xc4 | 0xc8
         ) || data(a))
 }
-pub(super) fn read(r: &mut Registers, a: u32) -> u32 {
-    let value = r.word(a);
-    if data(a) {
-        r.put(a, value & !VALID);
-    }
-    value
-}
-
 #[derive(Clone)]
 enum Phase {
     Idle,
@@ -68,6 +62,7 @@ enum Phase {
 pub(super) struct Adc {
     pub inputs: [u16; 17],
     remaining: u32,
+    dma: u32,
     phase: Phase,
     pub due: u64,
 }
@@ -76,6 +71,7 @@ impl Default for Adc {
         Self {
             inputs: [0; 17],
             remaining: 0,
+            dma: 0,
             phase: Phase::Idle,
             due: u64::MAX,
         }
@@ -92,6 +88,26 @@ fn sync(r: &Registers, irq: &mut Interrupts) {
     }
 }
 impl Adc {
+    pub fn request(&self) -> bool {
+        self.dma != 0
+    }
+    pub fn acknowledge(&mut self, r: &Registers) {
+        // [MODEL ADC-04] One shared request. In acknowledge mode
+        // one accepted transfer releases the coalesced pending level.
+        if r.word(DMAE) & 2 == 0 {
+            self.dma = 0
+        }
+    }
+    pub fn read(&mut self, r: &mut Registers, a: u32) -> u32 {
+        let value = r.word(a);
+        if data(a) {
+            r.put(a, value & !VALID);
+            if r.word(DMAE) & 2 != 0 {
+                self.dma &= !(1 << ((a - DATA) / 4))
+            }
+        }
+        value
+    }
     pub fn drive(&mut self, channel: u8, value: u16) -> bool {
         let Some(index) = channel.checked_sub(32) else {
             return false;
@@ -160,6 +176,9 @@ impl Adc {
                         r.put(addr, VALID | result | if unread { OVERW } else { 0 });
                     }
                     r.put(PENDING, r.word(PENDING) | (1 << index));
+                    if r.word(DMAE) & 1 != 0 {
+                        self.dma |= r.word(DMAR1) & (1 << index)
+                    }
                     self.remaining &= !(1 << index);
                     r.put(ISR, r.word(ISR) | EOC);
                     if self.remaining == 0 {
@@ -188,7 +207,7 @@ impl Adc {
     ) -> bool {
         // [UNIMPLEMENTED ADC-03] Only internal software-triggered normal
         // chains. Accept initialization of inactive features. Enabling
-        // triggers, injection, DMA, thresholds or external channel sampling
+        // triggers, injection, thresholds or external channel sampling
         // goes through the standard unsupported-register path.
         match a - BASE {
             0 if v & !(OVERWRITE | LEFT | SCAN | START | DIRECT | 0x21) == 0 => {
@@ -216,9 +235,17 @@ impl Adc {
             0x60..=0x6c => r.put(a, v & 0x03ff03ff),
             0x98 | 0x9c if v & 255 >= 3 && ((v >> 15) & 1) < ((v >> 9) & 3) => r.put(a, v & 0xb6ff),
             0xa8 if v & !INTERNAL == 0 && self.remaining == 0 => r.put(a, v),
-            0x2c | 0x34 | 0x40 | 0x48..=0x5c | 0xac | 0xb8 | 0xbc | 0xc4 | 0xc8 if v == 0 => {
-                r.put(a, 0)
+            0x40 => {
+                r.put(a, v & 3);
+                if v & 1 == 0 {
+                    self.dma = 0
+                }
             }
+            0x48 if v & !INTERNAL == 0 => {
+                r.put(a, v);
+                self.dma &= v;
+            }
+            0x2c | 0x34 | 0x4c..=0x5c | 0xac | 0xb8 | 0xbc | 0xc4 | 0xc8 if v == 0 => r.put(a, 0),
             _ => return false,
         }
         sync(r, irq);

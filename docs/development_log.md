@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Timer and ADC requests, DMA priority handover
+
+Separated the [request mux](../packages/mpc5606s/src/dma/mux.rs) and [arbitration](../packages/mpc5606s/src/dma/arbitration.rs) from operand movement. PIT channels 0–3 can now trigger an asserted source. Fixed-priority preemption waits for the full mixed-width operand group, permits one suspended channel and guarantees a full group on resume. Two timer banks can select DMA in place of the shared interrupt. The ADC can clear requests either at acceptance or by reading the corresponding result register.
+
+302 tests passed, including all four timer routes, a withdrawn grant, concurrent requests with preemption disabled, an interrupted checkpoint, a duplicate priority error, sibling channel interrupts, and both ADC release modes. [The DMA notes](dma.md#triggered-requests-and-preemption) identify modeled inputs. Channel mappings, handoff delay and the analog source model still need physical evidence.
+
 ## 2026-12-30 · Linked DMA descriptors
 
 The eDMA engine now [reads successor descriptors](dma.md#descriptor-reload-and-channel-links) over the guest bus and samples dynamic links at completion. The byte-count error was previously recorded as SGE. The status now distinguishes NCE from an unaligned scatter/gather address. A synthetic VLE program wrote its second TCD into SRAM and both transfers completed. The 293 passing tests include interrupt ordering, mid-reload restore, abort, late configuration and independent error paths.

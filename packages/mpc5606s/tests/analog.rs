@@ -87,7 +87,7 @@ fn unsupported_adc_features_stop_without_claiming_valid_data() {
     let mut m = board();
     for (addr, v) in [
         (ADC + 0xac, 1),
-        (ADC + 0x40, 1),
+        (ADC + 0x4c, 1), // external channels still unavailable
         (ADC, 1 << 20),
         (ADC + 0x98, 0),
     ] {
@@ -113,4 +113,77 @@ fn pit_channel_three_has_a_separate_interrupt_from_adc() {
     m.write(0xc3ff0138, Word, 3, 0).unwrap();
     m.advance(40);
     assert_eq!(m.interrupt(), Some(127));
+}
+
+const MUX: u32 = 0xfffdc000;
+const DMA: u32 = 0xfff44000;
+const HRS: u32 = DMA + 52;
+const TCD: u32 = DMA + 0x1000;
+
+#[test]
+fn dmae_selects_acknowledge_or_result_read_and_the_data_bus_sees_the_conversion() {
+    use mpc5606s::Beat;
+    for control in [1, 3] {
+        let mut m = board();
+        m.drive_analog(32, 725);
+        m.write(ADC + 0x40, Word, control, 0).unwrap();
+        m.write(ADC + 0x48, Word, 1, 0).unwrap();
+        m.write(MUX, Byte, 128 | 51, 0).unwrap();
+        for (i, v) in [DATA, 0x02020000, 4, 0, 0x40001000, 0x10000, 0, 0x10008]
+            .into_iter()
+            .enumerate()
+        {
+            m.write(TCD + 4 * i as u32, Word, v, 0).unwrap();
+        }
+        m.write(DMA + 24, Byte, 0, 0).unwrap();
+        m.write(ADC, Word, START, 0).unwrap();
+        m.advance(20);
+        m.advance(103);
+        assert_eq!(m.peek(HRS, Word), Some(0));
+        m.advance(104);
+        assert_eq!(m.peek(HRS, Word), Some(1));
+        assert_eq!(m.peek(DATA, Word), Some(VALID | 725));
+        assert_eq!(m.deadline(), 112);
+        m.advance(112);
+        assert_eq!(m.poll_dma(112), None);
+        assert_eq!(m.peek(HRS, Word), Some(u32::from(control == 3)));
+        m.advance(128);
+        assert_eq!(
+            m.poll_dma(128),
+            Some(Beat::Read {
+                address: DATA,
+                width: Word
+            })
+        );
+        let result = m.read(DATA, Word, 128);
+        assert_eq!(m.peek(HRS, Word), Some(0));
+        assert_eq!(m.peek(DATA, Word), Some(725));
+        m.complete_dma(result).unwrap();
+        assert_eq!(m.deadline(), 140);
+        assert_eq!(
+            m.poll_dma(140),
+            Some(Beat::Write {
+                address: 0x40001000,
+                width: Word,
+                value: VALID | 725
+            })
+        );
+    }
+}
+#[test]
+fn read_clear_only_releases_the_matching_selected_channels() {
+    let mut m = board();
+    m.write(ADC + 0x40, Word, 3, 0).unwrap();
+    m.write(ADC + 0x48, Word, 5, 0).unwrap();
+    m.write(MASK, Word, 7, 0).unwrap();
+    m.write(MUX + 3, Byte, 128 | 51, 0).unwrap();
+    m.write(ADC, Word, START, 0).unwrap();
+    m.advance(312);
+    assert_eq!(m.peek(HRS, Word), Some(8));
+    for off in [4, 0] {
+        m.read(DATA + off, Word, 312).unwrap();
+        assert_eq!(m.peek(HRS, Word), Some(8));
+    }
+    m.read(DATA + 8, Word, 312).unwrap();
+    assert_eq!(m.peek(HRS, Word), Some(0));
 }

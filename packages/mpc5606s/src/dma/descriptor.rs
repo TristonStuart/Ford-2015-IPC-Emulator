@@ -120,6 +120,9 @@ impl Job {
             biter,
         })
     }
+    pub fn can_preempt(&self) -> bool {
+        self.read > 0 && self.read < self.bytes && self.between_groups()
+    }
     pub fn between_groups(&self) -> bool {
         self.read == self.written && self.written.is_multiple_of(self.group)
     }

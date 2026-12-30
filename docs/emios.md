@@ -61,3 +61,7 @@ The guest's SGL selection was `0xA00A0005`. Mux inputs 5 and 10 select those cha
 | [SGL](../packages/mpc5606s/src/sgl.rs) | Internal PWM routing, duration, periodic gate, completion status and vector 183. See [chapter 33](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=1115). |
 
 Run `cargo test --offline --locked --workspace --test emios --test sound --test boot_paths`. The [waveform tests](../packages/mpc5606s/tests/emios.rs) compare programmed outputs against a tick-by-tick calculation. The [mixer tests](../packages/mpc5606s/tests/sound.rs) check coincident edges, duration and masks. A [synthetic VLE program](../packages/ipc_core/tests/boot_paths.rs) generates pulses shorter than one instruction. It checks the accumulated signal even when every CPU-boundary observation reads low.
+
+## DMA requests
+
+The [channel control register](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=246) selects whether an enabled flag drives the interrupt line or a DMA request. The [timer banks](../packages/mpc5606s/src/emios/mod.rs) map implemented channels in order onto request slots 15–30 and 31–38. This is the EMIOS-07 assumption. The [DMA mux](dma.md#triggered-requests-and-preemption) controls when the requesting device is acknowledged. Taking the request clears the flag without acknowledging a sibling interrupt or creating a PWM transition.

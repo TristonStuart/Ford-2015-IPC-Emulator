@@ -94,7 +94,8 @@ impl Board {
         self.mcu.drive_analog(channel, value)
     }
     pub fn set_input_pin(&mut self, pin: u8, high: bool) {
-        self.mcu.drive_pin(pin, high)
+        self.mcu.drive_pin_at(pin, high, self.now);
+        self.schedule()
     }
     pub(crate) fn reset(&mut self, cause: crate::ResetCause) {
         self.mem.reset_ram();
@@ -141,7 +142,7 @@ impl Board {
     fn service_devices(&mut self) -> Result<mpc5606s::Tick, BusFault> {
         if self.chip.busy_until().is_some_and(|end| self.now >= end) {
             self.chip.advance(self.now);
-            self.mcu.drive_pin(0x2c, self.chip.data_out());
+            self.mcu.drive_pin_at(0x2c, self.chip.data_out(), self.now);
         }
         let tick = self.mcu.advance(self.now);
         if self.mcu.in_standby() {
@@ -176,7 +177,7 @@ impl Board {
             self.mcu.output_pin(0x2b),
             self.now,
         );
-        self.mcu.drive_pin(0x2c, self.chip.data_out());
+        self.mcu.drive_pin_at(0x2c, self.chip.data_out(), self.now);
     }
 }
 impl Bus for Board {
@@ -200,7 +201,9 @@ impl Bus for Board {
                     self.data_reads += 1;
                 }
                 self.schedule();
-            } else if (0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4 {
+            } else if ((0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4)
+                || (0xffe00180..=0xffe001c0).contains(&a)
+            {
                 self.schedule();
             }
             return result;

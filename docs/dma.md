@@ -19,6 +19,20 @@ The [DMAES fields](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page
 
 [Ordered tests](../packages/mpc5606s/tests/dma.rs) cover cancellation, an invalid pointer, upper-layer errors, a checkpoint halfway through the descriptor, a major link and the final arbitration order. The [board test](../packages/ipc_core/tests/boot_paths.rs) executes synthetic guest stores into SRAM before loading the channel. DMA-06 identifies timing assumptions.
 
+## Triggered requests and preemption
+
+The [multiplexer](../packages/mpc5606s/src/dma/mux.rs) routes hardware levels separately from software starts. A periodic route on channels 0–3 waits for the matching PIT to expire while its peripheral is requesting service. A missed trigger deposits no credit. A withdrawn request drops the pending grant. A continuously high source can trigger a transfer once per timer period. Repeated expirations before acceptance coalesce. Channels 4–15 have no trigger inputs. See [the PIT mapping](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=456) and DMA-07.
+
+| Source | Hardware condition |
+| --- | --- |
+| 1–6 | SPI transmit or receive requests, subject to the selected port mode. Serial flash DMA is incomplete. |
+| 7–14 | I²C transmit and receive on the four ports. |
+| 15–30, 31–38 | [eMIOS](emios.md) FLAG with both FEN and DMA. A hardware acknowledgement clears the requesting channel. The physical channel assignment is an assumption under EMIOS-07. |
+| 51 | [ADC normal conversions](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=148). DMAE and DMAR1 select the contributing internal results. DCLR chooses acknowledgement or the corresponding data-register read. |
+| 56–63 | Always-on sources in the chosen register map. |
+
+In [fixed arbitration](../packages/mpc5606s/src/dma/arbitration.rs) the highest configured priority wins. A duplicate priority sets CPE on activation. An executing channel with ECP can yield between complete operand groups. A requester with DPA cannot preempt. The suspended channel resumes after one higher-priority minor loop and must finish another group before yielding again. Round-robin arbitration has no mid-loop handover. See [DCHPRI](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=496) and DMA-08. Use `drive_pin_at` when supplying timestamped pin changes directly to the peripheral package.
+
 ## I²C experiment
 
 Four master ports use prescaled nine-pulse byte intervals, interrupt status and separate DMA request lines. A transaction with an absent address gets a negative acknowledgement on the ninth clock. No external I²C chips have been identified on the physical board. The serial Microwire EEPROM is on its own GPIO connection.

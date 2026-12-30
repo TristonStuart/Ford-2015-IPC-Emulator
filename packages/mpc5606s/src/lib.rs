@@ -401,6 +401,7 @@ impl Peripherals {
         }
         let sys = self.system_hz();
         self.emios.clocks(&mut self.irq, now, sources, sys);
+        self.sync_emios_dma(now);
         self.sync_can_clocks(now);
     }
     fn sync_can_clocks(&mut self, now: u64) {
@@ -428,16 +429,43 @@ impl Peripherals {
         self.adc.drive(channel, value)
     }
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
+        self.drive_pin_at(pin, high, 0)
+    }
+    /// Current reference time matters for pin-triggered DMA arbitration.
+    pub fn drive_pin_at(&mut self, pin: u8, high: bool, now: u64) {
         if self.r.read(0xc3f90800 + u32::from(pin), Width::Byte) != u32::from(high) {
             wakeup::edge(&mut self.r, &mut self.irq, pin, high);
             gpio::drive(&mut self.r, &mut self.irq, pin, high);
             self.emios.refresh_inputs(&self.r, &mut self.irq);
+            self.sync_emios_dma(now);
         }
     }
     /// Attach a CAN transceiver to a wake-capable input before running.
     /// A peripheral-only fixture has no implicit board connections.
     pub fn set_can_wake_pad(&mut self, bus: Channel, pin: Option<u8>) -> bool {
         self.can[bus as usize].wake_route(pin)
+    }
+    fn sync_adc_dma(&mut self, sys: u64) {
+        self.dma.request_line(
+            &mut self.r,
+            51,
+            self.gates[gates::ADC].enabled && self.adc.request(),
+            sys,
+        )
+    }
+    fn sync_emios_dma(&mut self, now: u64) {
+        let mut mask = self.dma.timer_routes;
+        if mask == 0 {
+            return;
+        }
+        let clocked = gates::EMIOS.map(|index| self.gates[index].enabled);
+        let sys = self.clocks.domain.at(now);
+        while mask != 0 {
+            let source = mask.trailing_zeros() as u8;
+            let high = self.emios.request(source, clocked);
+            self.dma.request_line(&mut self.r, source, high, sys);
+            mask &= mask - 1;
+        }
     }
     pub fn wakeup_requested(&self) -> bool {
         wakeup::request(&self.r)
@@ -491,6 +519,20 @@ impl Peripherals {
         let beat = self
             .dma
             .poll(&mut self.r, &mut self.irq, self.clocks.domain.at(now));
+        if self.dma.acknowledged != 0 {
+            let mut flags = std::mem::take(&mut self.dma.acknowledged);
+            if flags & (1 << 51) != 0 {
+                self.adc.acknowledge(&self.r);
+                self.sync_adc_dma(self.clocks.domain.at(now));
+                flags &= !(1 << 51);
+            }
+            while flags != 0 {
+                self.emios
+                    .acknowledge(&mut self.irq, flags.trailing_zeros() as u8);
+                flags &= flags - 1;
+            }
+            self.sync_emios_dma(now)
+        }
         self.dma_count = self.dma.completed;
         beat
     }

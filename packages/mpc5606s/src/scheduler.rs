@@ -53,6 +53,7 @@ impl Peripherals {
     fn latch_gates(&mut self, at: u64) {
         let sys = self.clocks.domain.at(at);
         self.gates.latch(&self.r, sys, at);
+        self.sync_adc_dma(sys);
         self.dma
             .set_mux_clock(&mut self.r, self.gates[gates::MUX].enabled, sys);
         // Deassert or replay peripheral requests at the mux input.
@@ -172,6 +173,7 @@ impl Peripherals {
                 self.sync_clock_irqs();
             }
             self.emios.advance(&mut self.irq, at);
+            self.sync_emios_dma(at);
             if at == sound {
                 self.sound.advance(
                     &mut self.r,
@@ -203,22 +205,31 @@ impl Peripherals {
                 self.sync_i2c(i, due);
             }
         }
-        self.timers.advance(
-            &mut self.r,
-            &mut self.irq,
-            self.gates[gates::PIT_CLOCK].at(sysclk),
-        );
+        let pit = self.gates[gates::PIT_CLOCK];
+        if pit.enabled && self.timers.next() <= pit.at(sysclk) {
+            for (n, pulse) in self
+                .timers
+                .advance(&mut self.r, &mut self.irq, pit.at(sysclk))
+                .into_iter()
+                .enumerate()
+            {
+                if pulse != u64::MAX {
+                    self.dma.trigger(&mut self.r, n as u32, pit.due(pulse));
+                }
+            }
+        }
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
         self.lcd.advance(
             &mut self.r,
             &mut self.irq,
             self.gates[gates::SEGMENT].at(sysclk),
         );
-        self.adc.advance(
-            &mut self.r,
-            &mut self.irq,
-            self.gates[gates::ADC].at(sysclk),
-        );
+        let adc = self.gates[gates::ADC];
+        if adc.enabled && self.adc.due <= adc.at(sysclk) {
+            let at = adc.due(self.adc.due);
+            self.adc.advance(&mut self.r, &mut self.irq, adc.at(sysclk));
+            self.sync_adc_dma(at)
+        }
         let gauge = self.gates[gates::GAUGE].at(sysclk);
         self.stepper.advance(&mut self.r, &mut self.irq, gauge);
         self.motors.advance(&mut self.r, &mut self.irq, gauge);

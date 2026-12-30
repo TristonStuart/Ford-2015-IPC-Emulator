@@ -182,7 +182,9 @@ impl Peripherals {
             });
         }
         if (adc::BASE..adc::BASE + 0x4000).contains(&a) && adc::handles(a, w) {
-            return Ok(adc::read(&mut self.r, a));
+            let value = self.adc.read(&mut self.r, a);
+            self.sync_adc_dma(self.clocks.domain.at(now));
+            return Ok(value);
         }
         if timers::handles(a, w) {
             return Ok(self.timers.read(
@@ -323,6 +325,7 @@ impl Peripherals {
             {
                 if matches!(a-gpio::SIUL,0x40..=0x149|0x500..=0x52b) {
                     self.emios.refresh_inputs(&self.r, &mut self.irq);
+                    self.sync_emios_dma(now);
                 }
                 return Ok(());
             }
@@ -390,6 +393,7 @@ impl Peripherals {
                 self.gates[gates::ADC].at(self.clocks.domain.at(now)),
             )
         {
+            self.sync_adc_dma(self.clocks.domain.at(now));
             return Ok(());
         }
         if timers::handles(a, w) {
@@ -406,6 +410,7 @@ impl Peripherals {
             if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
                 self.register_fault(a, w, Access::Write, kind, now)?;
             }
+            self.sync_emios_dma(now);
             if self.gates[gates::SOUND].enabled {
                 self.sound.sample(&self.emios, now);
             }
@@ -463,6 +468,7 @@ impl Peripherals {
             ) {
                 self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
             }
+            self.sync_emios_dma(now);
             return Ok(());
         }
         if let Some(i) = i2c::index(a, w) {

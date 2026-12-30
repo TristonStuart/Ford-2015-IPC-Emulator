@@ -1,6 +1,8 @@
 //! eDMA engine and request mux. PXD10RM chapters 13 and 15.
 //! The CPU schedules requests. The board services bus beats in time order.
+mod arbitration;
 mod descriptor;
+mod mux;
 mod reload;
 use crate::{
     interrupts::Interrupts,
@@ -57,10 +59,15 @@ impl Beat {
 pub(super) struct Engine {
     job: Option<Job>,
     reload: Option<Reload>,
+    suspended: Option<Job>,
+    resumed: bool,
     pending: u32,
     previous: u8,
     lines: u64,
     mux_clock: bool,
+    gated: u32,
+    pub timer_routes: u64,
+    pub acknowledged: u64,
     pub next: u64,
     pub completed: u64,
 }
@@ -69,10 +76,15 @@ impl Default for Engine {
         Self {
             job: None,
             reload: None,
+            suspended: None,
+            resumed: false,
             pending: 0,
             previous: 15,
             lines: 0xff00_0000_0000_0000,
             mux_clock: false,
+            gated: 0,
+            timer_routes: 0,
+            acknowledged: 0,
             next: NEVER,
             completed: 0,
         }
@@ -107,56 +119,16 @@ impl Engine {
         if self.job.is_some() || self.reload.is_some() {
             return;
         }
-        if r.word(DMA) & 32 != 0 || self.requests(r) == 0 {
+        if r.word(DMA) & 32 != 0 || (self.suspended.is_none() && self.requests(r) == 0) {
             self.next = NEVER;
         } else {
             self.next = self.next.min(now.saturating_add(2));
         }
     }
-    pub fn request_line(&mut self, r: &mut Registers, source: u8, high: bool, now: u64) {
-        let bit = 1u64 << source;
-        if high == (self.lines & bit != 0) {
-            return;
-        }
-        self.lines ^= bit;
-        self.refresh(r, now);
-    }
-    pub(super) fn set_mux_clock(&mut self, r: &mut Registers, running: bool, now: u64) {
-        if self.mux_clock != running {
-            self.mux_clock = running;
-            self.refresh(r, now)
-        }
-    }
-    fn refresh(&mut self, r: &mut Registers, now: u64) {
-        let mut value = 0;
-        for n in 0..16 {
-            let mux = r.read(MUX + n, Width::Byte);
-            if self.mux_clock && mux & 0xc0 == 0x80 && self.lines & (1 << (mux & 63)) != 0 {
-                value |= 1 << n;
-            }
-        }
-        r.put(HRS, value);
-        self.schedule(r, now);
-    }
     fn software(&mut self, r: &mut Registers, ch: u8) {
         self.pending |= 1u32 << ch;
         let a = descriptor(ch) + 30;
         r.set(a, Width::Half, r.half(a) | CSR_START);
-    }
-    fn select(&self, r: &Registers) -> Option<u8> {
-        let mask = self.requests(r);
-        if mask == 0 || r.word(DMA) & 32 != 0 {
-            return None;
-        }
-        if r.word(DMA) & 4 != 0 {
-            (1..=16)
-                .map(|offset| (self.previous + offset) & 15)
-                .find(|n| mask & (1 << n) != 0)
-        } else {
-            (0..16u8)
-                .filter(|n| mask & (1 << n) != 0)
-                .max_by_key(|&n| r.read(PRIORITY + u32::from(n), Width::Byte) & 15)
-        }
     }
     fn error_irq(r: &mut Registers, irq: &mut Interrupts) {
         let err = r.word(ERR);
@@ -195,18 +167,7 @@ impl Engine {
         now: u64,
     ) -> bool {
         if a >= MUX {
-            // [UNIMPLEMENTED DMA-03] Triggered mux inputs and unsupported
-            // devices are explicit coverage gaps, not free-running requests.
-            let bytes = &v.to_be_bytes()[4 - w as usize..];
-            if bytes
-                .iter()
-                .any(|x| x & 128 != 0 && (x & 64 != 0 || !matches!(x&63,0..=14|56..=63)))
-            {
-                return false;
-            }
-            r.set(a, w, v);
-            self.refresh(r, now);
-            return true;
+            return self.configure_mux(r, a, w, v, now);
         }
         if a >= TCD {
             let ch = ((a - TCD) / 32) as u8;
@@ -407,6 +368,10 @@ impl Engine {
                 self.finish_reload(r, irq, at);
                 continue;
             }
+            if self.job.is_none() && self.suspended.is_some() && r.word(DMA) & 32 == 0 {
+                self.job = self.suspended.take();
+                self.resumed = true;
+            }
             if let Some(job) = &self.job {
                 let cancel = r.word(DMA) & (CANCEL | ERROR_CANCEL);
                 // [MODEL DMA-05] Finish the staged operand group before
@@ -420,21 +385,18 @@ impl Engine {
                     }
                     continue;
                 }
+                if let Some(higher) = self.preemptor(r, job) {
+                    self.suspended = self.job.take();
+                    self.activate(r, irq, higher, at);
+                    continue;
+                }
+                self.resumed = false;
                 if let Some(beat) = job.beat() {
                     return Some(beat);
                 }
                 self.finish(r, irq, at);
             } else if let Some(ch) = self.select(r) {
-                self.pending &= !(1 << ch);
-                self.previous = ch;
-                match Job::load(r, ch) {
-                    Ok(job) => {
-                        r.set(descriptor(ch) + 30, Width::Half, job.csr & !CSR_DONE);
-                        self.next = at.saturating_add(4);
-                        self.job = Some(job);
-                    }
-                    Err(error) => self.fail(r, irq, ch, error, at),
-                }
+                self.activate(r, irq, ch, at);
             } else {
                 self.next = NEVER;
             }

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 pub(super) const FLAG: u32 = 1;
 pub(super) const FEN: u32 = 1 << 17;
+pub(super) const DMA: u32 = 1 << 24;
 const OUTPUT: u32 = 2;
 const INPUT: u32 = 4;
 const OVERFLOW: u32 = 1 << 15;
@@ -204,10 +205,10 @@ impl Channel {
     fn control(&mut self, value: u32, number: u8, hold: bool) -> bool {
         let mode = value & MODE;
         // [UNIMPLEMENTED EMIOS-01] No shared-counter, capture or other
-        // compare modes, DMA requests, input filters or disable feedback
+        // compare modes, input filters or disable feedback
         // yet. Reject these before modifying the active channel.
         if !matches!(mode, 0 | 1 | PWM_B | PWM_AB)
-            || value & (1 << 30 | 1 << 24 | 0x78_0000) != 0
+            || value & (1 << 30 | 0x78_0000) != 0
             || (mode > 1 && (number < 16 || self.active.b < 2))
         {
             return false;

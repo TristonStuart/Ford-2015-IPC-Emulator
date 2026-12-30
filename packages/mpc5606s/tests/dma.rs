@@ -509,3 +509,146 @@ fn descriptor_cancellation_finishes_a_group_or_reports_ecx() {
         );
     }
 }
+
+const PIT: u32 = 0xc3ff0100;
+const PRIORITY: u32 = DMA + 0x100;
+fn periodic(m: &mut Peripherals, ch: u32, source: u32) {
+    descriptor(m, ch, 0x70, 0x200, 1, 2, 8);
+    m.write(MUX + ch, Byte, 0xc0 | source, 0).unwrap();
+    m.write(DMA + 24, Byte, ch, 0).unwrap();
+    write(m, PIT - 256, 0);
+    write(m, PIT + 16 * ch, 31);
+    write(m, PIT + 16 * ch + 8, 1);
+}
+#[test]
+fn a_periodic_grant_needs_an_asserted_source_and_survives_without_a_pit_interrupt() {
+    let mut m = controller();
+    periodic(&mut m, 2, 9);
+    assert_eq!(m.deadline(), 128);
+    assert_eq!(m.peek(DMA + 52, Word), Some(0));
+    assert!(until(&mut m, 128).is_empty());
+    assert_eq!(m.peek(PIT + 16 * 2 + 12, Word), Some(1));
+    assert_eq!(m.interrupt(), None);
+    m.dma_request(9, true, 129);
+    assert!(until(&mut m, 255).is_empty());
+    assert_eq!(m.peek(DMA + 52, Word), Some(0));
+    assert!(until(&mut m, 256).is_empty());
+    assert_eq!(m.peek(DMA + 52, Word), Some(4));
+    assert_eq!(m.deadline(), 264);
+    m.dma_request(9, false, 257);
+    assert_eq!(m.peek(DMA + 52, Word), Some(0));
+    m.dma_request(9, true, 258);
+    assert_eq!(m.deadline(), 384);
+    assert!(until(&mut m, 384).is_empty());
+    assert!(until(&mut m, 392).is_empty());
+    assert_eq!(m.peek(DMA + 52, Word), Some(0));
+    assert_eq!(until(&mut m, 450).len(), 2);
+    assert_eq!(m.peek(TCD + 64 + 20, Half), Some(1));
+    assert_eq!(m.dma_count, 0);
+    assert!(until(&mut m, 511).is_empty());
+    assert_eq!(until(&mut m, 570).len(), 2);
+    assert_eq!(m.dma_count, 1);
+    assert_eq!(m.peek(DMA + 12, Word), Some(0));
+}
+
+#[test]
+fn all_four_pit_lanes_gate_always_on_sources_and_other_lanes_ignore_trigger() {
+    for lane in 0..4 {
+        let mut m = controller();
+        periodic(&mut m, lane, 56 + lane);
+        assert!(until(&mut m, 127).is_empty());
+        assert_eq!(until(&mut m, 200).len(), 2);
+        assert_eq!(m.deadline(), 256);
+        assert_eq!(until(&mut m, 355).len(), 2);
+        assert_eq!(m.dma_count, 1);
+    }
+    let mut m = controller();
+    m.write(MUX + 4, Byte, 0xf8, 0).unwrap();
+    assert_eq!(m.peek(MUX + 4, Byte), Some(0xb8));
+    assert_eq!(m.peek(DMA + 52, Word), Some(16));
+    m.write(MUX + 4, Byte, 0, 0).unwrap();
+    m.write(MUX + 4, Byte, 0x80 | 41, 0).unwrap();
+    assert_eq!(m.peek(DMA + 52, Word), Some(0));
+}
+
+fn high_request() -> Peripherals {
+    let mut m = controller();
+    m.write(PRIORITY, Byte, 0x80, 0).unwrap();
+    descriptor(&mut m, 1, 0x20, 0x200, 2, 1, 0);
+    descriptor(&mut m, 2, 0x30, 0x300, 1, 1, 0);
+    descriptor(&mut m, 0, 0x10, 0x100, 3, 1, 1);
+    assert_eq!(
+        until(&mut m, 24),
+        [Beat::Read {
+            address: 0x10,
+            width: Byte
+        }]
+    );
+    m.write(DMA + 30, Byte, 1, 25).unwrap();
+    m
+}
+fn reads(m: &mut Peripherals, now: u64) -> Vec<u32> {
+    until(m, now)
+        .into_iter()
+        .filter_map(|b| match b {
+            Beat::Read { address, .. } => Some(address),
+            _ => None,
+        })
+        .collect()
+}
+#[test]
+fn one_level_of_preemption_keeps_the_staged_write_and_resumes_before_yielding_again() {
+    let mut m = high_request();
+    assert_eq!(
+        until(&mut m, 28),
+        [Beat::Write {
+            address: 0x100,
+            width: Byte,
+            value: 0x10
+        }]
+    );
+    assert!(until(&mut m, 32).is_empty());
+    for ch in [0, 1] {
+        assert_eq!(m.peek(TCD + ch * 32 + 30, Half).unwrap() & 64, 64);
+    }
+    m.write(PRIORITY + 1, Byte, 0x81, 33).unwrap();
+    m.write(DMA + 30, Byte, 2, 34).unwrap();
+    let mut checkpoint = m.clone();
+    for c in [&mut m, &mut checkpoint] {
+        // Channel 2 cannot preempt the preemptor. Channel 0 must
+        // complete one more group before it can yield to 2.
+        assert_eq!(reads(c, 500), [0x20, 0x21, 0x11, 0x30, 0x12]);
+        assert_eq!(c.dma_count, 3);
+        assert_eq!(c.peek(TCD + 16, Word), Some(0x103));
+        assert_eq!(c.peek(TCD + 32 + 16, Word), Some(0x202));
+    }
+}
+#[test]
+fn disable_preempt_ability_and_round_robin_each_prevent_a_mid_loop_switch() {
+    for (a, w, value) in [
+        (PRIORITY, Byte, 0),
+        (PRIORITY + 1, Byte, 0x41),
+        (DMA, Word, 4),
+        (DMA, Word, 8),
+    ] {
+        let mut m = high_request();
+        m.write(a, w, value, 26).unwrap();
+        assert_eq!(reads(&mut m, 300), [0x11, 0x12, 0x20, 0x21]);
+    }
+}
+#[test]
+fn fixed_arbitration_detects_duplicate_priorities_at_activation() {
+    let mut m = controller();
+    m.write(PRIORITY + 1, Byte, 0, 0).unwrap();
+    m.write(DMA + 26, Byte, 0, 0).unwrap();
+    descriptor(&mut m, 0, 0, 32, 1, 1, 1);
+    let mut round = m.clone();
+    round.write(DMA, Word, 4, 0).unwrap();
+    assert_eq!(reads(&mut round, 60), [0]);
+    assert!(until(&mut m, 7).is_empty());
+    assert_eq!(m.peek(DMA + 4, Word), Some(0));
+    assert!(until(&mut m, 8).is_empty());
+    assert_eq!(m.peek(DMA + 4, Word), Some(0x80004000));
+    assert_eq!(m.interrupt(), Some(10));
+    assert_eq!(m.peek(DMA + 44, Word), Some(1));
+}
