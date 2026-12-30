@@ -38,22 +38,31 @@ impl Memory {
             pixels: vec![0; 0x28000].into(),
         }
     }
+    /// Return the available suffix of SRAM. A caller still checks every
+    /// requested byte lane, including at the last address of the array.
+    #[inline(always)]
+    pub(super) fn main_ram(&self, address: u32) -> Option<&[u8]> {
+        let offset = address.wrapping_sub(0x4000_0000) as usize;
+        (offset < self.ram.len()).then(|| &self.ram[offset..])
+    }
     // [MODEL QSPI-01] Direct byte storage is passive here. Board timing
     // admits CPU and DMA requests through the QuadSPI AHB engine first.
+    #[inline(always)]
     pub fn region(&self, a: u32) -> Option<&[u8]> {
         Some(match a {
             BOOT_WINDOW_BASE..=u32::MAX => self
                 .boot_rom
                 .get((a - BOOT_WINDOW_BASE) as usize..)
                 .filter(|b| !b.is_empty())?,
-            0x40000000..=0x4000bfff => &self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &self.pixels[(a - 0x60000000) as usize..],
-            _ => return None,
+            _ => return self.main_ram(a),
         })
     }
+    #[inline(always)]
     pub fn peek(&self, a: u32, width: Width) -> Option<u32> {
         Self::value(self.region(a)?, width)
     }
+    #[inline(always)]
     pub(super) fn value(region: &[u8], width: Width) -> Option<u32> {
         let slice = region.get(..width as usize)?;
         Some(match width {

@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Sustained-drive performance and reusable comparison client
+
+The [new reading path](performance.md#latest-memory-access-comparison) keeps common checked reads in the host loop and uses normal device dispatch for busy flash. The two 30-second Core drives took 28.05 and 28.28 wall seconds. All three timing modes matched their previous reply stream digests. The [new example](../full_emulator/examples/session_drive.rs) can also compare every header, CAN row and pixel payload directly, using two builds on the same inputs.
+
+424 tests passed, including comparison with regular bus dispatch at every SRAM position and the ends of the program arrays. All 39 first-reset assertions and the two 33-check CAN fault scenarios cover the latest device observations. No new dependency or platform requirement.
+
 ## 2026-12-30 · Register-level bus-off and EEPROM comparisons
 
 The [application and PBL scenarios](can.md#bus-off-and-recovery) now check the passive FlexCAN error and reset registers alongside the sent traffic. Each passed 33 checks under Fixed, Core and Board. The PBL latched a software reset and temporarily lost the CAN clock. The AJ application reset FlexCAN while the MCU continued.

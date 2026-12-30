@@ -37,6 +37,7 @@ fn all_implementation_tags_have_documentation() {
     let mut source = BTreeSet::new();
     scan(&root.join("packages"), &mut source);
     scan(&root.join("full_emulator/src"), &mut source);
+    scan(&root.join("full_emulator/examples"), &mut source);
     scan(&root.join("full_emulator/macos"), &mut source);
     assert!(!source.is_empty());
     assert_eq!(source, docs)

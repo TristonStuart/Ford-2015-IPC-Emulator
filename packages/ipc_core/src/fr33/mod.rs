@@ -7,6 +7,8 @@ pub use lighting::{FaceLight, Lighting};
 mod outputs;
 pub use outputs::{Indicators, LAMPS};
 mod memory_map;
+#[cfg(test)]
+mod reads;
 use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
 use images::{BOOT_WINDOW_BASE, Encoding, ImageSet, Slot};
@@ -219,27 +221,8 @@ impl Board {
         self.schedule();
         result
     }
-    // Sample pin levels after any SIUL write. Parallel port writes and pin
-    // mux changes must reach exactly the same chip as individual byte writes.
-    fn serial(&mut self) {
-        self.chip.select(self.mcu.output_pin(0x29), self.now);
-        self.chip.clock(
-            self.mcu.output_pin(0x2a),
-            self.mcu.output_pin(0x2b),
-            self.now,
-        );
-        self.mcu.drive_pin_at(0x2c, self.chip.data_out(), self.now);
-    }
-}
-impl Bus for Board {
-    #[inline(always)]
-    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
-        if self.mcu.modifying_bank().is_some() && a & 1 == 0 && a < images::PROGRAM_SIZE as u32 {
-            return self.fetch_while_modifying(a);
-        }
-        self.mem.fetch(a, self.mcu.code_flash())
-    }
-    fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
+    #[inline(never)]
+    fn read_device(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
         if a >= BOOT_WINDOW_BASE {
             return self.mem.peek(a, w).ok_or(BusFault {
                 address: a,
@@ -265,6 +248,45 @@ impl Bus for Board {
             return self.graphics(GraphicsMaster::Cpu, a, w);
         }
         self.mem.peek(a, w).ok_or(BusFault {
+            address: a,
+            width: w,
+            access: Access::Read,
+            kind: FaultKind::Unmapped,
+        })
+    }
+    // Sample pin levels after any SIUL write. Parallel port writes and pin
+    // mux changes must reach exactly the same chip as individual byte writes.
+    fn serial(&mut self) {
+        self.chip.select(self.mcu.output_pin(0x29), self.now);
+        self.chip.clock(
+            self.mcu.output_pin(0x2a),
+            self.mcu.output_pin(0x2b),
+            self.now,
+        );
+        self.mcu.drive_pin_at(0x2c, self.chip.data_out(), self.now);
+    }
+}
+impl Bus for Board {
+    #[inline(always)]
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
+        if self.mcu.modifying_bank().is_some() && a & 1 == 0 && a < images::PROGRAM_SIZE as u32 {
+            return self.fetch_while_modifying(a);
+        }
+        self.mem.fetch(a, self.mcu.code_flash())
+    }
+    // Keep common checked memory reads inside the instruction loop.
+    // The controller owns accesses to busy or suspended flash. The
+    // existing timing model still sees and charges the original address.
+    #[inline(always)]
+    fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
+        let bytes = if a < images::PROGRAM_SIZE as u32 && self.mcu.modifying_bank().is_none() {
+            &self.mcu.code_flash()[a as usize..]
+        } else if let Some(ram) = self.mem.main_ram(a) {
+            ram
+        } else {
+            return self.read_device(a, w);
+        };
+        Memory::value(bytes, w).ok_or(BusFault {
             address: a,
             width: w,
             access: Access::Read,

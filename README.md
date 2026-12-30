@@ -72,6 +72,7 @@ cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-bui
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |
 | Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |
+| Compare two local workers | [Repeatable drive and reply comparison](docs/performance.md#repeat-a-drive-or-compare-builds) |
 | Reproduce checks and timings | [Validation](docs/validate_accuracy.md) · [Performance](docs/performance.md) |
 | Continue development | [Development log](docs/development_log.md) · [Agent guide](AGENTS.md) |
 

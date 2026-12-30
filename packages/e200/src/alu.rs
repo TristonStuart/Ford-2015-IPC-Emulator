@@ -8,7 +8,9 @@ impl Registers {
         self.set_carry(sum >> 32 != 0);
         sum as u32
     }
-    #[inline]
+    // Operand selection, the ALU and the destination writeback stay in
+    // the same host call frame on the measured Apple Silicon build.
+    #[inline(always)]
     pub(crate) fn calculate(
         &mut self,
         op: Alu,

@@ -18,6 +18,39 @@ The first Rust checkpoint (`a28dfac`) used fixed 64 MHz and immediate oscillator
 
 To repeat, use the Unused slots example in [board profiles](board_profiles.md). Leave tracing off, then add `--idle-ms 10000`. To test pacing, use `--speed 1` or `--speed 2`. The pacer delays the host when ahead. A requested speed is a target. Events are never dropped to meet it. A host serial client runs on wall time. Keep pacing at 1× for serial testing.
 
+## Repeat a drive or compare builds
+
+The [standalone Rust client](../full_emulator/examples/session_drive.rs) runs the same command sequence through the ordinary session protocol. Build a worker and the client together. The first command after building tests the synthetic LCD without vehicle files.
+
+```sh
+cargo build --release --offline --locked --bin full_emulator --example session_drive
+target/release/examples/session_drive target/release/full_emulator 1
+```
+
+For a reference drive, pass the number of seconds followed by the profile options. Use a release build. Select one of `core`, `board` or `fixed`. The worker needs generated vehicle traffic and a working display. Keep the timing and input arguments identical when comparing revisions.
+
+```sh
+target/release/examples/session_drive target/release/full_emulator 30 --timing core --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --assume-unused-writes --led-pair --dimmer 12
+```
+
+To check for a functional change, insert `--compare path/to/previous/full_emulator` immediately after the duration. Only use local executables you trust. The example starts both workers and compares the full reply headers, CAN rows and LCD bytes after every setup and measurement command. It reports the tick at the first difference. Use the same protocol version. A changed header field alone can explain a mismatch. A pass cannot exclude differences elsewhere in guest memory or between replies. Comparison mode deliberately omits speed, since waiting for both programs serially would distort it.
+
+The example uses only the Rust standard library. Copy the single file and compile it with `rustc --edition=2024 -O session_drive.rs` to use it with an existing worker. Change the setup commands to match your own vehicle inputs. [PERF-01](restrictions.md) describes what the client counts as a usable timing run.
+
+### Latest memory access comparison
+
+The [bus implementation](../packages/ipc_core/src/fr33/mod.rs) now keeps ordinary SRAM and idle program flash reads in the host instruction loop. It uses the live, bounds-checked byte arrays. An active flash operation routes array accesses through the controller. The [instruction tests](../packages/ipc_core/tests/flash.rs) exercise stalls, newly committed program words and reset during a write. [Memory comparisons](../packages/ipc_core/src/fr33/reads.rs) cover every SRAM byte position and every transfer width against full dispatch. The ALU is inlined. No loop in the guest is skipped, and neither guest timing nor the decode cache size was changed.
+
+Two passes were timed on Apple Silicon. Unlike the earlier workload below these used the current ABS inputs, the LED pair and dimmer 12, with the same 60 Hz pipe client hashing every reply on both builds. The table reports wall seconds for 30 modeled seconds, excluding setup and native window drawing. The second pass changed the order to check for sensitivity to host load.
+
+| Timing | Before, `7c9ad81` | After | After, relative speed | Instructions |
+| --- | ---: | ---: | ---: | ---: |
+| Fixed | 11.45, 11.31 | 10.34, 10.48 | 2.86–2.90× | 480,000,000 |
+| Core | 31.09, 30.67 | 28.05, 28.28 | 1.06–1.07× | 1,578,535,613 |
+| Board | 29.50, 28.05 | 27.56, 27.51 | 1.09× | 1,092,302,621 |
+
+Each drive scanned 1,504 times. The returned data matched the earlier build by digest within each timing mode. The separate Rust comparison client checks the bytes directly. Its single-worker timing mode reads the responses without hashing and can give slightly different wall times. Host load and other firmware paths can still push the detailed estimates below real time.
+
 ## Sustained driving through the session protocol
 
 The internal flash and standby checkpoint (`ad36823`) was close to real time with the two detailed timing models. Sampling the Apple Silicon worker identified instruction handling, the surrounding run loop, halfword fetches and interrupt checks. Inlining these operations keeps the optional timing state and concrete bus in the same compiled loop. The guest still executes every instruction and accesses both halves of a long VLE word.
