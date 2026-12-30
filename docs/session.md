@@ -63,6 +63,10 @@ See [the encoder](../full_emulator/src/session/packet.rs) and [the session regre
 
 Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
 
+### CPU identity and register snapshot
+
+Fields `pid`, `pir`, `hid0`, `hid1`, `bucsr`, `sprg0`, `sprg1`, `dsrr0` and `dsrr1` use decimal values in the header. Optional `pvr` and `svr` are omitted until specified. The [processor panel](processor.md#register-access-and-identity) displays hexadecimal. `busHeld` denotes an outstanding CPU read. All are observations.
+
 ### External module power
 
 With a vehicle, `dimmer` reports the setting and `panelRequest` reports the power-conditioned value. With `--led-pair`, `ledGroup0` and `ledGroup1` are the two group registers. `red0`, `green0`, `blue0` and `white0` are the first dial's live drives, with the same keys ending in 1 for the second dial. The scale is 0–65535. See [lighting](lighting.md).

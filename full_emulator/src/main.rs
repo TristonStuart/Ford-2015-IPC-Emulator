@@ -31,6 +31,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --quiet-after-ms N|never Simulated module delay after key-off (default 10000)
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
+  --pir HEX                Processor ID byte (single core default 00)
+  --pvr HEX                Processor version value if known
+  --svr HEX                System version value if known
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
   --trace-regions          Count attempts and retirements by executable region
@@ -78,6 +81,7 @@ fn run() -> Result<(), String> {
     let mut cache = true;
     let mut pwm = None;
     let mut can_log = None;
+    let mut identity = ipc_core::Identity::default();
     let mut peers = std::collections::BTreeSet::new();
     let mut led_pair = false;
     let mut lighting_report = None;
@@ -126,6 +130,28 @@ fn run() -> Result<(), String> {
             }
             "--session" => {
                 session = true;
+                continue;
+            }
+            "--pir" | "--pvr" | "--svr" => {
+                let text = number()?;
+                let digits = text
+                    .strip_prefix("0x")
+                    .or_else(|| text.strip_prefix("0X"))
+                    .unwrap_or(&text);
+                if digits.is_empty()
+                    || digits.len() > 8
+                    || !digits.bytes().all(|b| b.is_ascii_hexdigit())
+                {
+                    return Err(format!("expected a hexadecimal value for {flag}"));
+                }
+                let v = u32::from_str_radix(digits, 16).map_err(|_| format!("invalid {flag}"))?;
+                match flag {
+                    "--pir" => {
+                        identity.core = v.try_into().map_err(|_| "--pir must fit one byte")?
+                    }
+                    "--pvr" => identity.processor_version = Some(v),
+                    _ => identity.system_version = Some(v),
+                }
                 continue;
             }
             "--led-pair" => {
@@ -444,6 +470,7 @@ fn run() -> Result<(), String> {
     if regions {
         bench.regions = Some(Default::default())
     }
+    bench.machine.set_identity(identity);
     bench.debug.arm(target);
     bench.debug.set_depth(history);
     if !led_pair && lighting_report.is_some() {
@@ -658,7 +685,8 @@ fn run() -> Result<(), String> {
         }
         Err(other) => {
             return Err(format!(
-                "MODEL STOP {other:?} at PC {:#010x}",
+                "MODEL STOP {} at PC {:#010x}",
+                full_emulator::execution_issue(other),
                 bench.machine.regs().pc
             ));
         }

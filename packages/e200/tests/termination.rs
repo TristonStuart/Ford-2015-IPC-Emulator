@@ -169,3 +169,16 @@ fn functional_core_reset_releases_checkstop_but_retains_unaffected_registers() {
     assert_eq!(cpu.regs, expected);
     assert!(cpu.checkstop().is_none());
 }
+
+#[test]
+fn machine_check_keeps_debug_only_with_separate_debug_resources_and_no_clear_bit() {
+    let de = 1 << 9;
+    for (hid0, expected) in [(0, 0), (0x100, de), (0x300, 0)] {
+        let (mut cpu, mut dev) = problem(Access::Read, ME | de);
+        cpu.regs.hid0 = hid0;
+        let fault = cpu.step_event(&mut dev).unwrap().unwrap();
+        assert_eq!(fault.kind, Exception::MachineCheck);
+        assert_eq!(cpu.regs.msr, expected);
+        assert_eq!(cpu.regs.csrr1, ME | de);
+    }
+}

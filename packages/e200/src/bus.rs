@@ -56,4 +56,13 @@ pub trait Bus {
     fn fetch16(&self, address: u32) -> Result<u16, BusFault>;
     fn read(&mut self, address: u32, width: Width) -> Result<u32, BusFault>;
     fn write(&mut self, address: u32, width: Width, value: u32) -> Result<(), BusFault>;
+    /// Optional external reservation logic can remember the address or
+    /// fail a conditional transfer without raising a bus exception.
+    /// The default models an e200 with no external address comparison.
+    fn load_reserved(&mut self, address: u32) -> Result<u32, BusFault> {
+        self.read(address, Width::Word)
+    }
+    fn store_conditional(&mut self, address: u32, value: u32) -> Result<bool, BusFault> {
+        self.write(address, Width::Word, value).map(|()| true)
+    }
 }

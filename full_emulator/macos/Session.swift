@@ -51,6 +51,9 @@ struct Profile: Codable, Equatable {
     }
     var litPanel: Bool { boot != .pattern && i2cMode == .leds }
     var timing: Timing?
+    var pir: String?
+    var pvr: String?
+    var svr: String?
     var eepromCycle: Int?
     var canLog: String?
     var routeCAN: Int?
@@ -103,6 +106,11 @@ struct Profile: Codable, Equatable {
             ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash), ("--boot-rom", romPath),
         ] where !path.isEmpty {
             result += [flag, path]
+        }
+        for (flag, field) in [("--pir", pir), ("--pvr", pvr), ("--svr", svr)] {
+            if let field, let digits = Self.idDigits(field), !digits.isEmpty {
+                result += [flag, digits]
+            }
         }
         return result + playbackArguments + [
             "--timing", timingMode.rawValue, "--eeprom-cycle-us", String(writeMicros),

@@ -33,6 +33,20 @@ func startTest(_ app: App) {
             } else {
                 profile.boot = .pattern
             }
+            var identityTest = Profile()
+            identityTest.boot = .reset
+            identityTest.pir = "0x20"
+            identityTest.pvr = "00010a00"
+            identityTest.svr = "0X00001123"
+            let decoded = try JSONDecoder().decode(Profile.self, from: JSONEncoder().encode(identityTest))
+            guard decoded == identityTest, decoded.timingIssue == nil,
+                decoded.arguments.contains("--pvr"), decoded.arguments.contains("00001123") else {
+                throw LinkError.issue("Processor profile did not round-trip")
+            }
+            identityTest.pir = "1ff"
+            guard identityTest.timingIssue != nil else {
+                throw LinkError.issue("PIR range validation failed")
+            }
             model.profile = profile
             window.setContentSize(NSSize(width: 1280, height: 764))
             window.setFrameOrigin(NSPoint(x: -4096, y: -4096))

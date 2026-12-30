@@ -120,3 +120,24 @@ fn a_session_can_stream_record_and_finalize_independent_outputs() {
     }
     std::fs::remove_dir(&root).unwrap();
 }
+
+#[test]
+fn processor_versions_are_explicit_and_invalid_fields_never_default_to_zero() {
+    let out = run(&[
+        "--pir", "0x2a", "--pvr", "0123ABcd", "--svr", "0XCAFE", "--break", "0x18",
+    ]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("PIR 2a   PVR 0123abcd   SVR 0000cafe"),
+        "{text}"
+    );
+    for args in [
+        ["--pir", "100"],
+        ["--pvr", "none"],
+        ["--svr", "123456789"],
+        ["--pvr", "0x"],
+    ] {
+        assert!(!run(&args).status.success())
+    }
+}

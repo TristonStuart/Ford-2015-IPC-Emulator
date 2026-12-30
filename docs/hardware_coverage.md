@@ -4,7 +4,7 @@ The reference board is the FR33 cluster with a provisional MPC5606S-family model
 
 | Subsystem | Evidence in this checkpoint | What is still open |
 | --- | --- | --- |
-| CPU | Mixed-width decoder, integer operations, split scalar transfers, multiple alignment faults, condition flags, interrupts and normal startup execution. Local comparison to the earlier interpreter. | Independent instruction vectors, rare exceptions, reserved fields, cycle costs, alignment behavior and privilege semantics. |
+| CPU | Mixed-width decoder, integer operations, split scalar transfers, multiple alignment faults, condition flags, reservations, [SPR access](processor.md#register-access-and-identity), interrupts and normal startup execution. Local comparison to the earlier interpreter. | Independent instruction vectors, rare exceptions, reserved fields, cycle costs, alignment behavior and privilege semantics. |
 | Reset and watchdog | Synthetic paired and incomplete mode requests, sticky reset flags, watchdog interrupt and subsequent reset. Original PBL reaches AJ entry and main in strict mode. | Power rails, shadow configuration, exact retention domains, on-chip ROM and physical shutdown measurements. |
 | Clock and mode entry | DRUN, RUN modes, timed crystal and PLL events, progressive switching, [selective gates](clocks.md), [STANDBY entry and wake](power.md), source loss at startup. | Measure external crystal and acquisition time. Validate active-source changes, stop handshakes and low-power modes. |
 | Timers and interrupts | Four PIT timers, four STM compare channels, prescaler, rollover, priority and nesting, hardware and software vector dispatch. | Synchronization latency, pulse-only sources, debug freeze and exception timing. |

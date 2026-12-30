@@ -206,6 +206,18 @@ impl Runtime {
             r.esr,
             r.mcsr
         )?;
+        let id = m.identity();
+        write!(
+            header,
+            " sprg0={} sprg1={} pid={} pir={} hid0={} hid1={} bucsr={} dsrr0={} dsrr1={}",
+            r.sprg0, r.sprg1, r.pid, id.core, r.hid0, r.hid1, r.bucsr, r.dsrr0, r.dsrr1
+        )?;
+        if let Some(pvr) = id.processor_version {
+            write!(header, " pvr={pvr}")?
+        }
+        if let Some(svr) = id.system_version {
+            write!(header, " svr={svr}")?
+        }
         for (i, v) in r.gpr.iter().enumerate() {
             write!(header, " r{i}={v}")?
         }

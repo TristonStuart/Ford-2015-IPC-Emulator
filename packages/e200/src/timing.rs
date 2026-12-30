@@ -62,7 +62,7 @@ impl Pipeline {
         // cycle, and a split transfer occupies one extra bus beat.
         let base = match op {
             Branch { condition, .. } => 1 + u32::from(r.branch_taken(condition)),
-            ReturnFromCritical | ReturnFromInterrupt | SystemCall => 3,
+            ReturnFromCritical | ReturnFromInterrupt | ReturnFromDebug | SystemCall => 3,
             TrapWord {
                 options,
                 left,
@@ -76,6 +76,28 @@ impl Pipeline {
                 3
             }
             SetInterrupts(_) | WriteSpecial(Special::Msr, _) => 2,
+            Reservation {
+                load,
+                reg,
+                base,
+                index,
+            } => {
+                if load || r.hid1 & Registers::ATS != 0 {
+                    let address = r.operand(base).wrapping_add(r.gpr[index as usize]);
+                    if address & 3 == 0 {
+                        slot.data = Some(DataAccess {
+                            address,
+                            bytes: 4,
+                            store: !load,
+                        });
+                        slot.address_stall = dependency(base) || previous == Some(index);
+                        if load {
+                            self.previous_load = Some(reg)
+                        }
+                    }
+                }
+                1
+            }
             Transfer {
                 load,
                 reg,

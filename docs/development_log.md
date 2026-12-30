@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Special registers and conditional transfers
+
+The [register model](processor.md#register-access-and-identity) now distinguishes invalid selectors, read-only references, optional identity inputs and known debug coverage gaps. Added scratch and debug-save register pairs, power-state controls, a gated debug return, the remaining memory-barrier hints and [load-reserve / store-conditional](processor.md#reservations). PIR, PVR and SVR can be supplied explicitly. Missing version reads stop at the original PC. The Mac debugger now exposes the additional state.
+
+All 326 tests passed, including reserved selectors in both privilege states, retry after supplying an identity, alignment before bus access, conditional store rejection and reset retention. A signed Mac check covered profile encoding and invalid ID detection. Five reference screen and bus comparisons matched. In a separate 20-second drive using the LED pair the session sustained 3.10× fixed, 1.12× core and 1.16× board timing on the development Mac. These are throughput observations. Processor timing and external reservation management still require hardware evidence.
+
 ## 2026-12-30 · Functional processor reset
 
 [Core reset](processor.md#reset-classes) now preserves the unaffected groups listed in e200z0RM Table 2-14. Two synthetic checks retain general and saved exception state through software reset and checkstop release. The earlier test expected GPR3 to clear. That was a cold-start assumption. All 313 tests passed. The strict eMIOS discrepancy persisted at the same write and the five open-bus firmware comparisons still matched.

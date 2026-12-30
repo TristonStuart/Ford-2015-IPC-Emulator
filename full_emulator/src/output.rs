@@ -442,6 +442,23 @@ pub fn debug(bench: &Bench) {
         "State  LR {:08x}   CTR {:08x}   MSR {:08x}   CR {:08x}   XER {:08x}",
         r.lr, r.ctr, r.msr, r.cr, r.xer
     );
+    let id = bench.machine.identity();
+    let hex = |v: Option<u32>| v.map_or_else(|| "unknown".to_owned(), |x| format!("{x:08x}"));
+    println!(
+        "Core   PIR {:02x}   PVR {}   SVR {}   PID {:02x}",
+        id.core,
+        hex(id.processor_version),
+        hex(id.system_version),
+        r.pid
+    );
+    println!(
+        "SPR    SPRG0 {:08x}   SPRG1 {:08x}   DSRR0 {:08x}   DSRR1 {:08x}",
+        r.sprg0, r.sprg1, r.dsrr0, r.dsrr1
+    );
+    println!(
+        "Impl   HID0 {:08x}   HID1 {:08x}   BUCSR {:08x}",
+        r.hid0, r.hid1, r.bucsr
+    );
     for i in (0..32).step_by(4) {
         print!("GPR   ");
         for (j, value) in r.gpr.iter().enumerate().skip(i).take(4) {

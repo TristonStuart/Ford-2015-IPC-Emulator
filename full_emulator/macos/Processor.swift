@@ -44,10 +44,13 @@ struct ProcessorView: View {
         ["lr", "ctr", "ivpr", "esr"],
         ["srr0", "srr1", "csrr0", "csrr1"],
         ["dear", "mcsr", "sp", "stopPC"],
+        ["dsrr0", "dsrr1", "sprg0", "sprg1"],
+        ["hid0", "hid1", "bucsr", "pid"],
+        ["pir", "pvr", "svr", "busHeld"],
     ]
     private func register(_ name: String) -> some View {
         HStack(spacing: 6) {
-            Text(name == "stopPC" ? "CHKPC" : name.uppercased())
+            Text(name == "stopPC" ? "CHKPC" : name == "busHeld" ? "WAIT" : name.uppercased())
                 .foregroundColor(.dim).frame(width: 43, alignment: .leading)
             Text(r.fields[name] == nil ? "--------" : r.hex(name))
                 .foregroundColor(name == "pc" ? .signal : .primary).textSelection(.enabled)
@@ -101,7 +104,7 @@ struct ProcessorView: View {
             }
             .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
             .background(Color.graphite)
-        }.frame(width: 252, height: 291)
+        }.frame(width: 252, height: 360)
     }
     private var status: String {
         if let fault = r.error { return fault }
@@ -163,7 +166,7 @@ struct ProcessorView: View {
             Divider()
             HStack(alignment: .top, spacing: 18) {
                 registers
-                Divider().frame(height: 291)
+                Divider().frame(height: 360)
                 trace
             }
             Divider()

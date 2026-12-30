@@ -31,8 +31,27 @@ Run `cargo test --offline --locked -p e200`. [The small RAM fixture](../packages
 
 For a new instruction, verify its encoding in the [VLE manual](https://www.nxp.com/docs/en/reference-manual/VLEPEM.pdf#page=141) and its register effects in the [Power Architecture EREF](https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/mpc5xxx/9953/1/EREFRM_2-0.pdf#page=71). Test the effect and the state that must remain unchanged. Add a case for destination/source aliasing and a reserved encoding where applicable. Use a real image only as a separate local regression. No binary image belongs in the test tree.
 
+## Register access and identity
+
+The [SPR selector map](../packages/e200/src/spr.rs) uses the e200z0h profile in [PXD10RM chapter 14](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=468). The distinction between an absent selector and a supported but unmodeled facility affects what the guest sees.
+
+| Operation | Behavior |
+| --- | --- |
+| Reserved selector | Enter the program exception. In problem state a privileged selector takes a privilege exception first. |
+| Write a read-only register | Apply the same privilege check, then take the illegal instruction exception. No data change or retirement. |
+| Access a known debug facility still outside coverage | Preserve the register number in a host model stop for an otherwise permitted reference. |
+| Read PVR or SVR | Return an explicit experiment value. An absent value stops with `MissingIdentity`. |
+| Read L1CFG0 or MMUCFG | Return the cacheless and null-MMU values defined by [the core manual](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=50). |
+| Access DSRR0/1 | Read or write the debug save pair independently of HID0. With the debug APU enabled, `se_rfdi` uses this pair to return. |
+
+The single-core PIR input defaults to zero. The optional CLI values `--pir`, `--pvr` and `--svr` use hexadecimal. On Mac, open **Firmware Profile → Timing and buses → Processor identity → Edit**. Supply only values appropriate to the board under test. A missing version is harmless until firmware attempts that read. An embedding host can supply `Identity` with `set_identity` and retry the instruction. Debug exception sources and comparator controls remain incomplete. See SPR-01 through SPR-03.
+
+## Reservations
+
+[Section 3.4 of the e200z0 manual](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=56) describes the reservation flag. `lwarx` sets it after a successful aligned word read. A completed `stwcx.` clears it and updates CR0. Without a reservation the conditional store does no data access and cannot take an alignment interrupt. The default implementation has no external address comparison. An embedding bus can implement `load_reserved` and `store_conditional` for its own external response. `clear_reservation` models the external clear input. The HID0 interrupt setting can also clear the flag on interrupt delivery. See CPU-06 and the [ordered transfer tests](../packages/e200/tests/atomics.rs).
+
 ## Reset classes
 
-The core has separate power-on and functional reset entry points. `Processor::new` starts with zero in registers that have no defined power-on value. `Processor::functional_reset` preserves the general registers, CR, LR, CTR, IVPR, DEAR and the saved SRR and CSRR pairs. It clears MSR, ESR, XER, MCSR, any checkstop latch and the per-core retirement count. The machine's total retirements and reference tick remain monotonic. See [e200z0RM Table 2-14](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=53) and RESET-04.
+The core has separate power-on and functional reset entry points. `Processor::new` starts with zero in registers that have no defined power-on value. `Processor::functional_reset` preserves the general registers, CR, LR, CTR, IVPR, DEAR and the saved SRR, CSRR, DSRR and SPRG pairs. It clears MSR, ESR, XER, MCSR, PID, HID0/1, BUCSR, any checkstop latch and the per-core retirement count. The machine's total retirements and reference tick remain monotonic. See [e200z0RM Table 2-14](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=53) and RESET-04.
 
 The board treats host, software and enabled checkstop resets as functional. Watchdog and standby wake reconstruct the core. Volatile state in other power domains follows separate rules. A ROM routine on physical hardware may modify retained registers before transferring to application flash.

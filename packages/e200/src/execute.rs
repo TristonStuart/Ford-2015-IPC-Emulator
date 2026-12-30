@@ -9,32 +9,14 @@ impl Registers {
             Operand::Imm(v) => v,
         }
     }
-    fn special(&mut self, which: Special) -> &mut u32 {
-        match which {
-            Special::Lr => &mut self.lr,
-            Special::Ctr => &mut self.ctr,
-            Special::Cr => &mut self.cr,
-            Special::Msr => &mut self.msr,
-            Special::Xer => &mut self.xer,
-            Special::Srr0 => &mut self.srr0,
-            Special::Srr1 => &mut self.srr1,
-            Special::Csrr0 => &mut self.csrr0,
-            Special::Csrr1 => &mut self.csrr1,
-            Special::Dear => &mut self.dear,
-            Special::Esr => &mut self.esr,
-            Special::Mcsr => &mut self.mcsr,
-            Special::Ivpr => &mut self.ivpr,
-        }
-    }
 }
 
 impl Instruction {
     fn privileged(self) -> bool {
         use Instruction::*;
-        use Special::*;
         match self {
-            SetInterrupts(_) | ReturnFromInterrupt | ReturnFromCritical => true,
-            ReadSpecial(_, reg) | WriteSpecial(reg, _) => !matches!(reg, Cr | Lr | Ctr | Xer),
+            SetInterrupts(_) | ReturnFromInterrupt | ReturnFromCritical | ReturnFromDebug => true,
+            ReadSpecial(_, reg) | WriteSpecial(reg, _) => reg.privileged(),
             _ => false,
         }
     }
@@ -138,6 +120,47 @@ impl Processor {
                     next = dest
                 }
             }
+            Reservation {
+                load,
+                reg,
+                base,
+                index,
+            } => {
+                // [MODEL CPU-06] e200z0RM 3.4. Without an active
+                // reservation a conditional store generates no bus
+                // access, including when the address is unaligned.
+                let mut stored = false;
+                if load || r.hid1 & Registers::ATS != 0 {
+                    let address = r.operand(base).wrapping_add(r.gpr[index as usize]);
+                    if address & 3 != 0 {
+                        return Err(StepError::Bus(BusFault {
+                            address,
+                            width: Width::Word,
+                            access: if load { Access::Read } else { Access::Write },
+                            kind: FaultKind::OperandAlignment,
+                        }));
+                    }
+                    if load {
+                        r.gpr[reg as usize] = bus.load_reserved(address)?;
+                        r.hid1 |= Registers::ATS;
+                    } else {
+                        stored = bus.store_conditional(address, r.gpr[reg as usize])?;
+                        r.hid1 &= !Registers::ATS;
+                    }
+                }
+                if !load {
+                    r.cr = (r.cr & 0x0fff_ffff) | (u32::from(stored) << 29) | ((r.xer >> 31) << 28);
+                }
+            }
+            ReturnFromDebug => {
+                if r.hid0 & Registers::DEBUG_APU == 0 {
+                    return Ok(Some(
+                        self.program_entry(Exception::IllegalInstruction, next),
+                    ));
+                }
+                next = r.dsrr0 & !1;
+                r.msr = r.dsrr1;
+            }
             ReturnFromCritical => {
                 next = r.csrr0 & !1;
                 r.msr = r.csrr1;
@@ -223,9 +246,18 @@ impl Processor {
                     r.gpr[no as usize]
                 }
             }
-            ReadSpecial(dst, s) => r.gpr[dst as usize] = *r.special(s),
-            WriteSpecial(Special::Mcsr, src) => r.mcsr &= !r.gpr[src as usize],
-            WriteSpecial(s, src) => *r.special(s) = r.gpr[src as usize],
+            ReadSpecial(_, Special::Absent(_)) | WriteSpecial(Special::Absent(_), _) => {
+                return Ok(Some(
+                    self.program_entry(Exception::IllegalInstruction, next),
+                ));
+            }
+            ReadSpecial(dst, s) => r.gpr[dst as usize] = r.read_special(s, self.identity)?,
+            WriteSpecial(s, _) if s.read_only() => {
+                return Ok(Some(
+                    self.program_entry(Exception::IllegalInstruction, next),
+                ));
+            }
+            WriteSpecial(s, src) => r.write_special(s, r.gpr[src as usize])?,
             SetInterrupts(enabled) => {
                 r.msr = (r.msr & !Registers::EXTERNAL_ENABLE)
                     | if enabled {

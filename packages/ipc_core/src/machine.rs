@@ -84,6 +84,15 @@ impl Machine {
     pub fn board(&self) -> &Board {
         &self.board
     }
+    pub fn identity(&self) -> crate::Identity {
+        self.processor.identity
+    }
+    pub fn set_identity(&mut self, id: crate::Identity) {
+        self.processor.identity = id
+    }
+    pub fn clear_reservation(&mut self) {
+        self.processor.clear_reservation()
+    }
     pub fn regs(&self) -> &Registers {
         &self.processor.regs
     }
@@ -246,7 +255,9 @@ impl Machine {
                 self.processor.functional_reset(self.entry)
             }
             ResetCause::WatchdogAccess | ResetCause::WatchdogExpired | ResetCause::StandbyWake => {
-                self.processor = Processor::new(self.entry)
+                let id = self.processor.identity;
+                self.processor = Processor::new(self.entry);
+                self.processor.identity = id
             }
         }
     }

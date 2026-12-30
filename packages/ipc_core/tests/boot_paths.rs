@@ -393,3 +393,29 @@ fn lighting_needs_two_free_addresses_and_never_replaces_a_fixture() {
     );
     assert!(m.board().peripherals().i2c_memory(1, 0x61).is_none());
 }
+
+#[test]
+fn a_missing_version_is_resumable_with_a_measured_identity_and_survives_reset() {
+    let read = |n: u32| 0x7c8002a6 | ((n & 31) << 16) | ((n >> 5) << 11);
+    let input = program(&[read(287), read(1023), read(286)], 8);
+    let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    assert_eq!(
+        m.step_event().unwrap_err(),
+        ExecutionError::MissingIdentity(287)
+    );
+    assert_eq!((m.cycles(), m.retired(), m.regs().pc), (0, 0, 8));
+    let id = ipc_core::Identity {
+        core: 3,
+        processor_version: Some(0x12340002),
+        system_version: Some(0xacef3344),
+    };
+    m.set_identity(id);
+    for _ in 0..2 {
+        for v in [0x12340002, 0xacef3344, 3] {
+            m.step().unwrap();
+            assert_eq!(m.regs().gpr[4], v);
+        }
+        m.functional_reset();
+        assert_eq!(m.identity(), id)
+    }
+}

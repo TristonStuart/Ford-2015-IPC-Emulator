@@ -34,7 +34,7 @@ impl Runtime {
                 Ok(crate::Progress::Stopped) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    self.failure = Some(format!("{e:?}"));
+                    self.failure = Some(crate::execution_issue(e));
                     break;
                 }
             }

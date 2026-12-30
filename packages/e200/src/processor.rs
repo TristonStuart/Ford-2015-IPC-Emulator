@@ -5,6 +5,8 @@ pub enum StepError {
     Bus(BusFault),
     Checkstop(BusFault),
     UnknownInstruction { bits: u32, bytes: u8 },
+    MissingIdentity(u16),
+    UnsupportedRegister(u16),
     // [UNIMPLEMENTED CPU-01] No guest trap model for this case.
     UndefinedDivision,
 }
@@ -17,6 +19,7 @@ impl From<BusFault> for StepError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Processor {
     pub regs: Registers,
+    pub identity: crate::Identity,
     pub retired: u64,
     pub(crate) checkstop: Option<BusFault>,
 }
@@ -28,6 +31,7 @@ impl Processor {
                 ..Default::default()
             },
             retired: 0,
+            identity: Default::default(),
             checkstop: None,
         }
     }
@@ -41,10 +45,19 @@ impl Processor {
         self.regs.xer = 0;
         self.regs.esr = 0;
         self.regs.mcsr = 0;
+        self.regs.pid = 0;
+        self.regs.hid0 = 0;
+        self.regs.hid1 = 0;
+        self.regs.bucsr = 0;
         self.checkstop = None;
         self.retired = 0;
     }
 
+    /// External p_rsrv_clr input. An attached bus can cancel a local
+    /// reservation independently of the guest's next store.
+    pub fn clear_reservation(&mut self) {
+        self.regs.hid1 &= !Registers::ATS;
+    }
     /// Hardware-vectored interrupt entry for the modeled interrupt controller.
     pub fn external_interrupt(&mut self, vector: u16) {
         self.enter_external(0x800 + u32::from(vector) * 4)
@@ -56,6 +69,9 @@ impl Processor {
     fn enter_external(&mut self, offset: u32) {
         if self.checkstop.is_some() {
             return;
+        }
+        if self.regs.hid0 & Registers::ICR != 0 {
+            self.clear_reservation()
         }
         let r = &mut self.regs;
         r.srr0 = r.pc;

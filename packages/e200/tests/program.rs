@@ -141,11 +141,16 @@ fn synchronization_does_not_swallow_an_unsupported_instruction() {
     for op in [1, 0x7c0004ac, 0x7c0006ac] {
         assert!(issue(&mut c, op).is_none())
     }
-    let mut code = Code::at(&c, 0xa);
+    for mo in 0..32 {
+        let mut held = cpu();
+        assert!(issue(&mut held, 0x7c0006ac | (mo << 21)).is_none());
+        assert_eq!(held.regs.pc, START + 4);
+    }
+    let mut code = Code::at(&c, 0xb);
     assert_eq!(
         c.step_event(&mut code),
         Err(StepError::UnknownInstruction {
-            bits: 0xa,
+            bits: 0xb,
             bytes: 2
         })
     );

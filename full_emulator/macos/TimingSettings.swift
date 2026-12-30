@@ -29,8 +29,24 @@ extension Profile {
         get { eepromCycle ?? 2000 }
         set { eepromCycle = newValue }
     }
+    static func idDigits(_ field: String) -> String? {
+        let value = field.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if value.isEmpty { return "" }
+        let digits = value.hasPrefix("0x") ? String(value.dropFirst(2)) : value
+        guard !digits.isEmpty, digits.count <= 8, digits.allSatisfy({ $0.isHexDigit }),
+            UInt32(digits, radix: 16) != nil else { return nil }
+        return digits
+    }
     var timingIssue: String? {
         if boot == .pattern { return nil }
+        for (label, entry) in [("PIR", pir), ("PVR", pvr), ("SVR", svr)] {
+            guard let digits = Self.idDigits(entry ?? "") else {
+                return "Use up to eight hex digits for \(label), or leave it empty."
+            }
+            if label == "PIR" && !digits.isEmpty && UInt8(digits, radix: 16) == nil {
+                return "PIR must fit one byte."
+            }
+        }
         if hasLog, let routeCAN, !(0...1).contains(routeCAN) { return "Select CAN0 or CAN1." }
         if [crystal, pll, writeMicros].contains(where: { UInt32(exactly: $0) == nil }) {
             return "Clock and chip settings require unsigned 32-bit values."
@@ -57,10 +73,20 @@ extension Profile {
 
 struct TimingSettings: View {
     @Binding var profile: Profile
+    @State private var identityPanel = false
     private func field(_ name: String, _ value: Binding<Int>) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(name).font(.caption).foregroundColor(.dim)
             TextField(name, value: value, format: .number.grouping(.never))
+                .font(.system(size: 13, design: .monospaced))
+        }
+    }
+    private func idField(_ name: String, _ field: Binding<String?>, _ hint: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name + " · hex").font(.caption).foregroundColor(.dim)
+            TextField(hint, text: Binding(
+                get: { field.wrappedValue ?? "" },
+                set: { field.wrappedValue = $0.isEmpty ? nil : $0 }))
                 .font(.system(size: 13, design: .monospaced))
         }
     }
@@ -91,6 +117,33 @@ struct TimingSettings: View {
                 + (profile.litPanel ? "LED drivers model the suspected PCA9952/55 pair and enable firmware gauge colors."
                     : "Open leaves I²C1 unanswered. Test pair supplies byte registers at 0x60 and 0x61."))
                 .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundColor(.dim)
+            HStack {
+                Text("Processor identity").font(.caption.weight(.semibold))
+                Spacer()
+                Text("PIR \(profile.pir ?? "00")    PVR \(profile.pvr ?? "—")    SVR \(profile.svr ?? "—")")
+                    .font(.system(size: 11, design: .monospaced)).foregroundColor(.dim).lineLimit(1)
+                Button("Edit…") { identityPanel = true }
+                    .popover(isPresented: $identityPanel) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Processor identity").font(.headline)
+                            HStack(spacing: 14) {
+                                idField("PIR", $profile.pir, "00")
+                                idField("PVR", $profile.pvr, "Unknown")
+                                idField("SVR", $profile.svr, "Unknown")
+                            }
+                            Text("Leave unknown versions blank. Execution stops only if the guest reads one.")
+                                .font(.caption).foregroundColor(.dim).fixedSize(horizontal: false, vertical: true)
+                            if let issue = profile.timingIssue {
+                                Text(issue).font(.caption).foregroundColor(.amber)
+                            }
+                            HStack {
+                                Button("Clear") { profile.pir = nil; profile.pvr = nil; profile.svr = nil }
+                                Spacer()
+                                Button("Done") { identityPanel = false }
+                            }
+                        }.padding(16).frame(width: 405)
+                    }
+            }
             PlaybackSettings(selection: $profile)
             if let issue = profile.timingIssue {
                 Text(issue).foregroundColor(.amber).font(.caption)

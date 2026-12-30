@@ -64,7 +64,7 @@ impl Processor {
         }
     }
 
-    /// e200z0RM table 5-13. An unaligned multiple transfer raises
+    /// e200z0RM table 5-13. An unaligned multiple or reserved-word transfer raises
     /// IVOR5 before any register or memory beat is transferred.
     pub(super) fn alignment_error(&mut self, fault: BusFault) -> ExceptionEntry {
         let r = &mut self.regs;
@@ -106,10 +106,15 @@ impl Processor {
             }
         } else if msr & Registers::MACHINE_CHECK_ENABLE != 0 {
             // The z0h uses CSRR0/1. Use the issuing instruction for
-            // best-effort state and leave debug enable at its prior value.
+            // best-effort state. HID0 selects whether DE survives.
             r.csrr0 = pc;
             r.csrr1 = msr;
-            r.msr = msr & DE;
+            let debug = Registers::DEBUG_APU | Registers::CLEAR_DEBUG_MACHINE_CHECK;
+            r.msr = if r.hid0 & debug == Registers::DEBUG_APU {
+                msr & DE
+            } else {
+                0
+            };
             r.mcsr |= match fault.access {
                 Access::Fetch => 1 << 4,
                 Access::Read => 1 << 3,

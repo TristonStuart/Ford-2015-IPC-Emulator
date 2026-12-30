@@ -7,6 +7,8 @@ pub mod decode;
 mod exceptions;
 mod execute;
 mod processor;
+mod spr;
+pub use spr::Identity;
 mod registers;
 pub mod timing;
 mod transfer;

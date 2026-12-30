@@ -15,6 +15,14 @@ pub struct Registers {
     pub esr: u32,
     pub mcsr: u32,
     pub ivpr: u32,
+    pub sprg0: u32,
+    pub sprg1: u32,
+    pub pid: u32,
+    pub dsrr0: u32,
+    pub dsrr1: u32,
+    pub hid0: u32,
+    pub hid1: u32,
+    pub bucsr: u32,
 }
 
 impl Registers {

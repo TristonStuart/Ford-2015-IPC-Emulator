@@ -4,7 +4,7 @@ The [debugger package](../packages/debugger/src/stops.rs) handles host stop cond
 
 ## Desktop
 
-Open **View → Processor** with ⌘B. Choose an event or enter a hex instruction address. Select **Arm once**. You can do this before power on to stop at the reset vector or during boot. If already paused, choose **Resume** after arming. Step executes one slot. The processor view shows all general registers and the implemented exception and control registers. CHKPC is a host observation of the last checkstop PC.
+Open **View → Processor** with ⌘B. Choose an event or enter a hex instruction address. Select **Arm once**. You can do this before power on to stop at the reset vector or during boot. If already paused, choose **Resume** after arming. Step executes one slot. The processor view shows all general registers and the implemented exception and control registers. CHKPC is a host observation of the last checkstop PC. WAIT reports a held bus read. Dashes denote unavailable data. PVR and SVR are [explicit identity inputs](processor.md#register-access-and-identity).
 
 Enable **History** to keep 48 recent positions. The newest attempt appears first. Hover a row to see the number of instructions retired before it. Turning off history removes the stored positions. The checkpoint includes active conditions, a pending stop, history and the board. Restore pauses the Mac session. A serial client remains external.
 

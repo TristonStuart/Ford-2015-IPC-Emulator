@@ -213,7 +213,7 @@ impl Runtime {
                 if self.failure.is_none() {
                     let outcome = self.bench.run(u64::from(number(count)?), false);
                     if let Err(e) = outcome {
-                        self.failure = Some(format!("{e:?}"));
+                        self.failure = Some(crate::execution_issue(e));
                     }
                 }
                 return Ok(true);

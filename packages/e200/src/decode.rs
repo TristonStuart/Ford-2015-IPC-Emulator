@@ -55,6 +55,21 @@ pub enum Special {
     Esr,
     Mcsr,
     Ivpr,
+    Sprg0,
+    Sprg1,
+    Pid,
+    Pir,
+    Pvr,
+    Svr,
+    Dsrr0,
+    Dsrr1,
+    Hid0,
+    Hid1,
+    Bucsr,
+    Mmucfg,
+    L1cfg,
+    Absent(u16),
+    Debug(u16),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -106,6 +121,13 @@ pub enum Instruction {
     },
     ReturnFromInterrupt,
     ReturnFromCritical,
+    Reservation {
+        load: bool,
+        reg: u8,
+        base: Operand,
+        index: u8,
+    },
+    ReturnFromDebug,
     Transfer {
         load: bool,
         reg: u8,
@@ -260,6 +282,7 @@ pub fn short(w: u16) -> Option<Instruction> {
         },
         8 => ReturnFromInterrupt,
         9 => ReturnFromCritical,
+        10 => ReturnFromDebug,
         0x20..=0x2f => imm(Nor, 0),
         0x30..=0x3f => imm(ReverseSub, 0),
         0x80..=0x8f => ReadSpecial(x, Special::Lr),
@@ -492,6 +515,12 @@ pub fn long(w: u32) -> Option<Instruction> {
             let logic = |op| arithmetic(op, a, Reg(t), Reg(b), rc);
             let unary = |op| arithmetic(op, a, Reg(t), Imm(0), rc);
             match l {
+                0x028 | 0x12d => Reservation {
+                    load: l == 0x028,
+                    reg: t,
+                    base: base(a),
+                    index: b,
+                },
                 0x400 if t & 3 == 0 && a == 0 && b == 0 => MoveXer(t >> 2),
                 0x42c | 0x52c | 0x62c | 0x72c => Transfer {
                     load: l & 0x100 == 0,
@@ -580,20 +609,7 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0 | 64 if t & 3 == 0 => compare(t >> 2, a, Reg(b), l == 0),
                 0x1c | 0x5c if t & 3 == 0 => compare_half(t >> 2, a, Reg(b), l == 0x1c),
                 0x2a6 | 0x3a6 => {
-                    let which = match a as u16 + b as u16 * 32 {
-                        1 => Special::Xer,
-                        8 => Special::Lr,
-                        9 => Special::Ctr,
-                        26 => Special::Srr0,
-                        27 => Special::Srr1,
-                        58 => Special::Csrr0,
-                        59 => Special::Csrr1,
-                        61 => Special::Dear,
-                        62 => Special::Esr,
-                        63 => Special::Ivpr,
-                        572 => Special::Mcsr,
-                        _ => return None,
-                    };
+                    let which = Special::from_spr(a as u16 + b as u16 * 32);
                     if l == 0x2a6 {
                         ReadSpecial(t, which)
                     } else {
@@ -608,7 +624,9 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0x124 => WriteSpecial(Special::Msr, t),
                 0x26 => ReadSpecial(t, Special::Cr),
                 0xa6 => ReadSpecial(t, Special::Msr),
-                0x4ac | 0x6ac if matches!(w, 0x7c0004ac | 0x7c0006ac) => Synchronize,
+                0x4ac if w == 0x7c0004ac => Synchronize,
+                // e200z0RM 3.4. All MO values select the same barrier.
+                0x6ac if a == 0 && b == 0 => Synchronize,
                 _ => return None,
             }
         }
