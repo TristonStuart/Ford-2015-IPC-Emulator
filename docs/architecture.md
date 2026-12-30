@@ -36,7 +36,7 @@ Parsing and command validation finish before the host opens firmware files. An i
 
 The [bounded execution loop](performance.md#execution-paths) uses this same slot contract. A decode hit requires the current fetched bits and cannot suppress an access or an exception.
 
-[Internal flash](code_flash.md) can stall an instruction fetch or data read. An attempt can report `held_read` before retirement. While the CPU waits, the next device deadline or host time limit advances the board. The CPU can then reissue at its original PC. A mutable `Bus::fetch16` allows a pending fetch to request this wait, signal a notification or report an instruction-side transfer error. Use `Board::peek` for passive observation.
+[Internal flash](code_flash.md) can stall an instruction fetch or data read. An attempt can report `held_read` before retirement. While the CPU waits, the next device deadline or host time limit advances the board. The CPU resumes the unfinished beat at the original PC. The [held-transfer tests](../packages/e200/tests/held.rs) count each request, including repeated waits and resets during split accesses. A mutable `Bus::fetch16` allows a pending fetch to request this wait, signal a notification or report an instruction-side transfer error. Use `Board::peek` for passive observation.
 
 The core has no host clock. Board deadlines advance on the guest timeline. The host [bench](../full_emulator/src/bench.rs) schedules one vehicle phase per modeled millisecond and samples the display when a scan completes. Host pacing may sleep. It never skips CPU instructions. The [DMA engine](dma.md) interleaves scheduled bus beats with CPU execution. See [assumptions](restrictions.md).
 
@@ -73,6 +73,8 @@ The [core reference](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#
 ### Scalar and multiple transfers
 
 The [data bus](../packages/e200/src/transfer.rs) follows the active big-endian byte lanes in [e200z0RM table 6-10 and section 6.4.1.6](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=155). An ordinary halfword or word crossing a word boundary performs two ordered transfers. `Width::Three` denotes the three contiguous active bytes on one of those transfers. The low address is always transferred first, even when the next address wraps to zero. A failing first transfer suppresses the second. A failing second write can leave its first portion in memory. Destination and update-form base registers change only on success.
+
+A device can return `WaitState` before accepting a beat. CPU-07 retains the high instruction halfword, previously read scalar lanes or the next register and effective address of a multiple transfer, as applicable. Earlier successful writes stay committed and are not sent again. An eventual bus error still uses guest exception handling. A reset drops all unaccepted work.
 
 Misaligned `e_lmw` and `e_stmw` instead enter the [IVOR5 alignment exception](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=96) before touching memory. The processor saves the original PC, MSR, effective address and syndrome. Alignment delivery does not require external interrupts to be enabled. A host-side missing address or unsupported MMIO operation does not generate this exception.
 

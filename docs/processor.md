@@ -25,6 +25,10 @@
 
 This is an implemented subset. Reserved encodings, all special registers, debug-unit behavior, synchronization timing and every alignment case have not been independently verified. An instruction the host cannot decode yields `UnknownInstruction`. The explicit illegal-instruction opcode instead enters the guest vector. Never count a successful screen or a decoder table size as instruction-set completeness.
 
+## Held instructions
+
+A held bus request keeps the PC at the unfinished instruction without increasing the retirement count. A new issue fetches current memory. Resuming an operand uses the original instruction bits and keeps the first timing estimate. The [transfer implementation](../packages/e200/src/transfer.rs) resumes split operands and multiple loads and stores at the first unaccepted lane or register. Interruption by reset discards pending state, including a half-fetched long instruction. An embedding host should offer interrupts at completed boundaries. The core does not queue requests offered during a held transfer. See [synthetic held-bus tests](../packages/e200/tests/held.rs).
+
 ## Repeatable instruction checks
 
 Run `cargo test --offline --locked -p e200`. [The small RAM fixture](../packages/e200/tests/support/mod.rs) works with synthetic instructions. [Condition tests](../packages/e200/tests/conditions.rs) cover each logical truth table, CR aliases, compare fields, branch conditions and register selection. [Integer tests](../packages/e200/tests/arithmetic.rs) use widened reference arithmetic and cover word-boundary byte reversal. [Program](../packages/e200/tests/program.rs), [alignment](../packages/e200/tests/unaligned.rs) and [termination](../packages/e200/tests/termination.rs) cases examine the state before delivery and on return.

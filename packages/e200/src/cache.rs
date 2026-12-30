@@ -1,5 +1,6 @@
 //! Host-only decode memoization. Fetch the original bus halfwords on
-//! every attempt. Only reuse an operation when all fetched bits match.
+//! every new issue. A held transfer remains in flight. Reuse an
+//! operation only when all fetched bits match.
 use crate::decode::{self, Instruction};
 // A 4K direct-mapped table kept the measured benefit of a larger
 // cache without multiplying the cost of a checkpoint.
@@ -28,7 +29,7 @@ impl DecodeCache {
             };
         }
     }
-    #[inline]
+    #[inline(always)]
     pub(crate) fn lookup(&mut self, pc: u32, bits: u32, bytes: u8) -> Option<Instruction> {
         if !self.enabled() {
             return decode_word(bits, bytes);
@@ -48,7 +49,8 @@ impl DecodeCache {
     }
 }
 
-#[inline]
+#[cold]
+#[inline(never)]
 pub(crate) fn decode_word(bits: u32, bytes: u8) -> Option<Instruction> {
     if bytes == 2 {
         decode::short(bits as u16)

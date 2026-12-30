@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Resume held bus operations
+
+A partial long instruction now keeps its first halfword. Split loads and stores retain completed lanes. Multiple transfers resume at the next register and physical address even if the instruction already overwrote its base register. Functional reset discards unfinished work. [CPU-07](restrictions.md) explains interrupt and timing treatment.
+
+381 tests passed. Six [synthetic bus tests](../packages/e200/tests/held.rs) cover repeated stalls, exact beat order, effective address, reset, checkpoint state and delivery boundaries. Profiling revealed that saving progress on every slot reduced throughput. Moving error handling and fallback timing out of the normal path recovered most of the difference. A 10-second steady drive with the LED pair completed in 9.95 seconds at CPU timing and 8.93 seconds at board timing, before adding serial mapped-read timing. End-to-end CPU-timed output agreed with the previous interpreter. Host load can still put either estimate below real time.
+
 ## 2026-12-30 · Serial graphics reads and DMA
 
 The [QuadSPI receiver](quadspi.md) now advances at serial word boundaries. A 60-byte capacity was previously treated as a command length limit. The [ring](../packages/mpc5606s/src/quadspi/rx.rs) permits a longer read while space is available. Overflow sets the guest flags and leaves the unread data intact. DMA receives source 6 when enabled. The CPU and DMA consume data differently.

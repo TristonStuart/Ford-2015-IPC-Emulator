@@ -16,12 +16,31 @@ impl From<BusFault> for StepError {
     }
 }
 
+// [MODEL CPU-07] A bus wait interrupts one instruction in progress.
+// Do not refetch completed halfwords or repeat an accepted operand.
+// The optional allocation keeps this rare state out of the hot path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Held {
+    Checkstop(BusFault),
+    Fetch {
+        pc: u32,
+        high: u16,
+    },
+    Operand {
+        pc: u32,
+        bits: u32,
+        length: u8,
+        pipeline: Option<crate::timing::Pipeline>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Processor {
     pub regs: Registers,
     pub identity: crate::Identity,
     pub retired: u64,
-    pub(crate) checkstop: Option<BusFault>,
+    held: Option<Box<Held>>,
+    pub(crate) partial: crate::transfer::Progress,
 }
 impl Processor {
     pub fn new(entry: u32) -> Self {
@@ -32,7 +51,8 @@ impl Processor {
             },
             retired: 0,
             identity: Default::default(),
-            checkstop: None,
+            held: None,
+            partial: Default::default(),
         }
     }
 
@@ -49,7 +69,8 @@ impl Processor {
         self.regs.hid0 = 0;
         self.regs.hid1 = 0;
         self.regs.bucsr = 0;
-        self.checkstop = None;
+        self.held = None;
+        self.partial = Default::default();
         self.retired = 0;
     }
 
@@ -59,6 +80,8 @@ impl Processor {
         self.regs.hid1 &= !Registers::ATS;
     }
     /// Hardware-vectored interrupt entry for the modeled interrupt controller.
+    /// A held instruction has no delivery boundary yet. The board
+    /// keeps the request pending until a completed instruction.
     pub fn external_interrupt(&mut self, vector: u16) {
         self.enter_external(0x800 + u32::from(vector) * 4)
     }
@@ -67,7 +90,7 @@ impl Processor {
         self.enter_external(0x40)
     }
     fn enter_external(&mut self, offset: u32) {
-        if self.checkstop.is_some() {
+        if self.held.is_some() {
             return;
         }
         if self.regs.hid0 & Registers::ICR != 0 {
@@ -82,7 +105,8 @@ impl Processor {
         r.pc = (r.ivpr & 0xfffff000).wrapping_add(offset);
     }
 
-    /// Fetch every instruction from current memory. An unsupported word stops
+    /// Fetch each newly issued instruction from current memory. A held
+    /// transfer retains its original bits. An unsupported word stops
     /// at its own PC. Counting only retired instructions makes budgets precise.
     #[inline]
     pub fn step(&mut self, bus: &mut impl Bus) -> Result<(), StepError> {
@@ -90,7 +114,13 @@ impl Processor {
     }
 
     pub fn checkstop(&self) -> Option<BusFault> {
-        self.checkstop
+        match self.held.as_deref() {
+            Some(Held::Checkstop(f)) => Some(*f),
+            _ => None,
+        }
+    }
+    pub(crate) fn latch_checkstop(&mut self, fault: BusFault) {
+        self.held = Some(Box::new(Held::Checkstop(fault)));
     }
 
     /// A fault consumes a slot without retiring. A system call completes
@@ -117,13 +147,15 @@ impl Processor {
         cache: &mut crate::DecodeCache,
         pipeline: &mut crate::timing::Pipeline,
     ) -> Result<Option<ExceptionEntry>, StepError> {
-        pipeline.last = crate::timing::Cost {
-            pc: self.regs.pc,
-            cycles: 1,
-            ..Default::default()
-        };
         let result = self.step_inner(bus, Some(cache), Some(pipeline));
-        if !matches!(result, Ok(None)) {
+        if !matches!(
+            result,
+            Ok(None)
+                | Err(StepError::Bus(BusFault {
+                    kind: FaultKind::WaitState,
+                    ..
+                }))
+        ) {
             pipeline.flush()
         }
         result
@@ -135,10 +167,12 @@ impl Processor {
         cache: Option<&mut crate::DecodeCache>,
         pipeline: Option<&mut crate::timing::Pipeline>,
     ) -> Result<Option<ExceptionEntry>, StepError> {
-        if let Some(fault) = self.checkstop {
-            return Err(StepError::Checkstop(fault));
-        }
-        match self.execute_one(bus, cache, pipeline) {
+        let result = if self.held.is_some() {
+            self.resume(bus, cache, pipeline)
+        } else {
+            self.execute_one(bus, cache, pipeline)
+        };
+        match result {
             Ok(entry) => Ok(entry),
             Err(StepError::Bus(fault)) if fault.kind == FaultKind::OperandAlignment => {
                 Ok(Some(self.alignment_error(fault)))
@@ -157,9 +191,71 @@ impl Processor {
         pipeline: Option<&mut crate::timing::Pipeline>,
     ) -> Result<Option<ExceptionEntry>, StepError> {
         let pc = self.regs.pc;
-        let hi = bus.fetch16(pc)?;
+        let hi = match bus.fetch16(pc) {
+            Ok(v) => v,
+            Err(f) => return Self::not_issued(pipeline, pc, f.into()),
+        };
+        self.decode_and_execute(bus, cache, pipeline, hi)
+    }
+    #[cold]
+    #[inline(never)]
+    fn resume(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: Option<&mut crate::DecodeCache>,
+        mut pipeline: Option<&mut crate::timing::Pipeline>,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        let current = self.regs.pc;
+        if let Some(fault) = self.checkstop() {
+            return Self::not_issued(pipeline, current, StepError::Checkstop(fault));
+        }
+        match *self.held.take().expect("only a held issue is resumed") {
+            Held::Fetch { pc, high } if pc == current => {
+                self.decode_and_execute(bus, cache, pipeline, high)
+            }
+            Held::Operand {
+                pc,
+                bits,
+                length,
+                pipeline: prior,
+            } if pc == current => {
+                let op = crate::cache::decode_word(bits, length)
+                    .expect("previously decoded waiting instruction");
+                if let Some(pipe) = pipeline.as_deref_mut() {
+                    if let Some(state) = prior {
+                        *pipe = state
+                    } else {
+                        pipe.issue(&self.regs, op, length)
+                    }
+                }
+                self.finish(bus, op, bits, length, pipeline)
+            }
+            _ => {
+                self.partial = Default::default();
+                self.execute_one(bus, cache, pipeline)
+            }
+        }
+    }
+    #[inline(always)]
+    fn decode_and_execute(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: Option<&mut crate::DecodeCache>,
+        pipeline: Option<&mut crate::timing::Pipeline>,
+        hi: u16,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        let pc = self.regs.pc;
         let (bits, bytes) = if decode::is_long(hi) {
-            let bits = (u32::from(hi) << 16) | u32::from(bus.fetch16(pc.wrapping_add(2))?);
+            let low = match bus.fetch16(pc.wrapping_add(2)) {
+                Ok(low) => low,
+                Err(fault) => {
+                    if fault.kind == FaultKind::WaitState {
+                        self.held = Some(Box::new(Held::Fetch { pc, high: hi }));
+                    }
+                    return Self::not_issued(pipeline, pc, fault.into());
+                }
+            };
+            let bits = (u32::from(hi) << 16) | u32::from(low);
             (bits, 4)
         } else {
             (u32::from(hi), 2)
@@ -168,14 +264,69 @@ impl Processor {
             Some(c) => c.lookup(pc, bits, bytes),
             None => crate::cache::decode_word(bits, bytes),
         };
-        let insn = op.ok_or(StepError::UnknownInstruction { bits, bytes })?;
-        if let Some(pipeline) = pipeline {
-            pipeline.issue(&self.regs, insn, bytes)
+        let Some(insn) = op else {
+            return Self::not_issued(pipeline, pc, StepError::UnknownInstruction { bits, bytes });
+        };
+        let mut pipeline = pipeline;
+        if let Some(pipe) = pipeline.as_deref_mut() {
+            pipe.issue(&self.regs, insn, bytes)
         }
-        let entry = self.execute(bus, insn, pc.wrapping_add(u32::from(bytes)))?;
+        self.finish(bus, insn, bits, bytes, pipeline)
+    }
+    #[cold]
+    fn not_issued(
+        pipeline: Option<&mut crate::timing::Pipeline>,
+        pc: u32,
+        error: StepError,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        if let Some(pipe) = pipeline {
+            pipe.last = crate::timing::Cost {
+                pc,
+                cycles: 1,
+                ..Default::default()
+            }
+        }
+        Err(error)
+    }
+    #[inline(always)]
+    fn finish(
+        &mut self,
+        bus: &mut impl Bus,
+        op: decode::Instruction,
+        bits: u32,
+        length: u8,
+        pipeline: Option<&mut crate::timing::Pipeline>,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        let pc = self.regs.pc;
+        let entry = match self.execute(bus, op, pc.wrapping_add(u32::from(length))) {
+            Ok(entry) => entry,
+            Err(error) => return self.failed_operand(pc, bits, length, pipeline, error),
+        };
         if entry.is_none_or(ExceptionEntry::completed) {
             self.retired += 1
         }
         Ok(entry)
+    }
+    #[cold]
+    #[inline(never)]
+    fn failed_operand(
+        &mut self,
+        pc: u32,
+        bits: u32,
+        length: u8,
+        pipeline: Option<&mut crate::timing::Pipeline>,
+        error: StepError,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        if matches!(error, StepError::Bus(f) if f.kind == FaultKind::WaitState) {
+            self.held = Some(Box::new(Held::Operand {
+                pc,
+                bits,
+                length,
+                pipeline: pipeline.map(|p| *p),
+            }));
+        } else {
+            self.partial = Default::default()
+        }
+        Err(error)
     }
 }

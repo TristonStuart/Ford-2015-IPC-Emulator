@@ -190,7 +190,7 @@ impl Processor {
                 };
                 let address = r.operand(base).wrapping_add(r.operand(offset));
                 if load {
-                    let v = convert(transfer::read(bus, address, width)?);
+                    let v = convert(transfer::read(bus, address, width, &mut self.partial)?);
                     r.gpr[reg as usize] = if signed { v as i16 as u32 } else { v };
                 } else {
                     transfer::write(
@@ -198,6 +198,7 @@ impl Processor {
                         address,
                         width,
                         convert(r.gpr[reg as usize] & width.mask()),
+                        &mut self.partial,
                     )?
                 }
                 if update && let Operand::Reg(i) = base {
@@ -210,23 +211,8 @@ impl Processor {
                 base,
                 offset,
             } => {
-                let mut address = r.operand(base).wrapping_add(offset);
-                if address & 3 != 0 {
-                    return Err(StepError::Bus(BusFault {
-                        address,
-                        width: Width::Word,
-                        access: if load { Access::Read } else { Access::Write },
-                        kind: FaultKind::OperandAlignment,
-                    }));
-                }
-                for slot in &mut r.gpr[reg as usize..] {
-                    if load {
-                        *slot = bus.read(address, Width::Word)?
-                    } else {
-                        bus.write(address, Width::Word, *slot)?
-                    }
-                    address = address.wrapping_add(4);
-                }
+                let address = r.operand(base).wrapping_add(offset);
+                transfer::multiple(bus, &mut r.gpr, load, reg, address, &mut self.partial)?;
             }
             RotateMask {
                 dst,

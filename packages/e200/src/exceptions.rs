@@ -124,7 +124,7 @@ impl Processor {
         } else {
             // [MODEL CPU-03] Checkstop latches at the core. Only the
             // attached board or the host can reset the processor.
-            self.checkstop = Some(fault);
+            self.latch_checkstop(fault);
             return Err(StepError::Checkstop(fault));
         };
         r.pc = (r.ivpr & 0xfffff000) | offset;
