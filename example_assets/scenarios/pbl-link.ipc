@@ -1,7 +1,11 @@
 # Reference PBL alone. Start both cases at the same virtual tick.
 # The adapter lives outside checkpoints, so open it on each branch.
+devices on
 run 4800
 capture ready
+expect GATE_CAN1 == 1
+expect RGM_FES == 0
+expect CAN1_ESR == 0x80
 save
 ft open
 # Echo off and the same IPC request and response IDs as virtual-port.ipc.
@@ -23,6 +27,9 @@ break bus-off@1
 ft 334530300D
 run 100
 capture offline
+expect CAN1_ESR == 0x4026
+expect GATE_CAN1 == 1
+expect RGM_FES == @ready
 expect stopped == bus-off@1
 expect busOff1 == 1
 expect manualOff1 == 1
@@ -32,6 +39,11 @@ expect resets == @ready
 break reset
 run 100
 capture reset
+# Software reset latched in RGM. A fresh mode transition is required
+# before the interface is clocked again.
+expect RGM_FES == 4
+expect GATE_CAN1 == 0
+expect CAN1_ESR == 0
 expect stopped == reset
 expect reset == Software
 expect resets == 1
@@ -49,6 +61,10 @@ run 0
 ft 334530300D
 run 100
 capture resumed
+expect RGM_FES == @reset
+expect GATE_CAN1 == 1
+expect CAN1_ESR == @ready
+expect CAN1_ECR == 0
 expect resets == @reset
 expect tx1 == 1
 expect busOff1 == 0

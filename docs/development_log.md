@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Register-level bus-off and EEPROM comparisons
+
+The [application and PBL scenarios](can.md#bus-off-and-recovery) now check the passive FlexCAN error and reset registers alongside the sent traffic. Each passed 33 checks under Fixed, Core and Board. The PBL latched a software reset and temporarily lost the CAN clock. The AJ application reset FlexCAN while the MCU continued.
+
+[Cross-version replay](eeprom.md) isolated a three-byte change in the private virtual EEPROM to the incoming vehicle trace. With the same inputs, two current drives each retained the 1.4 mile increase after cold boot and produced identical copies. Two color-selection runs restored the same LED settings after a restart. No original file was changed. The meaning of the three bytes is unresolved.
+
 ## 2026-12-30 · Read side effects and cached deadlines
 
 [Device reads](dma.md#device-reads-and-the-next-deadline) can now report a required schedule refresh at the actual dispatch site. The board no longer duplicates a list of active addresses. The ADC regression failed on external channel 64 before this change. The peripheral withdrew its grant at tick 104, but the board retained the old tick 112 wake-up. No spurious data beat was observed. Both channel groups now drop the obsolete deadline. The hint also covers I²C data, DSPI pops and reads from an active flash bank.

@@ -48,6 +48,8 @@ The [recovery observer](../packages/mpc5606s/src/flexcan/recovery.rs) samples at
 
 These observations apply to the selected files, clock profile and simulated transceiver. No firmware addresses, timeouts or reset outcomes are selected by the emulator. The [controller tests](../packages/mpc5606s/tests/bus_off.rs) cover automatic and manual release, traffic during recovery, clock halt, one-shot interrupts and reset separation. The [scenarios](scenarios.md) run on the emulator only. They do not establish how a real cluster responds to any specific electrical fault.
 
+Both cases use [passive device snapshots](debugger.md#device-registers). At the first stopped bus-off boundary, CAN1_ESR was `0x4026` in all three timing profiles. A guest read could clear error bits. The observer leaves that read for the firmware. The application returned to `0x0080` with the clock still enabled and no functional reset flags. The standalone PBL set RGM_FES to `0x0004` and the new reset state gated CAN1. On the fresh response the clock was enabled again. These register values are assertions for the reference inputs at those specific boundaries. They are never used to select a CAN response.
+
 ### Receive FIFO and remote frames
 
 The guest selects FIFO reception with MCR.FEN. Its first eight mailbox slots become a six-entry queue, a host read window at offset `0x80` and eight table words at `0xE0`. A matching frame enters the FIFO before a regular mailbox is considered. A full FIFO can still deliver a matching data frame to a mailbox at index eight or higher. When enabled, timer synchronization moves from mailbox zero to eight.

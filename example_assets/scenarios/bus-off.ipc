@@ -1,6 +1,10 @@
 # Reference application. The fault is confined to the virtual IPC transmitter.
+devices on
 run 4800
 capture linked
+expect GATE_CAN1 == 1
+expect RGM_FES == 0
+expect CAN1_ESR == 0x80
 expect ack1 == 1
 expect tx1 > 0
 expect bitErr1 == 0
@@ -8,6 +12,11 @@ tx-fault 1 1
 break bus-off@1
 run 500
 capture offline
+# The status register is passive here. Reading it on the guest bus
+# would consume error information before the firmware could inspect it.
+expect CAN1_ESR == 0x4026
+expect RGM_FES == @linked
+expect GATE_CAN1 == 1
 expect stopped == bus-off@1
 expect busOff1 == 1
 expect idleGroups1 == 0
@@ -21,6 +30,10 @@ tx-fault 1 0
 csv
 run 550
 capture recovered
+expect CAN1_ESR == @linked
+expect CAN1_ECR == 0
+expect RGM_FES == @linked
+expect GATE_CAN1 == 1
 expect busOff1 == 0
 expect offResets1 == 1
 expect offMcuResets1 == 0
@@ -34,5 +47,7 @@ csv
 run 550
 expect tick == @recovered
 expect offExit1 == @recovered
+expect CAN1_ESR == @recovered
+expect RGM_FES == @recovered
 expect csv == @recovered
 expect lcd == @recovered
