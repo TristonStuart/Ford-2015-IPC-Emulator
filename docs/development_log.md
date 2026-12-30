@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Dial printing, indicator positions and MyColor
+
+Reworked the [two face scales and stencils](lighting.md#printed-scales-and-lamps) using the GT and Shelby references and the GT key-on check. The GT350 band uses diagonal printing from the nominal 8,250 RPM mark to the 9,000 end tick. Exterior and turn lamps have separate stencils. Both overlays still consume the same motor positions and lamp pins.
+
+The [MyColor control](../full_emulator/macos/MyColor.swift) distinguishes the two gauge outputs from the ambient request. The [CAN decoder](../packages/vehicle/src/mycolor.rs) follows successful IPC transmissions. A profile predating both I²C fields now connects the driver pair in the Mac app. The CLI and explicit choices keep their previous behavior. See [LED-06 and COLOR-01/02](restrictions.md) for the timing implications, last-value rule and visual assumptions.
+
+427 Rust tests passed. The [new 37-check scenario](../example_assets/scenarios/ambient.ipc) exercised two independent choices, Low, Off, checkpoint restore, a custom 2/3/4 mix and a tach-only red override. All 14 scenarios passed 294 checks on the selected inputs. The native checks covered both dial faces, seven gauge presets, exterior lamps, both arrows and a saved profile with no lighting choice. An independent CLI replay matched all 3,693 recorded events. With the optional session fields off, a comparison with the previous worker matched setup and 180 driving replies including pixels. GT350 lamp coordinates and the physical lighting response remain unmeasured.
+
 ## 2026-12-30 · Blank screen with a responsive PBL
 
 Added a [distribution boot regression](boot_cases.md#distribution-vbf-versus-installed-bytes). With the reference AK/RJ distribution pair, strict runs from the original PBL produced identical captures using both the VBFs and their ZIP containers. In 120 modeled seconds the program retired 1,159,302,266 instructions in PBL flash and 760,467,549 in SRAM. No application fetch, reset or LCD scan was observed. A virtual Tester Present then received a reply. The reason remains unknown. Other firmware can behave differently.

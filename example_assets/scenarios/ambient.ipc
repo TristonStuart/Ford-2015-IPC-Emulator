@@ -1,0 +1,128 @@
+# Reference AJ/RH, LED pair, parked virtual car and initial Purple choices.
+# Changes are made through the IPC's steering-wheel inputs only.
+mycolor on
+set dimmer 12
+run 3600
+set rpm 850
+set belt 1
+set parking 1
+tap ok
+run 1800
+tap up
+tap right
+tap down
+tap right
+run 2880
+capture menu
+expect gaugeColor == 4
+expect ambientColor == 4
+expect ambientLow == 0
+expect blue0 > 0
+expect red0 > 0
+expect nacks == 0
+save
+
+# Ambient Light → Ambient Color → Blue. The dial must stay purple.
+tap down
+tap right
+tap down
+tap down
+tap right
+tap down
+tap ok
+run 4700
+capture cabin
+expect ambientColor == 5
+expect colorTick > @menu
+expect gaugeColor == @menu
+expect red0 == @menu
+expect blue1 == @menu
+
+# Low and Off are independent of the gauge dimmer.
+tap left
+tap up
+tap right
+tap down
+tap ok
+run 3600
+capture low
+expect ambientLow == 1
+expect ambientColor == 5
+expect ledGroup0 == @menu
+tap left
+tap up
+tap ok
+run 2700
+capture off
+expect ambientColor == 0
+expect red1 == @menu
+
+restore
+run 0
+expect colorTick == @menu
+expect ambientColor == @menu
+expect ambientLow == @menu
+
+# Gauge Color → Blue. The cabin must stay purple.
+tap right
+tap down
+tap ok
+run 2700
+capture gauges
+expect ambientColor == @menu
+expect gaugeColor == 5
+expect red0 == 0
+expect blue1 > @menu
+
+# The reference MyColor 1 starts at R1 G5 B5. Set R2 G3 B4.
+restore
+tap down
+tap down
+tap right
+tap right
+run 3020
+tap up
+tap right
+tap down
+tap down
+tap right
+tap down
+tap ok
+run 5230
+tap left
+tap up
+tap right
+tap down
+tap down
+tap right
+tap down
+tap down
+tap down
+tap down
+tap ok
+run 7130
+capture custom
+expect ambientColor == 8
+expect ambientR == 2
+expect ambientG == 3
+expect ambientB == 4
+expect gaugeColor == 4
+expect blue0 == @menu
+
+# A request to the driver can override the stored gauge choice.
+restore
+set speed 9656
+set rpm 6800
+run 2700
+capture alert
+expect gaugeColor == 4
+expect red0 > @menu
+expect blue0 == 0
+expect green0 == 0
+expect blue1 == @menu
+expect red1 == @menu
+set rpm 2100
+run 2400
+expect red0 == @menu
+expect blue0 == @menu
+mycolor off

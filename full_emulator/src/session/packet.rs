@@ -1,6 +1,30 @@
 use super::{Runtime, Snapshot};
 use ipc_core::{Channel, FlashBank, Sender};
 use std::io::{self, Write};
+
+fn mycolor_fields(header: &mut Vec<u8>, request: vehicle::mycolor::MyColor) -> io::Result<()> {
+    use vehicle::mycolor::Choice;
+    write!(
+        header,
+        " colorTick={} ambientLow={}",
+        request.tick,
+        u8::from(request.low)
+    )?;
+    for (prefix, choice) in [("ambient", request.ambient), ("gauge", request.gauge)] {
+        let code = match choice {
+            Choice::Off => 0,
+            Choice::Preset(n) => n,
+            Choice::Custom([r, g, b]) => {
+                write!(header, " {prefix}R={r} {prefix}G={g} {prefix}B={b}")?;
+                8
+            }
+            Choice::Unknown => 255,
+        };
+        write!(header, " {prefix}Color={code}")?;
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub(super) fn packet(
         &mut self,
@@ -9,6 +33,7 @@ impl Runtime {
         chip_request: Option<Snapshot>,
         csv: bool,
         devices: bool,
+        mycolor: bool,
     ) -> io::Result<Reply<'_>> {
         let m = &self.bench.machine;
         let board = m.board();
@@ -287,6 +312,9 @@ impl Runtime {
             write!(header, " wakeTick={tick} wakeFlags={flags}")?
         }
         write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
+        if mycolor && let Some(request) = self.bench.mycolor {
+            mycolor_fields(&mut header, request)?;
+        }
         if let Some(lights) = board.lighting() {
             for (side, face) in lights.faces.into_iter().enumerate() {
                 let [red, green, blue] = face.rgb;

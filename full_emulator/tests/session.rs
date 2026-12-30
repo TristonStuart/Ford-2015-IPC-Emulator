@@ -591,3 +591,45 @@ fn device_layout_survives_restore_and_skips_the_unavailable_adc_slot() {
     assert!(!on.contains("ADC_CDR72"));
     assert!(!on.contains("ADC_CDR63"));
 }
+
+#[test]
+fn mycolor_subscription_is_passive_and_the_request_lives_in_the_checkpoint() {
+    use vehicle::mycolor::{Choice, MyColor};
+    let mut observed = make(&synthetic::pattern());
+    observed.mycolor = Some(MyColor {
+        tick: 0,
+        ambient: Choice::Custom([3, 5, 1]),
+        low: true,
+        gauge: Choice::Preset(6),
+    });
+    let mut result = vec![];
+    session::serve(
+        observed,
+        b"run 0\nmycolor on\nrun 0\nsave\nreset\nrun 0\nrestore\nrun 0\nmycolor off\nrun 0\nquit\n"
+            .as_slice(),
+        &mut result,
+    )
+    .unwrap();
+    let replies = packets(&result);
+    assert_eq!(replies.len(), 5);
+    for index in [0, 2, 4] {
+        assert!(!replies[index].0.contains("colorTick="));
+    }
+    for index in [1, 3] {
+        let header = replies[index].0;
+        for field in [
+            "ambientColor=8",
+            "ambientR=3",
+            "ambientG=5",
+            "ambientB=1",
+            "gaugeColor=6",
+            "ambientLow=1",
+            "colorTick=0",
+            "tick=0",
+            "ops=0",
+        ] {
+            assert!(header.split_whitespace().any(|s| s == field), "{field}");
+        }
+        assert!(!header.contains("gaugeR="));
+    }
+}

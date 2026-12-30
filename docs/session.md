@@ -13,6 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Drive a [converter input](sensors.md#conversion-order-and-timing) in raw 10-bit codes. Accepts 32–41, 43–48 and 64–71. |
+| `mycolor on`, `mycolor off` | Include or omit the [latest successful lighting request](#mycolor-requests). No hardware configuration changes. |
 | `devices on`, `devices off` | Add or remove [passive device fields](#device-snapshots) on subsequent replies. Off by default. |
 | `events 64`, `events 0` | Set retained system event depth. Zero releases the timeline. Re-enabling starts at the current machine boundary. See [event history](debugger.md#event-history). |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `bus-off@0`, `bus-off@1`, `standby` and `scan`. |
@@ -94,6 +95,12 @@ Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of s
 ### Sensor inputs
 
 The [sensor guide](sensors.md) separates board ADC readings from CAN messages. `headC`, `oilC`, `transC`, `boost`, `oilLow` and `idleStatus` are effective virtual sender settings whenever that vehicle exists. They do not indicate that a message was accepted or displayed. `analog 36 600` restores the default supply code. Fuel channels 33 and 34 each start at 300.
+
+### MyColor requests
+
+The desktop subscribes when it opens the worker. Text clients can send `mycolor on` followed by `run 0`. The subscription defaults to off and is independent of checkpoints. The last observed request is included in a checkpoint. No fields are sent before a qualifying IPC transmission or after a reset or standby until a new request arrives.
+
+`colorTick` is the CAN transfer end in reference ticks. `ambientLow` is one for Low. `ambientColor` and `gaugeColor` use 0 for off, 1–7 for Ice Blue, White, Green, Purple, Blue, Orange and Red, 8 for custom, and 255 for an unknown setting. Only custom requests include `ambientR`, `ambientG` and `ambientB` or their `gauge` counterparts, each 1–5. These are selected settings. Use `red0` through `white1` from the [actual drivers](lighting.md#trace-the-signal) to draw the dial markings. They can change independently of the setting, including a tachometer warning.
 
 ### Device snapshots
 

@@ -43,7 +43,14 @@ struct Profile: Codable, Equatable {
         case fixtures = "Test pair"
     }
     var i2cMode: I2CMode {
-        get { ledDrivers == true ? .leds : i2cFixtures == true ? .fixtures : .open }
+        get {
+            // [ASSUMPTION LED-06] Default the Mac to the LED pair only
+            // when a saved profile never selected an I²C configuration.
+            if boot == .pattern { return .open }
+            if ledDrivers == true { return .leds }
+            if i2cFixtures == true { return .fixtures }
+            return ledDrivers == nil && i2cFixtures == nil ? .leds : .open
+        }
         set {
             ledDrivers = newValue == .leds
             i2cFixtures = newValue == .fixtures
@@ -180,6 +187,12 @@ final class Session: @unchecked Sendable {
         process.standardOutput = sink
         process.standardError = errors
         try process.run()
+        do {
+            try source.fileHandleForWriting.write(contentsOf: Data("mycolor on\n".utf8))
+        } catch {
+            close()
+            throw error
+        }
     }
     // Process termination is independent of the worker, so a file-open
     // prompt cannot block ending a session or opening another profile.

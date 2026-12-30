@@ -68,7 +68,7 @@ cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-bui
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |
 | Trace display timing and layer selection | [Color LCD and scanout](docs/display.md) |
 | Adjust temperatures, manifold pressure, supply and fuel senders | [Sensors and warning inputs](docs/sensors.md) |
-| Follow color changes from the BCM through both I²C drivers | [Gauge lighting and MyColor](docs/lighting.md) |
+| Change gauge and cabin lights, check the two drivers and follow the CAN request | [Gauge lighting and MyColor](docs/lighting.md) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |
 | Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |

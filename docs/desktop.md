@@ -18,7 +18,9 @@ The app starts with the ignition off. The first press starts the session with po
 
 Use **Timing and buses → Choose log** for [recorded CAN input](recordings.md). A log-only session uses the start control to play or disconnect and displays its own input status on Signals.
 
-For [firmware-controlled dial colors](lighting.md), select **LED drivers** under **Timing and buses → I²C1**. Open **Settings → MyColor → Gauge Color** in the reference cluster and use OK to commit a selection. The Signals page has the BCM dimmer and a key-off hold option.
+For [firmware-controlled lighting](lighting.md), press **MyColor** beside the dial selector. From left to right the swatches show the tachometer, speedometer and cabin preview. The panel exposes the virtual BCM's dimmer and parking lamps. To change colors, close the panel and use the wheel or arrow keys in the actual cluster's **Settings → MyColor** menu. Press OK to confirm. **Gauge Color** affects the faces. **Ambient Light** controls the cabin preview below the cluster. **Set MyColor** edits the guest's custom colors.
+
+On Mac, firmware profiles with neither I²C choice field now start with the LED pair. For the earlier open-bus behavior, select **Firmware Profile → Timing and buses → I²C1 → Open**. The [device selection](lighting.md#select-the-experiment) changes guest-visible bus acknowledgements and timing. A saved explicit Open or Test pair still applies.
 
 ## Controls
 
@@ -61,7 +63,9 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 | --- | --- |
 | Window and menus | [Main.swift](../full_emulator/macos/Main.swift) |
 | Tabs, navigation, start control | [Shell.swift](../full_emulator/macos/Shell.swift) |
-| Dial printing, pointers, telltales | [Cluster.swift](../full_emulator/macos/Cluster.swift) |
+| Dial printing, bezels and pointers | [Cluster.swift](../full_emulator/macos/Cluster.swift) |
+| Indicator silhouettes, positions and selector | [Telltales.swift](../full_emulator/macos/Telltales.swift) |
+| Dial backlighting and independent cabin preview | [PanelLighting.swift](../full_emulator/macos/PanelLighting.swift) · [MyColor.swift](../full_emulator/macos/MyColor.swift) |
 | Profile editor and input controls | [Controls.swift](../full_emulator/macos/Controls.swift) |
 | Processor registers and stop controls | [Processor.swift](../full_emulator/macos/Processor.swift) |
 | Peripheral groups, pinned comparisons and CSV | [Devices.swift](../full_emulator/macos/Devices.swift) |

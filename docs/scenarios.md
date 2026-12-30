@@ -25,6 +25,7 @@ These files contain inputs and checks only. They do not contain the program unde
 | [lcd](../example_assets/scenarios/lcd.ipc) | None | First scan, bus traffic, EEPROM and pixels after restore |
 | [first-reset](../example_assets/scenarios/first-reset.ipc) | PBL, AJ EXE, RH DATA, logical EEPROM, Strict | Store operands, clock gates, reset flags, checkstop, restart address and retirement across the [disputed write](emios.md#reproduce-the-failing-store) |
 | [gauges](../example_assets/scenarios/gauges.ipc) | AJ/RH, Unused slots | Wheel input, a pressure change, comparison after restore and supply-dependent display behavior |
+| [ambient](../example_assets/scenarios/ambient.ipc) | AJ/RH with LED drivers, both colors initially Purple, ambient High, custom slot 1 at 1/5/5 | Separate [CAN requests and dial drivers](lighting.md#ambient-lighting), Low, Off, restore, custom RGB and tach-only red warning |
 | [lighting](../example_assets/scenarios/lighting.ipc) | Same with LED drivers, initial Purple selection | Color change, chip writes, independently driven white channels and dimmer |
 | [can-ack](../example_assets/scenarios/can-ack.ipc) | AJ/RH, Unused slots | Isolated CAN1 transmit, error counter, restored peer and deterministic retry |
 | [acceleration](../example_assets/scenarios/acceleration.ipc) | AJ/RH, Unused slots | Invalid speed status, Automatic Start, 0–60 and a mid-run checkpoint |

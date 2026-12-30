@@ -27,6 +27,7 @@ func startTest(_ app: App) {
     Task { @MainActor in
         do {
             var profile = Profile()
+            try checkClusterArt()
             if args.count > 2 {
                 profile = try JSONDecoder().decode(
                     Profile.self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
@@ -74,6 +75,12 @@ func startTest(_ app: App) {
             model.reading = current
             try await settle()
             try capture("power")
+            if profile.boot != .pattern {
+                model.gt350 = true
+                try await settle()
+                try capture("power-gt350")
+                model.gt350 = false
+            }
             if profile.boot != .pattern {
                 current = try pipe.exchange(["run 3000"])
                 model.reading = current
@@ -382,6 +389,9 @@ func startTest(_ app: App) {
                 _ = try ledSession.exchange(car.initial + ["run 3600"])
                 _ = try ledSession.exchange(["set rpm 850", "set belt 1", "set parking 1", "tap ok", "run 1800"])
                 car.power = .running
+                car.values["parking"] = 1
+                car.values["rpm"] = 850
+                car.values["belt"] = 1
                 model.inputs = car
                 let original = try ledSession.exchange([
                     "tap up", "tap right", "tap down", "tap right", "tap right", "run 3300"
@@ -431,8 +441,9 @@ func startTest(_ app: App) {
                         try capture("color-dim")
                     }
                 }
-                model.profile = profile
                 print("PASS firmware color menu, separate white PWM, both RGB drivers and BCM dimmer")
+                try await checkMyColor(model, ledSession, window, capture)
+                model.profile = profile
             }
             if args.contains("--power-cycle") && profile.boot == .reset {
                 let cycle = try Session(profile: profile, executable: engine)

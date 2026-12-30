@@ -35,10 +35,10 @@ struct PanelLighting: Equatable {
             }
             func channel(_ v: Int, _ gain: Double) -> CGFloat {
                 let radiance = (gain * Double(v) + 10 * Double(white)) / 65_535
-                return scale * CGFloat(pow(min(1.0, 0.046 + radiance), 1.0 / 2.2))
+                return scale * CGFloat(pow(min(1.0, 0.019 + radiance), 1.0 / 2.2))
             }
-            return CGColor(srgbRed: channel(red, 5.4), green: channel(green, 3.7),
-                 blue: channel(blue, 6.4), alpha: alpha)
+            return CGColor(srgbRed: channel(red, 5.65), green: channel(green, 5.1),
+                 blue: channel(blue, 14.7), alpha: alpha)
         }
     }
 }

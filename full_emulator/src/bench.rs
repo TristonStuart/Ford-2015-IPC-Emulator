@@ -37,6 +37,8 @@ pub struct Bench {
     previous_clock: Option<ClockObservation>,
     pub machine: Machine,
     pub vehicle: Option<Vehicle>,
+    /// Passive cabin controller view, retained by a bench checkpoint.
+    pub mycolor: Option<vehicle::mycolor::MyColor>,
     pub trace: Option<Trace>,
     pub debug: Control,
     pub regions: Option<crate::regions::Profile>,
@@ -61,6 +63,7 @@ impl Bench {
             machine,
             events: None,
             vehicle: None,
+            mycolor: None,
             observe_clock: None,
             previous_clock: None,
             trace: None,
@@ -298,6 +301,17 @@ impl Bench {
                 Self::flush_adapter(ft, &mut self.machine, &mut self.rate_rejections);
             }
             let m = &self.machine;
+            if event.reset.is_some() || event.standby {
+                self.mycolor = None;
+            } else if !event.transmitted.is_empty()
+                && let Some(request) = event
+                    .traffic
+                    .iter()
+                    .rev()
+                    .find_map(vehicle::mycolor::MyColor::from_traffic)
+            {
+                self.mycolor = Some(request);
+            }
             if let Some(traffic) = &mut self.traffic
                 && !event.traffic.is_empty()
             {

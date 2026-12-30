@@ -249,6 +249,7 @@ impl Runtime {
             ["reset"] => {
                 self.bench.debug.resume();
                 self.bench.machine.functional_reset();
+                self.bench.mycolor = None;
                 self.bench.display = None;
                 self.bench.first_lcd = None;
                 self.bench.sample_events();

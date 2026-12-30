@@ -61,6 +61,7 @@ pub struct Session {
     chip_request: Option<Snapshot>,
     csv: bool,
     devices: bool,
+    mycolor: bool,
 }
 impl Session {
     pub fn new(mut bench: Bench) -> Self {
@@ -76,6 +77,7 @@ impl Session {
             chip_request: None,
             csv: false,
             devices: false,
+            mycolor: false,
         }
     }
     pub fn bench(&self) -> &Bench {
@@ -104,6 +106,8 @@ impl Session {
             ["csv"] => self.csv = true,
             ["devices", "on"] => self.devices = true,
             ["devices", "off"] => self.devices = false,
+            ["mycolor", "on"] => self.mycolor = true,
+            ["mycolor", "off"] => self.mycolor = false,
             ["chip", polarity] => {
                 if self.chip_request.is_some() {
                     return Err("one chip request per reply".into());
@@ -141,6 +145,7 @@ impl Session {
                             self.chip_request.take(),
                             std::mem::take(&mut self.csv),
                             self.devices,
+                            self.mycolor,
                         )
                         .map_err(|e| e.to_string())?;
                     return Ok(Update::Reply(reply));

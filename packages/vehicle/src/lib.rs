@@ -8,6 +8,7 @@ mod drive;
 pub use drive::{Ramp, RampTarget};
 mod gauges;
 pub use gauges::{Gauges, IdleStatus, Temperatures};
+pub mod mycolor;
 mod network;
 mod pcm;
 pub use network::Network;

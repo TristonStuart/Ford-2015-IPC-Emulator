@@ -259,6 +259,9 @@ struct Shell: View {
                         Text(model.gt350 ? "9,000 RPM   /   200 MPH" : "8,000 RPM   /   160 MPH")
                             .font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
                     }
+                    if model.profile.boot != .pattern {
+                        MyColorControl(model: model).padding(.leading, 14)
+                    }
                     Spacer()
                     VStack(alignment: .trailing, spacing: 5) {
                         Text(model.profile.replayOnly ? "CAN recording" :

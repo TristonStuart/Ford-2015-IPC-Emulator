@@ -4,7 +4,7 @@ import AppKit
 import CoreText
 import SwiftUI
 
-private func color(_ rgb: Int, _ alpha: CGFloat = 1) -> CGColor {
+func color(_ rgb: Int, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(
         srgbRed: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
         blue: CGFloat(rgb & 255) / 255, alpha: alpha)
@@ -13,10 +13,10 @@ private func radians(_ a: CGFloat) -> CGFloat { a * .pi / 180 }
 private func point(_ radius: CGFloat, _ angle: CGFloat) -> CGPoint {
     CGPoint(x: sin(radians(angle)) * radius, y: -cos(radians(angle)) * radius)
 }
-private func box(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGRect {
+func box(_ x: CGFloat, _ y: CGFloat, _ r: CGFloat) -> CGRect {
     CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
 }
-private struct Pen {
+struct Pen {
     let c: CGContext
     func local(_ x: CGFloat = 0, _ y: CGFloat = 0, _ angle: CGFloat = 0, _ draw: () -> Void) {
         c.saveGState()
@@ -82,7 +82,7 @@ private struct Pen {
     }
     func text(
         _ s: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ ink: CGColor,
-        face: String = "DINAlternate-Bold", tracking: CGFloat = 0
+        face: String = "DINAlternate-Bold", tracking: CGFloat = 0, stretch: CGFloat = 1
     ) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont(name: face, size: size) ?? NSFont.systemFont(ofSize: size, weight: .medium),
@@ -91,7 +91,7 @@ private struct Pen {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: attributes))
         let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         local(x, y) {
-            c.scaleBy(x: 1, y: -1)
+            c.scaleBy(x: stretch, y: -1)
             c.textMatrix = .identity
             c.textPosition = CGPoint(x: -bounds.midX, y: -bounds.midY)
             CTLineDraw(line, c)
@@ -106,86 +106,6 @@ private struct Pen {
             }
         }
     }
-    func warning(_ name: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ ink: CGColor) {
-        local(x, y) {
-            c.scaleBy(x: size / 26, y: size / 26)
-            c.setLineCap(.round)
-            c.setLineJoin(.round)
-            c.setFillColor(ink)
-            c.setStrokeColor(ink)
-            func line(_ points: [(CGFloat, CGFloat)], _ width: CGFloat = 2.5) {
-                c.setLineWidth(width)
-                c.beginPath()
-                for (i, p) in points.enumerated() {
-                    let z = CGPoint(x: p.0, y: p.1)
-                    if i == 0 { c.move(to: z) } else { c.addLine(to: z) }
-                }
-                c.strokePath()
-            }
-            switch name {
-            case "engine":
-                line([
-                    (-12, -5), (-8, -5), (-5, -9), (6, -9), (10, -5), (10, 0), (13, 0), (15, -4), (18, -4),
-                    (18, 9), (15, 9), (13, 5), (10, 5), (10, 11), (-4, 11), (-9, 6), (-12, 6), (-12, -5),
-                ])
-                line([(-16, -4), (-16, 6)])
-                line([(-16, 0), (-12, 0)])
-                line([(-4, -13), (5, -13)])
-                line([(0, -13), (0, -9)])
-            case "belt":
-                c.fillEllipse(in: box(0, -10, 3.6))
-                line([(-6, 10), (-6, 1), (-5, -3), (-3, -4), (3, -4), (5, -3), (6, 1), (6, 10)], 3.8)
-                line([(-2, -3), (-2, 5), (2, 5), (2, -3)], 3.9)
-                c.setStrokeColor(color(0x121418))
-                line([(-9, 8), (9, -6)], 4.5)
-                line([(-10, 8), (0, 6), (10, 8)], 4.5)
-                c.setStrokeColor(ink)
-                line([(-9, 8), (9, -6)], 2)
-                line([(-10, 8), (0, 6), (10, 8)], 2.3)
-                line([(-5, 10), (-5, 13)], 3)
-                line([(5, 10), (5, 13)], 3)
-            case "bag":
-                c.fillEllipse(in: box(-8, -7, 6))
-                c.fillEllipse(in: box(9, -9, 3.6))
-                line([(8, -3), (5, 4), (-5, 3), (-9, 11)], 4)
-                line([(14, -3), (10, 9), (0, 9)], 2.5)
-            case "parking":
-                line([(-4, -8), (-4, 8)])
-                line([(4, -8), (4, 8)])
-                line([(-4, -8), (-8, -6), (-9, 0), (-8, 6), (-4, 8)])
-                line([(4, -8), (8, -6), (9, 0), (8, 6), (4, 8)])
-                for side: CGFloat in [-1, 1] {
-                    for t: CGFloat in [-1, 0, 1] { line([(side * 12, t * 5), (side * 17, t * 8)], 1.9) }
-                }
-            default: break
-            }
-        }
-    }
-    func symbol(
-        _ name: String, _ fallback: String, _ x: CGFloat, _ y: CGFloat, _ size: CGFloat, _ ink: CGColor
-    ) {
-        if ["engine", "belt", "bag", "parking"].contains(name) {
-            warning(name, x, y, size, ink)
-            return
-        }
-        let configuration = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-        guard
-            let source = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-                .withSymbolConfiguration(configuration),
-            let glyph = source.cgImage(forProposedRect: nil, context: nil, hints: nil)
-        else {
-            text(fallback, x, y, size * 0.75, ink)
-            return
-        }
-        let aspect = CGFloat(glyph.width) / CGFloat(glyph.height)
-        let bounds = CGRect(x: -size * aspect / 2, y: -size / 2, width: size * aspect, height: size)
-        local(x, y) {
-            c.scaleBy(x: 1, y: -1)
-            c.clip(to: bounds, mask: glyph)
-            c.setFillColor(ink)
-            c.fill(bounds)
-        }
-    }
     func image(_ frame: CGImage, _ rect: CGRect) {
         local(rect.minX, rect.maxY) {
             c.scaleBy(x: 1, y: -1)
@@ -195,14 +115,34 @@ private struct Pen {
     }
 }
 
+// [ASSUMPTION DIAL-02] Printing only. The Shelby scale is 0–9 with
+// 500 RPM ticks. The nominal 8,250 mark is above the 8,000 tick in
+// value and one quarter of a division toward 9. No limiter is applied.
+struct DialScale {
+    static let start: CGFloat = -120
+    static let end: CGFloat = 120
+    static let sweep = end - start
+    let speed: Bool
+    let gt350: Bool
+    var count: Int { speed ? (gt350 ? 10 : 8) : (gt350 ? 9 : 8) }
+    var subdivisions: Int { gt350 ? 2 : 4 }
+    var divisions: Int { count * subdivisions }
+    func angle(at index: Int) -> CGFloat {
+        Self.start + Self.sweep * CGFloat(index) / CGFloat(divisions)
+    }
+    var redline: CGFloat { Self.start + Self.sweep * (gt350 ? 8250.0 / 9000.0 : 6500.0 / 8000.0) }
+}
+
 private struct Instrument {
+    static let minorPivot: CGFloat = 139
     let pen: Pen
     let gt350: Bool
     let lit: Bool
     let lighting: PanelLighting?
+    let ambient: CabinLight?
     static let window = CGRect(x: 592, y: 162, width: 416, height: 416 * 272 / 480)
     var c: CGContext { pen.c }
-    var light: CGColor { color(lit ? 0xf1f6ff : 0xb0b4ba) }
+    var light: CGColor { color(lit ? 0xf1f6ff : 0x8c9196) }
     var detail: CGColor { color(lit ? 0xd0d9e4 : 0x858990) }
     var red: CGColor { color(lit ? 0xff3b32 : 0xa52924) }
     func ring() {
@@ -233,90 +173,147 @@ private struct Instrument {
         pen.arc(241, -120, 120, 1, color(0x727983, 0.58))
         pen.arc(240, 127, 233, 1, color(0x383f46))
     }
+    // A diagonal screen-printed stripe has a constant slope across the
+    // whole band. Clipping it to the sector preserves the end ticks.
+    func warningBand(_ scale: DialScale, ink: CGColor) {
+        let start = scale.redline
+        let end = DialScale.end
+        let inner: CGFloat = gt350 ? 209 : 205
+        let outer: CGFloat = 238
+        pen.local {
+            let sector = CGMutablePath()
+            sector.addArc(
+                center: .zero, radius: outer, startAngle: radians(start - 90),
+                endAngle: radians(end - 90), clockwise: false)
+            sector.addArc(
+                center: .zero, radius: inner, startAngle: radians(end - 90),
+                endAngle: radians(start - 90), clockwise: true)
+            sector.closeSubpath()
+            c.addPath(sector)
+            c.clip()
+            let base = gt350 ? red : ink
+            c.setFillColor(base.copy(alpha: gt350 ? 0.18 : 0.065)!)
+            c.fill(sector.boundingBox)
+            // Step perpendicular to the printed hatch, not around the pivot.
+            let slope: CGFloat = gt350 ? 1.19 : 0.64
+            let pitch: CGFloat = gt350 ? 10.8 : 10.5
+            let width: CGFloat = gt350 ? 4.55 : 5
+            for y in stride(from: CGFloat(-120), through: 235, by: pitch) {
+                pen.stroke(
+                    CGPoint(x: 145, y: y + slope * 75),
+                    CGPoint(x: 245, y: y - slope * 25), width, base)
+            }
+        }
+        if !gt350 {
+            pen.arc(130, start, end, 7.5, red)
+            pen.arc(141, start, end, 2, color(0xe5e8ec, 0.44))
+            pen.stroke(point(140, start), point(200, start), 2, color(0xe5e8ec, 0.5))
+        }
+    }
+
     func face(speed: Bool) {
         ring()
         let face = speed ? lighting?.right : lighting?.left
         let light = face?.ink() ?? self.light
-        let detail = face?.ink(scale: 0.78) ?? self.detail
+        let detail = face?.ink(scale: 0.87) ?? self.detail
+        let scale = DialScale(speed: speed, gt350: gt350)
         if let face, face.energized {
-            // Static artwork is cached until a measured drive changes.
-            c.saveGState()
-            c.addEllipse(in: box(0, 0, 248))
-            c.clip()
-            let wash = pen.gradient([face.ink(alpha: 0), face.ink(alpha: 0.09), face.ink(alpha: 0.02)])
-            c.drawRadialGradient(wash, startCenter: .zero, startRadius: 70,
-                endCenter: .zero, endRadius: 250, options: [])
-            c.restoreGState()
-            c.setShadow(offset: .zero, blur: 5.2, color: face.ink(alpha: 0.42))
-        }
-        let count = speed ? (gt350 ? 10 : 8) : (gt350 ? 9 : 8)
-        let start: CGFloat = -120
-        let redStart: CGFloat = speed ? 999 : start + 240 * (gt350 ? 8.25 / 9 : 6.5 / 8)
-        let steps = speed ? 4 : 5
-        for i in 0...count * steps {
-            let angle = start + CGFloat(i) * 240 / CGFloat(count * steps)
-            if angle >= redStart { continue }
-            let major = i % steps == 0
-            let middle = speed && i % steps == 2
-            pen.stroke(
-                point(major ? 201 : middle ? 211 : 220, angle), point(237, angle),
-                major ? (gt350 ? 6.6 : 5.5) : 2.5, major ? light : detail)
-        }
-        if !speed {
-            let length: CGFloat = gt350 ? 2.25 : 2.45
-            var angle = redStart + 0.7
-            while angle <= 120 {
-                pen.stroke(point(203, angle - 1.6), point(237, angle), gt350 ? 5 : 4.6, gt350 ? red : light)
-                angle += length
-            }
-            pen.arc(gt350 ? 197 : 140, redStart, 120, gt350 ? 3.5 : 7.5, red)
-            if !gt350 {
-                pen.arc(154, redStart, 120, 2, detail)
-                pen.stroke(point(139, redStart), point(199, redStart), 2, detail)
+            // Diffuse backlight inside the face and a very narrow reflection
+            // in the gauge well. The polished metal itself stays neutral.
+            pen.local {
+                c.addEllipse(in: box(0, 0, 264))
+                c.clip()
+                let wash = pen.gradient([
+                    face.ink(alpha: 0), face.ink(alpha: 0.035),
+                    face.ink(alpha: 0.084), face.ink(alpha: 0.022),
+                ])
+                c.drawRadialGradient(
+                    wash, startCenter: .zero, startRadius: 75,
+                    endCenter: .zero, endRadius: 266, options: [])
+                pen.arc(250, -123, 123, 1.8, face.ink(alpha: 0.20))
             }
         }
-        for index in 0...count {
-            let value = speed ? index * 20 : index
-            let angle = start + CGFloat(index) * 240 / CGFloat(count)
-            let center = point(speed ? 169 : 174, angle)
-            let font: CGFloat = speed ? (gt350 ? 32 : 36) : (gt350 ? 37 : 41)
-            pen.text(String(value), center.x, center.y, font, light)
+        if !speed { warningBand(scale, ink: light) }
+        pen.local {
+            if let face, face.energized {
+                c.setShadow(offset: .zero, blur: 7.2, color: face.ink(alpha: 0.53))
+            }
+            for i in 0...scale.divisions {
+                let a = scale.angle(at: i)
+                if !speed && a > scale.redline && i < scale.divisions { continue }
+                let major = i.isMultiple(of: scale.subdivisions)
+                let middle = !gt350 && speed && i % scale.subdivisions == 2
+                let from: CGFloat = major ? (gt350 ? 208 : 206) : middle ? 214 : 223
+                pen.stroke(
+                    point(from, a), point(238, a), major ? (gt350 ? 7.3 : 5.1) : 2.6,
+                    major ? light : detail)
+            }
+            for index in 0...scale.count {
+                let angle = scale.angle(at: index * scale.subdivisions)
+                let center = point(speed ? (gt350 ? 177 : 171) : (gt350 ? 183 : 176), angle)
+                let font: CGFloat = speed ? (gt350 ? 30 : 35) : (gt350 ? 37 : 39)
+                pen.text(
+                    String(speed ? index * 20 : index), center.x, center.y, font, light,
+                    face: "HelveticaNeue-Medium", stretch: speed ? 1.11 : 1.12)
+            }
+            if speed {
+                if !gt350 { pen.curved("GROUND SPEED", 138, 49, 14.5, light) }
+                pen.text(
+                    "MPH", -119, 49, gt350 ? 17 : 18, light,
+                    face: "HelveticaNeue-Medium", tracking: 0.45)
+            } else {
+                if gt350 {
+                    pen.text("RPM", 0, -151, 19, light, face: "HelveticaNeue-Medium", tracking: 0.9)
+                } else {
+                    pen.curved("REVOLUTIONS PER MINUTE", 146, 99, 15, light)
+                }
+                pen.text(
+                    "x 1000", 0, gt350 ? -131 : -125, 16, detail,
+                    face: "HelveticaNeue-Medium", tracking: 0.8)
+            }
+            pen.local(0, Instrument.minorPivot) {
+                if speed {
+                    for i in 0...4 {
+                        let a = CGFloat(138 + 21 * i)
+                        pen.stroke(
+                            point(i % 2 == 0 ? 75 : 81, a), point(94, a),
+                            i % 2 == 0 ? 3.9 : 1.9, gt350 && i == 4 ? red : light)
+                    }
+                } else {
+                    pen.arc(85, 145, 215, 1.5, detail)
+                    for a: CGFloat in [145, 215] {
+                        pen.stroke(point(84, a), point(93, a), 1.6, detail)
+                    }
+                    pen.stroke(point(75, 222), point(96, 222), 3.8, light)
+                    pen.stroke(point(75, 138), point(96, 138), 4.0, red)
+                }
+                pen.text(speed ? "E" : "C", -83, 57, 23, light, face: "HelveticaNeue-Medium")
+                pen.text(speed ? "F" : "H", 83, 57, 23, light, face: "HelveticaNeue-Medium")
+                pen.smallGaugeMark(fuel: speed, ink: detail)
+            }
         }
         if speed {
-            let km = gt350 ? 320 : 260
-            let ink = gt350 ? color(lit ? 0xe5796f : 0x965550) : detail
-            for j in 1...km / 10 {
-                let a = start + min(CGFloat(j * 10) / CGFloat(count * 20) / 1.609344, 1) * 240
-                pen.stroke(point(j % 2 == 0 ? 89 : 95, a), point(101, a), 1.9, ink)
-                if j % 2 == 0 {
-                    let center = point(120, a)
-                    pen.text(String(j * 10), center.x, center.y, gt350 ? 15.8 : 18.6, ink)
+            let ink = gt350 ? color(lit ? 0xe47973 : 0x87514c) : detail
+            let km = gt350 ? 330 : 260
+            for k in stride(from: 10, through: km, by: 10) {
+                let a =
+                    DialScale.start + CGFloat(k) / (1.609344 * CGFloat(scale.count * 20)) * DialScale.sweep
+                let labeled = k.isMultiple(of: gt350 ? 30 : 20)
+                if !gt350 {
+                    pen.stroke(point(labeled ? 78 : 81, a), point(88, a), 1.65, ink)
+                }
+                if labeled {
+                    let center = point(gt350 ? 111 : 109, a)
+                    pen.text(
+                        String(k), center.x, center.y, gt350 ? 16.2 : 18.2, ink,
+                        face: "HelveticaNeue-Medium")
                 }
             }
-            if !gt350 { pen.curved("GROUND SPEED", 139, 47, 13, light) }
-            pen.text("km/h", 0, -72, 15, ink, face: "HelveticaNeue-Medium", tracking: 0.6)
-            pen.text("MPH", 0, 79, 20, light, tracking: 2)
-        } else {
-            if gt350 {
-                pen.text("RPM", 0, -119, 20, light, tracking: 1.3)
-            } else {
-                pen.curved("REVOLUTIONS PER MINUTE", 137, 98, 14, light)
-            }
-            pen.text("× 1000", 0, gt350 ? -98 : -116, 16, detail, face: "HelveticaNeue-Medium", tracking: 0.9)
-        }
-        pen.local(0, 139) {
-            pen.arc(86, 138, 222, 2.1, detail)
-            if !speed { pen.arc(86, 138, 148, 4, red) }
-            for i in 0...4 {
-                let a = CGFloat(138 + 21 * i)
-                pen.stroke(point(i % 2 == 0 ? 74 : 80, a), point(92, a), i % 2 == 0 ? 3 : 1.6, detail)
-            }
-            pen.text(speed ? "E" : "C", -75, 57, 23, light)
-            pen.text(speed ? "F" : "H", 75, 57, 23, light)
-            pen.symbol(speed ? "fuelpump.fill" : "thermometer.medium", "", speed ? -65 : 65, 15, 25, detail)
+            pen.text("km/h", 0, -65, 15, ink, face: "HelveticaNeue-Medium", tracking: 0.6)
         }
     }
     func housing() {
+        ambient?.reflect(in: c)
         let path = CGMutablePath()
         path.move(to: CGPoint(x: 280, y: 60))
         path.addCurve(
@@ -377,48 +374,19 @@ private struct Instrument {
     }
     func signals(_ r: Reading) {
         if let image = r.image { pen.image(image, Self.window) }
-        let flag = r["lamps"]
-        for i in 0..<5 {
-            let v = r["gear\(i)"]
-            if v > 0 {
-                pen.text(
-                    ["P", "R", "N", "D", "S"][i], CGFloat(704 + 48 * i), 500, 28,
-                    v == 2 ? color(0xff5345) : light)
-            }
-        }
-        let violet = color(0xf5b328)
-        let stop = color(0xff3e2d)
-        let green = color(0x43e681)
-        let icons: [(String, String, CGFloat, CGFloat, CGFloat, CGColor)] = [
-            ("abs.brakesignal", "ABS", 230, 274, 30, violet),
-            ("exclamationmark.brakesignal", "BRAKE", 207, 323, 27, stop),
-            ("engine", "MIL", 366, 279, 23, violet), ("bag", "SRS", 290, 256, 27, stop),
-            ("belt", "BELT", 382, 325, 30, stop),
-            ("exclamationmark.tirepressure", "TPMS", 376, 378, 26, violet),
-            ("car.rear.and.tire.marks.slash", "TC OFF", 662, 501, 26, violet),
-            ("car.rear.and.tire.marks", "TC", 938, 501, 26, violet),
-            ("headlight.high.beam.fill", "HIGH", 215, 396, 25, color(0x4196ff)),
-            ("headlight.fog.fill", "FOG", 290, 401, 23, green),
-            ("parking", "P", 328, 399, 21, green),
-            ("arrowshape.left.fill", "←", 622, 462, 39, green),
-            ("arrowshape.right.fill", "→", 978, 462, 39, green),
-        ]
-        for (i, entry) in icons.enumerated() where flag & (1 << i) != 0 {
-            let (name, string, x, y, size, col) = entry
-            pen.symbol(name, string, x, y, size, col)
-        }
+        pen.telltales(r["lamps"]) { r["gear\($0)"] }
         // [ASSUMPTION DIAL-01] Approximate GT shaft travel. GT350 changes
         // only the printed scale. Neither overlay reads the PCM inputs.
         func fraction(_ i: Int, _ limit: CGFloat, _ zero: CGFloat = 0) -> CGFloat {
             max(0, min(1, (CGFloat(r["m\(i)"]) - zero) / limit))
         }
         pen.local(300, 330) {
-            needle(-120 + 240 * fraction(3, 40922, 256), small: false)
-            pen.local(0, 139) { needle(222 - 84 * fraction(2, 15607), small: true) }
+            needle(DialScale.start + DialScale.sweep * fraction(3, 40922, 256), small: false)
+            pen.local(0, Self.minorPivot) { needle(222 - 84 * fraction(2, 15607), small: true) }
         }
         pen.local(1300, 330) {
-            needle(-120 + 240 * fraction(0, 41082, 256), small: false)
-            pen.local(0, 139) { needle(222 - 84 * fraction(1, 15945), small: true) }
+            needle(DialScale.start + DialScale.sweep * fraction(0, 41082, 256), small: false)
+            pen.local(0, Self.minorPivot) { needle(222 - 84 * fraction(1, 15945), small: true) }
         }
     }
 }
@@ -430,9 +398,12 @@ final class InstrumentView: NSView {
     var reading = Reading()
     private var background: CGImage?
     private var lighting: PanelLighting?
+    private var ambient: CabinLight?
     func update(_ r: Reading, _ sport: Bool, _ powered: Bool) {
         let levels = PanelLighting(r)
-        if gt350 != sport || lit != powered || lighting != levels { background = nil }
+        let cabin = CabinLight(frame: r, active: powered, panel: levels)
+        if gt350 != sport || lit != powered || lighting != levels || cabin != ambient { background = nil }
+        ambient = cabin
         lighting = levels
         reading = r
         gt350 = sport
@@ -454,12 +425,13 @@ final class InstrumentView: NSView {
         {
             surface.translateBy(x: 0, y: 1320)
             surface.scaleBy(x: 2, y: -2)
-            Instrument(pen: Pen(c: surface), gt350: gt350, lit: lit, lighting: lighting).housing()
+            Instrument(pen: Pen(c: surface), gt350: gt350, lit: lit, lighting: lighting, ambient: ambient)
+                .housing()
             background = surface.makeImage()
         }
         let pen = Pen(c: c)
         if let backing = background { pen.image(backing, CGRect(x: 0, y: 0, width: 1600, height: 660)) }
-        Instrument(pen: pen, gt350: gt350, lit: lit, lighting: lighting).signals(reading)
+        Instrument(pen: pen, gt350: gt350, lit: lit, lighting: lighting, ambient: ambient).signals(reading)
     }
 }
 struct Cluster: NSViewRepresentable {
