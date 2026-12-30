@@ -4,6 +4,7 @@ mod adc;
 mod clocks;
 mod dcu;
 mod dma;
+mod emios;
 mod flash;
 mod flexcan;
 mod gpio;
@@ -11,6 +12,7 @@ mod interrupts;
 mod mode_entry;
 mod registers;
 mod reset;
+mod sgl;
 mod stepper;
 mod stm;
 mod timers;
@@ -21,8 +23,10 @@ use can::Frame;
 pub use clocks::{ClockConfig, REFERENCE_HZ};
 pub use dma::Transfer;
 use e200::{Access, BusFault, FaultKind, Width};
+pub use emios::ChannelState as EmiosChannel;
 pub use mode_entry::ClockPhase;
 use registers::*;
+pub use sgl::Signal as SoundSignal;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -34,6 +38,7 @@ pub enum Coverage {
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Hits {
+    pub first_tick: u64,
     pub reads: u64,
     pub writes: u64,
 }
@@ -59,11 +64,15 @@ pub struct Peripherals {
     timers: timers::Timers,
     stm: stm::SystemTimer,
     adc: adc::Adc,
+    emios: emios::Emios,
+    sound: sgl::Sound,
     display: dcu::ScanClock,
     stepper: stepper::Stepper,
     can: flexcan::FlexCan,
     mode: Coverage,
     pub unmodeled: BTreeMap<u32, Hits>,
+    /// Bus errors from the selected device map, separate from unknown MMIO.
+    pub transfer_errors: BTreeMap<u32, Hits>,
     pub reset_requested: Option<ResetCause>,
     pub dma_count: u64,
 }
@@ -80,14 +89,20 @@ impl Peripherals {
             timers: Default::default(),
             stm: Default::default(),
             adc: Default::default(),
+            emios: Default::default(),
+            sound: Default::default(),
             display: Default::default(),
             stepper: Default::default(),
             can: Default::default(),
             mode,
             unmodeled: Default::default(),
+            transfer_errors: Default::default(),
             reset_requested: None,
             dma_count: 0,
         }
+    }
+    pub fn coverage_mode(&self) -> Coverage {
+        self.mode
     }
     pub fn system_hz(&self) -> u32 {
         self.clocks.domain.hz()
@@ -112,11 +127,13 @@ impl Peripherals {
         let profile = self.clocks.profile;
         let transitions = self.clocks.transitions;
         let counts = std::mem::take(&mut self.unmodeled);
+        let errors = std::mem::take(&mut self.transfer_errors);
         let dma = self.dma_count;
         let analog = self.adc.inputs;
         *self = Self::new(self.mode);
         self.adc.inputs = analog;
         self.unmodeled = counts;
+        self.transfer_errors = errors;
         self.dma_count = dma;
         self.clocks = mode_entry::ModeEntry::new(profile, now);
         self.clocks.transitions = transitions;
@@ -143,12 +160,18 @@ impl Peripherals {
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w).ok();
         }
+        if (emios::BASE..emios::END).contains(&a) {
+            return self.emios.read(a, w, 0).ok();
+        }
         Some(self.r.read(a, w))
     }
     /// Observe the current board tick without acknowledging interrupts,
-    /// clearing result flags or advancing any device. PIT and STM counters
+    /// clearing result flags or advancing any device. PIT, STM and eMIOS counters
     /// are derived from time. Other registers use their storage view.
     pub fn peek_at(&self, a: u32, w: Width, now: u64) -> Option<u32> {
+        if (emios::BASE..emios::END).contains(&a) {
+            return self.emios.read(a, w, now).ok();
+        }
         if timers::handles(a, w) {
             Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
         } else if a == STM + 4 && w == Width::Word {
@@ -157,7 +180,44 @@ impl Peripherals {
             self.peek(a, w)
         }
     }
-    fn coverage(&mut self, a: u32, w: Width, access: Access) -> Result<(), BusFault> {
+    /// [UNIMPLEMENTED BUS-01] Transfer errors are distinct from unknown
+    /// registers. Exception delivery for this e200 bus response is pending.
+    /// [MODEL BUS-02] Strict returns a fault at the offending instruction.
+    /// In compatibility mode, count the event, discard writes and supply
+    /// zero on reads. Never allocate backing storage for a missing channel.
+    fn register_fault(
+        &mut self,
+        a: u32,
+        width: Width,
+        access: Access,
+        kind: FaultKind,
+        now: u64,
+    ) -> Result<(), BusFault> {
+        let map = if kind == FaultKind::TransferError {
+            &mut self.transfer_errors
+        } else {
+            &mut self.unmodeled
+        };
+        let hits = map.entry(a).or_insert(Hits {
+            first_tick: now,
+            ..Hits::default()
+        });
+        if access == Access::Read {
+            hits.reads += 1;
+        } else {
+            hits.writes += 1;
+        }
+        if self.mode == Coverage::Strict {
+            return Err(BusFault {
+                address: a,
+                width,
+                access,
+                kind,
+            });
+        }
+        Ok(())
+    }
+    fn coverage(&mut self, a: u32, w: Width, access: Access, now: u64) -> Result<(), BusFault> {
         Self::check(a, w, access)?;
         // [MODEL REG-01] These modeled blocks have partial register semantics.
         // Access elsewhere either stops or is counted as a compatibility fallback.
@@ -180,22 +240,22 @@ impl Peripherals {
                 | 0xfffc4880..=0xfffc497f
         );
         if !known {
-            let hits = self.unmodeled.entry(a).or_default();
-            if access == Access::Read {
-                hits.reads += 1
-            } else {
-                hits.writes += 1
-            }
-            if self.mode == Coverage::Strict {
-                return Err(BusFault {
-                    address: a,
-                    width: w,
-                    access,
-                    kind: FaultKind::UnsupportedRegister,
-                });
-            }
+            self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
         }
         Ok(())
+    }
+    /// Clocked counter view at the board's current reference tick.
+    pub fn emios_channel(&self, module: u8, channel: u8, now: u64) -> Option<EmiosChannel> {
+        self.emios.state(module, channel, now)
+    }
+    /// Active SIUL alternate output as (module, channel, level).
+    pub fn emios_pin(&self, pin: u8) -> Option<(u8, u8, bool)> {
+        self.emios.output(&self.r, pin)
+    }
+    fn sync_aux_clocks(&mut self, now: u64) {
+        let sources = self.clocks.profile.emios_clocks(&self.r);
+        let sys = self.system_hz();
+        self.emios.clocks(&mut self.irq, now, sources, sys);
     }
     /// Set a physical input in 10-bit ADC codes. Invalid channels and
     /// out-of-range levels return false and leave the level unchanged.
@@ -205,8 +265,9 @@ impl Peripherals {
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
         if self.r.read(0xc3f90800 + u32::from(pin), Width::Byte) != u32::from(high) {
             wakeup::edge(&mut self.r, &mut self.irq, pin, high);
+            gpio::drive(&mut self.r, &mut self.irq, pin, high);
+            self.emios.refresh_inputs(&self.r, &mut self.irq);
         }
-        gpio::drive(&mut self.r, &mut self.irq, pin, high);
     }
     pub fn wakeup_requested(&self) -> bool {
         wakeup::request(&self.r)
@@ -227,8 +288,16 @@ impl Peripherals {
             }
         }
     }
+    pub fn sound_signal(&self, at: u64) -> SoundSignal {
+        self.sound.signal(at)
+    }
+    pub fn sound_pin(&self, pin: u8) -> Option<bool> {
+        sgl::routed(&self.r, pin).then(|| self.sound.high())
+    }
     pub fn output_pin(&self, pin: u8) -> bool {
-        gpio::output(&self.r, pin)
+        self.sound_pin(pin) == Some(true)
+            || gpio::output(&self.r, pin)
+            || self.emios_pin(pin).is_some_and(|(_, _, high)| high)
     }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
         if watchdog::Watchdog::contains(a) {
@@ -270,7 +339,19 @@ impl Peripherals {
         if timers::handles(a, w) {
             return Ok(self.timers.read(&self.r, a, self.clocks.domain.at(now)));
         }
-        self.coverage(a, w, Access::Read)?;
+        if (emios::BASE..emios::END).contains(&a) {
+            return match self.emios.read(a, w, now) {
+                Ok(v) => Ok(v),
+                Err(kind) => {
+                    self.register_fault(a, w, Access::Read, kind, now)?;
+                    Ok(0)
+                }
+            };
+        }
+        if sgl::handles(a, w) {
+            return Ok(self.r.word(a));
+        }
+        self.coverage(a, w, Access::Read, now)?;
         let raw = self.r.read(a, w);
         if a == 0xfffc400a {
             self.can.unlock(&mut self.r)
@@ -306,6 +387,9 @@ impl Peripherals {
             if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
                 && gpio::write(&mut self.r, &mut self.irq, a, w, v)
             {
+                if matches!(a-gpio::SIUL,0x40..=0x149|0x500..=0x52b) {
+                    self.emios.refresh_inputs(&self.r, &mut self.irq);
+                }
                 return Ok(None);
             }
             if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
@@ -335,6 +419,7 @@ impl Peripherals {
                     (v & w.mask()) << shift,
                 ) {
                     self.sync_clock_irqs();
+                    self.sync_aux_clocks(now);
                     return Ok(None);
                 }
             }
@@ -365,7 +450,20 @@ impl Peripherals {
                 .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
             return Ok(None);
         }
-        self.coverage(a, w, Access::Write)?;
+        if (emios::BASE..emios::END).contains(&a) {
+            if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
+                self.register_fault(a, w, Access::Write, kind, now)?;
+            }
+            self.sound.sample(&self.emios, now);
+            return Ok(None);
+        }
+        if sgl::handles(a, w) {
+            self.sound
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            self.sound.sample(&self.emios, now);
+            return Ok(None);
+        }
+        self.coverage(a, w, Access::Write, now)?;
         let r = &mut self.r;
         let old = r.read(a, w);
         r.set(a, w, v);
@@ -448,6 +546,8 @@ impl Peripherals {
         self.clocks
             .domain
             .time_of(self.timers.next().min(self.stm.next()).min(self.adc.due))
+            .min(self.clocks.domain.time_of(self.sound.deadline()))
+            .min(self.emios.deadline())
             .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
             .min(self.can.deadline())
@@ -465,9 +565,26 @@ impl Peripherals {
         } else if self.watchdog.irq() {
             self.irq.raise(28)
         }
-        if time >= self.clocks.deadline() {
-            self.clocks.advance(&mut self.r, time);
-            self.sync_clock_irqs();
+        // Settle both banks at each edge before sampling the mixer. A
+        // complete pulse may be shorter than one guest instruction.
+        loop {
+            let clock = self.clocks.deadline();
+            let sound = self.clocks.domain.time_of(self.sound.deadline());
+            let at = clock.min(self.emios.deadline()).min(sound);
+            if at > time || at == u64::MAX {
+                break;
+            }
+            if at == clock {
+                self.clocks.advance(&mut self.r, at);
+                self.sync_aux_clocks(at);
+                self.sync_clock_irqs();
+            }
+            self.emios.advance(&mut self.irq, at);
+            if at == sound {
+                self.sound
+                    .advance(&mut self.r, &mut self.irq, self.clocks.domain.at(at));
+            }
+            self.sound.sample(&self.emios, at);
         }
         let transmitted = self.can.advance(&mut self.r, &mut self.irq, time);
         let sysclk = self.clocks.domain.at(time);

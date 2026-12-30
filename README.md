@@ -21,14 +21,17 @@ Supply your own local files. No firmware, vehicle data, saved captures or prebui
 cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj --trace-clocks
 
 # Run the same reset in explicit compatibility mode with a logical EEPROM.
-cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv
+cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv --pwm-report pwm.csv
 
 # No PBL. Use the separate application-only entry and unzipped VBF records.
 cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-built IPC.abt --compat --until-screen --frame application.bmp
 ```
 
-**Current boot coverage.** The local FR33 PBL reaches AJ application entry and main in strict mode. Execution stops at an unimplemented eMIOS0 register write (`0xC3FA0000`) before the LCD starts. With `--compat`, the first menu renders using provisional storage at 627 distinct register addresses. The [validation notes](docs/validate_accuracy.md) explain exactly what was checked.
+**Current boot coverage.** The original PBL reaches AJ application main in strict mode. The host stops on a modeled bus transfer error at `0xC3FA0020`. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-stops). Delivery of this error to the CPU is incomplete. The test does not establish how the physical cluster reacts.
 
+**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used 280 unmodeled addresses and continued past 206 transfer errors. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
+
+- Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).
 - `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
 - Without `--until-screen`, the host runs to the instruction budget, including when the LCD stays black. Use `--steps 16000000` to set that budget explicitly.
 - Add `--idle-ms 500 --keys right,down,down` after `--until-screen` to visit Gauge Detail on the tested configuration. The guest determines where each switch leads.
@@ -42,6 +45,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) |
+| Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |
 | Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |
 | Reproduce checks and timings | [Validation](docs/validate_accuracy.md) · [Performance](docs/performance.md) |

@@ -17,8 +17,8 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --eeprom-logical FILE    Firmware-facing words (complemented once)
   --eeprom-physical FILE   Bytes in physical chip order
   --dflash FILE            64 KiB internal data flash
-  --compat                 Count unmodeled register accesses and use storage fallback
-                           Strict mode stops at the first unknown register by default
+  --compat                 Log unknown MMIO and keep running through transfer errors
+                           Default strict mode stops on either condition
   --silent                 No virtual vehicle
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
@@ -30,7 +30,8 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --keys right,down,ok     Then send comma-separated wheel taps
   --speed FACTOR           Pace virtual time, e.g. 1 or 2 (default unrestricted)
   --frame PATH.bmp         Save the last frame to a new BMP
-  --mmio-report PATH.csv   Write the unmodeled register counts to a new CSV
+  --mmio-report PATH.csv   Save unknown registers and transfer errors by address
+  --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 
 Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
 
@@ -39,6 +40,7 @@ fn run() -> Result<(), String> {
     let mut images = ImageSet::default();
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
+    let mut pwm = None;
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
@@ -117,6 +119,10 @@ fn run() -> Result<(), String> {
             }
             "--frame" => {
                 frame = Some(PathBuf::from(value()?));
+                continue;
+            }
+            "--pwm-report" => {
+                pwm = Some(PathBuf::from(value()?));
                 continue;
             }
             "--mmio-report" => {
@@ -234,6 +240,9 @@ fn run() -> Result<(), String> {
     if let Some(path) = mmio {
         output::mmio(&bench, &path).map_err(|e| format!("MMIO export: {e}"))?
     }
+    if let Some(path) = pwm {
+        output::pwm(&bench, &path).map_err(|e| format!("PWM export: {e}"))?
+    }
     match result {
         Err(ExecutionError::Bus(e)) => {
             return Err(format!(
@@ -270,10 +279,15 @@ fn run() -> Result<(), String> {
             return Err("self-test framebuffer mismatch".into());
         }
         println!("PASS synthetic CPU and LCD. Use --help for firmware options.");
-    } else if !bench.machine.board().peripherals().unmodeled.is_empty() {
-        println!(
-            "INCONCLUSIVE for hardware equivalence. [REG-01] Unmodeled registers used storage fallback."
-        )
+    } else if !bench.machine.board().peripherals().unmodeled.is_empty()
+        || !bench
+            .machine
+            .board()
+            .peripherals()
+            .transfer_errors
+            .is_empty()
+    {
+        println!("INCONCLUSIVE for hardware equivalence. Compatibility handling was used.");
     } else {
         println!("Host observation complete. Hardware equivalence unverified.")
     }

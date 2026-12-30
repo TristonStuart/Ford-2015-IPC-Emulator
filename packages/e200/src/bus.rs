@@ -30,6 +30,8 @@ pub enum FaultKind {
     Alignment,
     ReadOnly,
     UnsupportedRegister,
+    /// A modeled peripheral asserted a transfer error on the bus.
+    TransferError,
     UnsupportedDma,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

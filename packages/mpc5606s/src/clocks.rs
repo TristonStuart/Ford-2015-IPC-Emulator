@@ -1,6 +1,6 @@
 //! Clock generation (PXD10RM ch. 8). Time outside the MCU is measured
 //! in reference ticks, even when firmware changes the system frequency.
-use crate::registers::{CGM, Registers};
+use crate::registers::{CGM, ME, Registers};
 use std::num::NonZeroU32;
 
 pub const REFERENCE_HZ: u64 = 64_000_000;
@@ -30,6 +30,17 @@ impl Default for ClockConfig {
     }
 }
 
+/// Keep the auxiliary divider as a ratio. Rounding the effective Hz
+/// first shifts a counter match even on the very first divided clock.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Clock {
+    pub hz: u32,
+    pub divisor: u32,
+}
+impl Clock {
+    pub const OFF: Self = Self { hz: 0, divisor: 1 };
+}
+
 impl ClockConfig {
     pub(crate) fn startup_ticks(self, r: &Registers) -> u64 {
         let Some(hz) = self.crystal_hz else {
@@ -56,6 +67,31 @@ impl ClockConfig {
         }
         let rate = hz * u64::from(multiplier) / u64::from(input * output);
         u32::try_from(rate).ok().filter(|v| *v > 0)
+    }
+    /// CGM_AC1/2_SC and DC0, PXD10RM tables 8-9 through 8-12.
+    /// A disabled divider or an unavailable source supplies no clock.
+    pub(super) fn emios_clocks(self, r: &Registers) -> [Clock; 2] {
+        [CGM + 0x388, CGM + 0x390].map(|select| {
+            let dc = r.word(select + 4) >> 24;
+            if dc & 128 == 0 {
+                return Clock::OFF;
+            }
+            let enabled = r.word(ME);
+            let (hz, pre) = match r.word(select) >> 24 {
+                0 if enabled & 0x20 != 0 => (
+                    self.crystal_hz.map(NonZeroU32::get),
+                    1 + ((r.word(FXOSC) >> 8) & 31),
+                ),
+                1 if enabled & 0x10 != 0 => (Some(FIRC_HZ), 1 + ((r.word(CGM + 0x60) >> 8) & 31)),
+                2 if r.word(PLL1) & LOCK != 0 => (self.pll_hz(r, PLL1), 1),
+                3 if r.word(PLL0) & LOCK != 0 => (self.pll_hz(r, PLL0), 1),
+                _ => return Clock::OFF,
+            };
+            Clock {
+                hz: hz.unwrap_or(0),
+                divisor: pre * ((dc & 15) + 1),
+            }
+        })
     }
     pub(crate) fn source_hz(self, r: &Registers, source: u32) -> Option<u32> {
         match source {

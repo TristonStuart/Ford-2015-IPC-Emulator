@@ -6,11 +6,11 @@ The [timeline](architecture.md#two-time-units) runs at 64 million reference tick
 
 | Apple Silicon, release build, compatibility | Modeled seconds | Wall seconds | Relative speed |
 | --- | ---: | ---: | ---: |
-| AJ/RH reset with logical EEPROM through first populated scan | 3.1153 | 0.8911 | 3.50× |
-| Same reset plus 10 s of idle, three runs | 13.1153 | 4.1849, 4.1484, 4.1430 | 3.13–3.17× |
-| First populated scan with requested 1× pacing | 3.1153 | 3.1167 | 1.00× |
+| AJ/RH reset with logical EEPROM through first populated scan | 3.1153 | 0.9563 | 3.26× |
+| Same reset plus 10 s of idle, three runs | 13.1153 | 4.4171, 4.4544, 4.4545 | 2.94–2.97× |
+| First populated scan with requested 1× pacing | 3.1153 | 3.1164 | 1.00× |
 
-All three idle runs produced the same final BMP. The paced and unpaced first screens matched exactly. The host composed every scan. No desktop GUI, physical adapter or live bus was involved. A single host and a partial board model limit how far these measurements generalize.
+All three idle runs produced the same final BMP and PWM report. The paced and unpaced first screens, mixer counts and PWM reports matched exactly. The preceding build (`8a50eba`) measured 3.13–3.17× during the idle test. This version schedules PWM matches and output transitions, including multiple digital edges per instruction. Differences in host load also affect the timings. The host composed every scan. No desktop GUI, physical adapter or live bus was involved. A single host and a partial board model limit how far these measurements generalize.
 
 The first Rust checkpoint (`a28dfac`) used fixed 64 MHz and immediate oscillator readiness. Its first screen took 3.097 modeled seconds, about 18 ms less than this checkpoint. Both builds produced identical first-screen BMPs.
 

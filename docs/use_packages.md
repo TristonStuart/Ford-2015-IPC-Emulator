@@ -37,6 +37,7 @@ fn main() {
 ```
 
 - For a different oscillator, pass an `ipc_core::ClockConfig` as the fourth argument to `Machine::with_clocks`. Use `crystal_hz: None` for an absent external source. Inspect `machine.board().peripherals().system_hz()` and `clock_phase()`. [Clock tests](../packages/mpc5606s/tests/clocks.rs) cover source changes and interrupted startup.
+- For waveform inspection, take a reference timestamp with `machine.cycles()`. Pass that tick to `machine.board().peripherals().emios_channel(module, channel, tick)` or `sound_signal(tick)`. These are passive views of the current state. Use `emios_pin(pad)` or `sound_pin(pad)` for current pin routing. The [package map](emios.md#code-and-checks) lists the counter, signal and routing code.
 - For a sensor, call `machine.drive_analog(channel, code)` before the sampling deadline. It returns false for unsupported channels or levels outside 0–1023. The FR33 selector can change channel 37 on a later GPIO transition. [ADC tests](../packages/mpc5606s/tests/analog.rs) demonstrate the difference between sampling and conversion completion.
 - For a different CPU board, implement [Bus](../packages/e200/src/bus.rs) and pass it to `Processor::step`. Use [instruction tests](../packages/e200/tests/instructions.rs) as examples.
 - For a display application, call `display::render(machine.board())` when `event.scan` is true. Present the returned RGBA buffer. Do not let the GUI advance hardware time.

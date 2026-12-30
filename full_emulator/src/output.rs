@@ -39,6 +39,16 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    let s = p.sound_signal(m.cycles());
+    if s.mode != 0 || s.edges != 0 || s.completions != 0 {
+        let pads = (0..133)
+            .filter(|&pad| p.sound_pin(pad).is_some())
+            .collect::<Vec<_>>();
+        println!(
+            "SGL    {:#010x}   {} digital edges   {} high ticks   pads {pads:?}",
+            s.mode, s.edges, s.high_ticks
+        );
+    }
     if p.system_hz() > 64_000_000 {
         println!("Warning: nominal clock exceeds the profile's 64 MHz range. Timing unverified.")
     }
@@ -62,24 +72,110 @@ pub fn report(bench: &Bench) {
         ),
         None => println!("LCD    No active scanout"),
     }
-    let fallback = p
-        .unmodeled
-        .values()
-        .map(|h| h.reads + h.writes)
-        .sum::<u64>();
-    if fallback > 0 {
+    if let Some((first, _)) = p.unmodeled.iter().min_by_key(|(_, h)| h.first_tick) {
+        let hits = p
+            .unmodeled
+            .values()
+            .map(|h| h.reads + h.writes)
+            .sum::<u64>();
         println!(
-            "MMIO   {} unmodeled addresses   {fallback} accesses   see --mmio-report",
+            "MMIO   {} unmodeled addresses   {hits} accesses   first {first:#010x}  [REG-01]",
             p.unmodeled.len()
         );
+    }
+    if let Some((first, _)) = p.transfer_errors.iter().min_by_key(|(_, h)| h.first_tick) {
+        let hits = p
+            .transfer_errors
+            .values()
+            .map(|h| h.reads + h.writes)
+            .sum::<u64>();
+        println!(
+            "Bus    Transfer errors {hits}   distinct addresses {}   first {first:#010x}  [BUS-01]",
+            p.transfer_errors.len()
+        );
+        if p.coverage_mode() == ipc_core::Coverage::Compatibility {
+            println!(
+                "       [BUS-02] Compatibility discarded these writes and supplied zero on reads."
+            );
+        } else {
+            println!(
+                "       Peripheral asserted a bus error. CPU exception delivery is incomplete."
+            );
+        }
     }
 }
 
 pub fn mmio(bench: &Bench, path: &Path) -> io::Result<()> {
     let mut f = BufWriter::new(File::create_new(path)?);
-    writeln!(f, "address,reads,writes")?;
-    for (address, hits) in &bench.machine.board().peripherals().unmodeled {
-        writeln!(f, "{address:#010x},{},{}", hits.reads, hits.writes)?;
+    writeln!(f, "address,reads,writes,kind,first_tick")?;
+    let p = bench.machine.board().peripherals();
+    for (kind, group) in [
+        ("unmodeled", &p.unmodeled),
+        ("transfer_error", &p.transfer_errors),
+    ] {
+        for (address, h) in group {
+            writeln!(
+                f,
+                "{address:#010x},{},{},{kind},{}",
+                h.reads, h.writes, h.first_tick
+            )?;
+        }
+    }
+    f.flush()
+}
+
+/// Snapshot only. No register read or trace callback into the guest.
+pub fn pwm(bench: &Bench, path: &Path) -> io::Result<()> {
+    let mut f = BufWriter::new(File::create_new(path)?);
+    let p = bench.machine.board().peripherals();
+    let now = bench.machine.cycles();
+    writeln!(
+        f,
+        "tick,module,channel,mode,source_hz,divisor,counter,active_a,active_b,pending_a,pending_b,periods,edges,level,status,pads,nominal_hz,nominal_high_pct"
+    )?;
+    for bank in 0..2 {
+        for n in 0..24 {
+            let Some(c) = p.emios_channel(bank, n, now) else {
+                continue;
+            };
+            if !matches!(c.mode, 0x58 | 0x5a) {
+                continue;
+            }
+            let pads = (0..133)
+                .filter(|&pin| {
+                    p.emios_pin(pin)
+                        .is_some_and(|(b, k, _)| b == bank && k == n)
+                })
+                .map(|pin| pin.to_string())
+                .collect::<Vec<_>>()
+                .join(" ");
+            // Nominal steady-state waveform, before any mixer or pad.
+            // A forced match or pending update may change actual pulse time.
+            let frequency = f64::from(c.source_hz) / f64::from(c.divisor) / f64::from(c.b);
+            let duty = f64::from(c.a.min(c.b)) / f64::from(c.b);
+            let high = 100.0
+                * if c.control & 0x80 == 0 {
+                    duty
+                } else {
+                    1.0 - duty
+                };
+            writeln!(
+                f,
+                "{now},{bank},{n},{:#04x},{},{},{},{},{},{},{},{},{},{},{:#010x},{pads},{frequency:.3},{high:.3}",
+                c.mode,
+                c.source_hz,
+                c.divisor,
+                c.counter,
+                c.a,
+                c.b,
+                c.pending_a,
+                c.pending_b,
+                c.periods,
+                c.edges,
+                u8::from(c.high),
+                c.status
+            )?;
+        }
     }
     f.flush()
 }

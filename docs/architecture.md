@@ -9,6 +9,7 @@ full_emulator
           ├─ e200::Processor ↔ fr33::Board through e200::Bus
           │                   ├─ program, SRAM, graphics, data flash
           │                   ├─ serial pins ↔ external EEPROM
+          │                   ├─ auxiliary clocks → eMIOS → SIUL and SGL
           │                   └─ mpc5606s::Peripherals ↔ can::Frame
           └─ display::Scanout → compositor → RGBA → host
 ```
@@ -22,15 +23,20 @@ The core has no host clock. Board deadlines advance on the guest timeline. The h
 ### Two time units
 
 - **Reference ticks** measure elapsed board time at `ipc_core::REFERENCE_HZ` (64 million per second). `Machine::cycles()`, event deadlines returned by `Peripherals::deadline()`, traces, EEPROM write time and host pacing use this unit. Existing callers can keep their timestamps.
-- **System cycles** drive instruction cost, PIT, STM and ADC. The model begins on the internal 16 MHz source in DRUN. The [mode controller](../packages/mpc5606s/src/mode_entry.rs) latches the requested mode on the second matching control write. It schedules oscillator stabilization, PLL acquisition and switching independently of firmware polling. Missing sources can keep the board waiting.
+- **System cycles** drive instruction cost, PIT, STM, ADC and sound duration counters. The model begins on the internal 16 MHz source in DRUN. The [mode controller](../packages/mpc5606s/src/mode_entry.rs) latches the requested mode on the second matching control write. It schedules oscillator stabilization, PLL acquisition and switching independently of firmware polling. Missing sources can keep the board waiting.
 - [Clock conversion](../packages/mpc5606s/src/clocks.rs) preserves elapsed whole system cycles at each transition and carries fractional tick remainders between instructions at a fixed frequency. A timer with 100 cycles remaining still has 100 cycles to run after the switch. The corresponding reference deadline changes. Four modeled CPU cycles take 16 reference ticks at reset and four ticks at 64 MHz.
+- **Auxiliary clock inputs** drive the two eMIOS banks. Keep the selected nominal parent rate and its divider as a ratio until computing deadlines. Counter matches, delayed pin changes and sound gate transitions are resolved in tick order between instructions. The processor samples interrupt eligibility after this work.
 - `Bench::run_ms` advances to the first instruction boundary at or beyond the requested virtual duration. `Bench::run` counts retired instructions. Setting `--speed` changes host pacing only. The LCD and CAN models currently keep their own nominal timing across source changes.
 
 ### Physical inputs and observation
 
-The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT and STM counts and never acknowledge a pending interrupt.
+The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT, STM and eMIOS counts and never acknowledge a pending interrupt.
 
 The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the highest enabled priority above the current threshold, breaking ties by vector number. In software vector mode a guest read of the acknowledge register saves the prior priority. Hardware vector mode acknowledges at entry. After end-of-interrupt a level request can be selected again if the guest has yet to clear its source. Pulse-only devices are listed under INTC-01 in the [ledger](restrictions.md).
+
+### Peripheral access outcomes
+
+`UnsupportedRegister` means a register or operation lacks an implementation. `TransferError` means a peripheral model asserted a bus error. Both stop strict execution while CPU exception delivery remains incomplete. The [MMIO and PWM reports](emios.md#reading-a-run) separate the two classes and expose internal channel state. Compatibility mode counts both. A missing eMIOS slot has no register storage even in compatibility mode. See BUS-01 and BUS-02 in the [ledger](restrictions.md).
 
 ### Starting and resetting
 

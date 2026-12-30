@@ -1,5 +1,24 @@
 # Development log
 
+## 2026-12-29 · eMIOS and sound logic
+
+**Strict boot result.** The original PBL still reaches AJ application main. After 635,719 retired instructions, the next word store targets `0xC3FA0020` at PC `0x000884EE`. That slot is absent in the provisional device map. The host returns `TransferError` before the store retires. The [map discrepancy](emios.md#why-strict-mode-stops) and missing e200 exception delivery remain open. No physical bus error has been observed.
+
+**What changed**
+
+- Added module and per-channel gates, auxiliary clocks, buffered PWM updates, forced matches, input and output routing, status flags, grouped interrupt lines and the digital sound mixer. The mixer resolves short pulses and simultaneous edges between CPU instructions.
+- Exposed live and pending comparator values, rates, edge counts and pad assignments through `--pwm-report`. Added `kind` and `first_tick` to `--mmio-report`. Transfer errors have separate counters from unknown registers and are preserved across guest resets.
+- The earlier AJ/RH first menu used 627 fallback addresses. Of those, 136 now have eMIOS behavior, five have sound logic and 206 are classified as transfer errors. The remaining 280 addresses accounted for 3,939 unmodeled accesses. Compatibility mode discarded all 206 disputed writes. No register read or firmware hash determines whether a missing slot is accepted.
+
+**Recorded checks**
+
+- The workspace grew from 59 to 80 synthetic tests. The CPU-driven test emitted 100 pulses each shorter than an instruction. A separate counter test compares individual reference ticks with the expected duty waveform. A complementary pair of simultaneous edges produced no extra mixer pulse.
+- AJ/RH with the full logical EEPROM reached the first populated menu at 49,614,389 retired instructions in compatibility mode. The first menu, Gauge Detail, Track Apps, Driver Assist and the AK/RJ distribution-file screen matched the prior build exactly. The latter used application-only boot with both local As-Built representations. No internal data flash was supplied.
+- The first menu had nine active PWM channels. The sound block combined channels 0/21 and 1/18 and selected pad 40. Unrestricted, traced and 1× runs agreed on the first BMP, PWM CSV and digital mixer totals. Three longer runs agreed on the final BMP and PWM CSV. See [performance](performance.md).
+- A PBL-only strict run completed 16 million instructions without a transfer error or unknown register. Removing the external source still left startup waiting after one million instructions.
+
+**Next work.** Verify the board and absent-channel response before claiming strict progress beyond this store. Independently, the first chronological unknown in compatibility mode is `0xFFFC0004` in [FlexCAN0](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=73). Separate the two CAN register banks and test their clocks, masks and interrupt groups before assigning a second virtual bus.
+
 ## 2026-12-29 · Strict PBL handoff and timed peripherals
 
 **Boot result.** Replayed the original reset path with the local PBL, AJ application, RH graphics and logical EEPROM. Internal data flash was absent. At `a28dfac`, strict coverage ended at the clock block after 15,463 instructions. It now reaches application main without a fallback. The next unsupported operation is an eMIOS0 write. The host stops there, before LCD initialization.

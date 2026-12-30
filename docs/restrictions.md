@@ -20,7 +20,9 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 
 | Marker | Owner and consequence |
 | --- | --- |
-| [MODEL REG-01] | `mpc5606s/lib.rs`. Strict mode stops on an access outside the modeled register ranges. Compatibility mode records each fallback and uses a storage model. A known address range can still have incomplete field semantics. The CSV counts unmodeled addresses, not every approximate operation. |
+| [MODEL REG-01] | `mpc5606s/lib.rs`. Strict mode stops on unsupported MMIO. Compatibility records unknown addresses and generally uses storage. Unsupported operations on the typed eMIOS block use zero reads and discarded writes to avoid creating a second, inconsistent channel state. A known address can still have incomplete field semantics. |
+| [UNIMPLEMENTED BUS-01] | `mpc5606s/lib.rs` and `e200/bus.rs`. The eMIOS decoder can assert a transfer error. CPU exception delivery for this response is incomplete. Strict mode stops before the instruction retires. No conclusion about a guest reset, exception handler or recovery follows. |
+| [MODEL BUS-02] | `mpc5606s/lib.rs`. Explicit compatibility mode continues after an eMIOS transfer error with zero for reads and discarded writes. This host approximation permits observation beyond a disputed register map. The MMIO report counts every such access separately as `transfer_error`. See the [startup discrepancy](emios.md#why-strict-mode-stops). |
 | [UNIMPLEMENTED CPU-01] | `e200/processor.rs`. Instructions outside the supported subset, undefined division and unhandled bus faults stop with an error. Guest exception delivery for these cases remains incomplete. Earlier writes in a multiple transfer may have occurred. |
 
 ### Clock and mode entry
@@ -32,7 +34,7 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [MODEL CLOCK-03] | `mpc5606s/clocks.rs`. Nominal frequencies, ideal oscillator startup, selected divider and clock monitor register fields. No jitter, spread spectrum, monitor failure events, continuous lock tracking or complete electrical range checks. Reprogramming an active source may require a new mode request before the calculated rate changes. |
 | [MODEL CLOCK-04] | `mpc5606s/mode_entry.rs` and `clocks.rs`. Use one reference tick for the source switch. When selected, progressive switching counts 8, 16 and 32 raw PLL output periods at successive division stages. Discard fractional phase on frequency changes. Instructions crossing a change use their starting rate. A host trace can miss a short stage. |
 | [UNIMPLEMENTED MODE-01] | `mpc5606s/mode_entry.rs`. Start at DRUN, with no prior on-chip boot ROM or analog power sequence. Model reset, DRUN and RUN0–3. Enabled but unsupported mode requests such as sleep reach the register coverage handler. There is no successful low-power exit sequence. |
-| [MODEL MODE-02] | `mpc5606s/mode_entry.rs`. Mode entry latches configured run masks for status reads. Full peripheral gating and auxiliary clock routing remain incomplete. A peripheral may run while its mode status reports disabled. |
+| [MODEL MODE-02] | `mpc5606s/mode_entry.rs`. Mode entry latches configured run masks for status reads. Full peripheral gating and auxiliary clock routing remain incomplete. eMIOS uses auxiliary clocks 1 and 2 with their own divider enables. A peripheral may run while its mode status reports disabled. |
 
 ### Reset, interrupts and timers
 
@@ -57,6 +59,18 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [MODEL ADC-01] | `mpc5606s/adc.rs`. Internal software-started one-shot and scan chains, data validity and overwrite handling. Combine conversion and end-of-chain requests on one line using channel and global masks. Power-down entry waits for a running chain. Exit delay and analog error flags remain open. |
 | [ASSUMPTION ADC-02] | `mpc5606s/adc.rs`. Sample ideal 10-bit inputs in ascending order at the end of the sample interval. Derive timing from the programmed sample and comparison fields and direct or half system rate. Round the sample point up to a system edge. No analog settling, noise, voltage offset correction or pin loading. |
 | [UNIMPLEMENTED ADC-03] | `mpc5606s/adc.rs`. Internal channels 32–41 and 43–48 only. Inactive configuration can be initialized. Enabling external, injected or hardware-triggered conversions, ADC DMA or threshold actions reaches the coverage handler. Invalid timing settings and unsupported writes also use that path. |
+
+### PWM and sound
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [UNIMPLEMENTED EMIOS-01] | `mpc5606s/emios/channel.rs`. Only GPIO and OPWFMB (0x58, 0x5A) have execution models. Shared counter modes, capture, other compare modes, input filtering, output disable feedback and DMA request generation are unsupported. Active channel configuration and buffered writes require valid periods above one. Unsupported settings, subword accesses and unsupported alternate-register operations reach the coverage handler. Debug freeze and server functions remain open. |
+| [ASSUMPTION EMIOS-02] | `mpc5606s/emios/mod.rs`. Use the manual's two implemented channel ranges. Also assume the optional B and CNT registers are absent on channels 9–15 of module 0. This latter assumption accounts for 14 of 206 transfer errors on the local AJ initialization path. Verify fitted silicon and reset behavior. |
+| [MODEL EMIOS-03] | `mpc5606s/emios/mod.rs` and `clocks.rs`. Whole-Hz parent rate, rational division, independent bank clocks. Treat GTBE as the local time-base enable. Clock rate and gate changes restart fractional phase. Round the synchronous output and flag delay up to a reference tick. Cross-module prescaler synchronization remains unverified. |
+| [MODEL EMIOS-04] | `mpc5606s/emios/pins.rs` and `emios/mod.rs`. Provisional pad map from the family reference. Input changes and mux selection take effect immediately. No external loads, propagation delay, analog feedback or package-specific unbonded pad model. |
+| [MODEL EMIOS-05] | `mpc5606s/emios/channel.rs`. Initial zero count increments to one. Natural matches on leaving a compare value update the output after one modeled system cycle. A forced B strobe immediately restarts at one and transfers enabled buffers, taking priority over A if both are written. Verify startup, simultaneous strobe and match timing on hardware. |
+| [MODEL SGL-01] | `mpc5606s/sgl.rs`. Mux and combine digital levels before the analog filter. Simultaneous events resolve once per reference tick. No amplifier, speaker response or host playback. |
+| [ASSUMPTION SGL-02] | `mpc5606s/sgl.rs`. Latch counter reloads on activation following a control change. Treat a zero duration as immediate completion and omit zero-length gate phases. The control edge delay and divider phase require hardware checks. |
 
 ### Storage, display and vehicle
 

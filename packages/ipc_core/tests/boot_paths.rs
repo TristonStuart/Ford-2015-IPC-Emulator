@@ -88,3 +88,55 @@ fn executes_code_written_to_ram_by_guest() {
     assert_eq!(m.regs().pc, 0x40000002);
     assert_eq!(m.regs().gpr[4], 1);
 }
+
+#[test]
+fn guest_pwm_pulses_shorter_than_an_instruction_reach_the_sound_logic() {
+    let mut ops = Vec::new();
+    for (addr, value) in [
+        (0xc3fe0388, 0x01000000), // FIRC
+        (0xc3fa0220, 1),
+        (0xc3fa0224, 4),
+        (0xc3fa0228, 1),
+        (0xc3fa022c, 0x02000058),
+        (0xffe78000, 0x20000000), // select mux A, free-running
+        (0xc3fa0000, 0x14000000), // start from CNT=1
+    ] {
+        ops.extend(literal(3, addr));
+        ops.extend(literal(4, value));
+        ops.push(0x54830000);
+    }
+    ops.push(0xe8000000);
+    let image = program(&ops, 8);
+    let mut m = Machine::new(&image, Boot::Reset, Coverage::Strict).unwrap();
+    m.run((ops.len() - 1) as u64).unwrap();
+    // The store that starts eMIOS lasts four clocks. At this point the
+    // first B match has occurred. Its output will arrive one clock later.
+    for i in 1..=100 {
+        m.step().unwrap();
+        let signal = m.board().peripherals().sound_signal(m.cycles());
+        assert!(!signal.high);
+        assert_eq!((signal.edges, signal.high_ticks), (2 * i, 4 * i));
+    }
+    assert!(m.board().peripherals().transfer_errors.is_empty());
+    assert!(m.board().peripherals().unmodeled.is_empty());
+}
+
+#[test]
+fn an_absent_channel_stops_before_the_faulting_store_retires() {
+    let mut ops = literal(3, 0xc3fa0020).to_vec();
+    ops.extend([0x54830000, 0xe8000000]);
+    let input = program(&ops, 8);
+    let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    let Err(ExecutionError::Bus(fault)) = m.run(8) else {
+        panic!("expected transfer error")
+    };
+    assert_eq!(fault.kind, FaultKind::TransferError);
+    assert_eq!((m.regs().pc, m.retired(), m.resets()), (16, 2, 0));
+    let mut compat = Machine::new(&input, Boot::Reset, Coverage::Compatibility).unwrap();
+    compat.run(8).unwrap();
+    assert_eq!(compat.retired(), 8);
+    assert_eq!(
+        compat.board().peripherals().transfer_errors[&0xc3fa0020].writes,
+        1
+    );
+}
