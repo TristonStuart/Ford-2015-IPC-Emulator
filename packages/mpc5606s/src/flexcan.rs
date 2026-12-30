@@ -62,6 +62,7 @@ pub(super) struct Port {
     channel: Channel,
     base: u32,
     wire: Wire,
+    receiver: crate::wakeup::Receiver,
     link: errors::Link,
     fifo: fifo::ReceiveQueue,
     start: u64,
@@ -83,6 +84,7 @@ impl Port {
             fifo: Default::default(),
             link: Default::default(),
             wire: Wire::new(REFERENCE_HZ, 500_000),
+            receiver: Default::default(),
             start: NEVER,
             timer: Default::default(),
             pending_tx: 0,
@@ -117,11 +119,18 @@ impl Port {
     pub fn restore_wire(&mut self, mut old: Self, now: u64) {
         old.wire.controller_reset(now);
         self.wire = old.wire;
+        self.receiver = old.receiver;
         self.link.ack = old.link.ack;
         self.link.interrupted = self.wire.active().is_some();
         if self.wire.pending() != 0 {
             self.request(now)
         }
+    }
+    pub fn wake_route(&mut self, pin: Option<u8>) -> bool {
+        self.receiver.route(self.channel, pin)
+    }
+    pub fn resample(&mut self, r: &Registers, now: u64) {
+        self.receiver.schedule(r, self.wire.active(), Some(now));
     }
     pub fn set_rate(&mut self, hz: u32) -> bool {
         self.wire.set_rate(hz)
@@ -158,7 +167,7 @@ impl Port {
     pub fn deadline(&self) -> u64 {
         self.wire.active().map_or_else(
             || self.start.min(self.wire.next_release()),
-            |tx| tx.end.min(self.link.ack_tick),
+            |tx| tx.end.min(self.link.ack_tick).min(self.receiver.deadline()),
         )
     }
     fn flag(&self, r: &mut Registers, irq: &mut Interrupts, i: u32) {
@@ -398,6 +407,10 @@ impl Port {
     ) {
         while self.deadline() <= now && self.deadline() != NEVER {
             let at = self.deadline();
+            if at == self.receiver.deadline() {
+                self.receiver.fire(r, irq);
+                continue;
+            }
             if at == self.link.ack_tick {
                 self.ack_failure(r, irq);
                 continue;
@@ -436,11 +449,11 @@ impl Port {
                     .start_with_ack(at, candidate, self.timer.rate, ack)
                 {
                     self.attempt_started(r, irq, tx);
+                    let internal = r.word(self.base + 4) & 0x1000 != 0
+                        && matches!(tx.sender, Sender::Controller(_));
+                    self.receiver.start(r, tx, internal);
                     sampler.advance(r, sample_gate.at(at));
-                    if sample_gate.enabled
-                        && (r.word(self.base + 4) & 0x1000 == 0
-                            || !matches!(tx.sender, Sender::Controller(_)))
-                    {
+                    if sample_gate.enabled && !internal {
                         sampler.start(r, self.channel, tx, sample_gate.at(at));
                     }
                     self.stamp = self

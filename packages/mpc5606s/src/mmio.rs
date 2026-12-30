@@ -286,6 +286,9 @@ impl Peripherals {
             if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
                 && wakeup::write(&mut self.r, &mut self.irq, a, w, v)
             {
+                for port in &mut self.can {
+                    port.resample(&self.r, now);
+                }
                 return Ok(());
             }
             if (ME..ME + 0x4000).contains(&a) {

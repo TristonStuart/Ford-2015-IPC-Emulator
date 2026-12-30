@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Wake edges from the actual wire
+
+The CAN1 RXD tap is now independent of FlexCAN clocks, bit timing, identifiers and mailboxes. Synthetic tests exercise bit order through a mid-frame status clear, inactive controller, wrong bus and persistent routing. All 266 workspace tests passed. With the same 120-second quiet case as below, opening the virtual driver door now elicited 150 firmware frames in two seconds. At key-on the full LCD returned. At engine start the tach coil model went from 256 to 4444 phase units. The CPU remained awake throughout that run. PB10 is inferred from pin capabilities and the WKUP5 falling edge, pending a wiring check. See PIN-02 and WK-03.
+
 ## 2026-12-30 · External modules after key-off
 
 The five scheduled modules previously transmitted indefinitely. They now share an adjustable key-off delay, with an explicit option to preserve continuous traffic. The reference five seconds is an estimate. In the first test with the new delay the guest stopped sending, but continued scanning through 120 seconds and did not respond to the door and ignition cycle. That build lacked the physical CAN-to-WKPU connection. Timer, module selection and session restoration tests pass. See [session controls](session.md#external-module-power) and VEH-04.

@@ -285,6 +285,7 @@ impl Peripherals {
         *self = Self::new(self.mode);
         for (port, previous) in self.can.iter_mut().zip(links) {
             port.restore_wire(previous, now);
+            port.resample(&self.r, now);
         }
         self.i2c = i2c;
         self.quad = quad;
@@ -376,6 +377,11 @@ impl Peripherals {
             gpio::drive(&mut self.r, &mut self.irq, pin, high);
             self.emios.refresh_inputs(&self.r, &mut self.irq);
         }
+    }
+    /// Attach a CAN transceiver to a wake-capable input before running.
+    /// A peripheral-only fixture has no implicit board connections.
+    pub fn set_can_wake_pad(&mut self, bus: Channel, pin: Option<u8>) -> bool {
+        self.can[bus as usize].wake_route(pin)
     }
     pub fn wakeup_requested(&self) -> bool {
         wakeup::request(&self.r)

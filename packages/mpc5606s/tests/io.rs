@@ -107,3 +107,58 @@ fn watchdog_first_timeout_interrupts_and_second_consecutive_timeout_resets() {
     m.advance(256000);
     assert_eq!(m.reset_requested, Some(ResetCause::WatchdogExpired));
 }
+
+#[test]
+fn wire_edges_are_visible_to_wkpu_before_the_frame_finishes_with_flexcan_stopped() {
+    use can::{Channel::*, Frame, Node, Outcome};
+    let mut m = hardware(46);
+    assert!(m.set_can_wake_pad(Can1, Some(26)));
+    assert!(!m.set_can_wake_pad(Can1, Some(17)));
+    assert!(m.set_wire_rate(Can1, 250_000));
+    let bit = 256;
+    let f = Frame::new(0x555, &[0x5a]).unwrap();
+    m.write(WKPU + 0x2c, Word, 32, 0).unwrap();
+    m.write(WKPU + 0x1c, Word, 32, 0).unwrap();
+    m.enqueue(Can1, Node::Adapter, f, 0);
+    assert!(m.advance(0).traffic.is_empty());
+    assert!(!m.wakeup_requested());
+    assert!(m.advance(1).traffic.is_empty());
+    assert!(m.wakeup_requested());
+    assert_eq!(m.interrupt(), None);
+    // SOF (0), then first two identifier bits (10).
+    m.write(WKPU + 0x28, Word, 32, 5).unwrap();
+    m.write(WKPU + 0x14, Word, 32, 5).unwrap();
+    assert_eq!(m.deadline(), 1 + bit);
+    m.advance(bit);
+    assert!(!m.wakeup_requested());
+    m.advance(1 + bit);
+    assert!(m.wakeup_requested());
+    m.write(WKPU + 0x14, Word, 32, 1 + bit).unwrap();
+    m.write(WKPU + 0x18, Word, 32, 1 + bit).unwrap();
+    assert_eq!(m.deadline(), 1 + 2 * bit);
+    m.advance(1 + 2 * bit);
+    assert_eq!(m.interrupt(), Some(46));
+    let event = m.advance(50000);
+    assert_eq!(event.traffic.len(), 1);
+    assert_eq!(event.traffic[0].outcome, Outcome::Inactive);
+}
+#[test]
+fn wakeup_wiring_survives_reset_without_coupling_the_two_buses() {
+    use can::{Channel::*, Frame, Node};
+    let mut m = hardware(48);
+    assert!(m.set_can_wake_pad(Can0, Some(109)));
+    m.functional_reset();
+    m.write(WKPU + 0x2c, Word, 1 << 17, 0).unwrap();
+    m.write(WKPU + 0x1c, Word, 1 << 17, 0).unwrap();
+    let f = Frame::new(0x242, &[]).unwrap();
+    m.enqueue(Can1, Node::Vehicle, f, 0);
+    m.advance(1);
+    assert!(!m.wakeup_requested());
+    m.enqueue(Can0, Node::Recorded, f, 1);
+    m.advance(2);
+    assert!(m.wakeup_requested());
+    m.write(WKPU + 0x2c, Word, 0, 2).unwrap();
+    m.write(WKPU + 0x14, Word, 1 << 17, 2).unwrap();
+    m.advance(30000);
+    assert!(!m.wakeup_requested());
+}

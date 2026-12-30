@@ -1,8 +1,10 @@
 //! WKPU register and external edge model. See PXD10RM Tables 41-1 and 41-2.
 //! [MODEL WK-01] Package-dependent channels are modeled as populated. The
 //! analog input filter and pullups retain configuration without electrical delay.
+mod receiver;
 use crate::{interrupts::Interrupts, registers::Registers};
 use e200::Width;
+pub(super) use receiver::Receiver;
 
 pub(super) const BASE: u32 = 0xc3f94000;
 const WISR: u32 = BASE + 0x14;

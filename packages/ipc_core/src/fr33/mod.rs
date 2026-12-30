@@ -35,6 +35,10 @@ impl Board {
             graphics_reads: 0,
         };
         b.mcu.attach_graphics(b.mem.graphics());
+        // [ASSUMPTION PIN-02] PB10 is a CAN1 receive option and the
+        // code configures its falling edge. No PCB confirmation. Leave
+        // CAN0 wake disconnected. PB1 is a lamp output on this board.
+        b.mcu.set_can_wake_pad(can::Channel::Can1, Some(26));
         b.initialize_pins();
         // [ASSUMPTION PIN-01] Nominal parked analog inputs in 10-bit
         // codes. ADC0 samples these only when the guest requests it.
