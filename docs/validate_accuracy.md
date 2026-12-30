@@ -52,6 +52,8 @@ See [the eMIOS analysis](emios.md) for the access counts, device-map uncertainty
 
 The clock trace samples at instruction boundaries. A short internal stage can start and finish in one instruction. The [clock tests](../packages/mpc5606s/tests/clocks.rs) also advance individual deadlines so each stage can be inspected separately. The [timer tests](../packages/mpc5606s/tests/system_timer.rs) cover a wrap, simultaneous matches and mid-interval changes. [Interrupt and pin tests](../packages/mpc5606s/tests/io.rs) cover acknowledge side effects, masking and watchdog sequencing. The [ADC tests](../packages/mpc5606s/tests/analog.rs) check that a read before conversion completion cannot return a fabricated valid sample.
 
+See [the boot cases](boot_cases.md) for missing images, the distribution files and the blank-display comparison with a virtual serial peer.
+
 ### Interpreting results
 
 - **PASS** applies only to a named check with an expected result.

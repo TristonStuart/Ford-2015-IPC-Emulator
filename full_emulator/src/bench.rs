@@ -36,6 +36,7 @@ pub struct Bench {
     pub vehicle: Option<Vehicle>,
     pub trace: Option<Trace>,
     pub debug: Control,
+    pub regions: Option<crate::regions::Profile>,
     pub display: Option<Framebuffer>,
     pub pacing: Pacing,
     /// Opt-in passive log. Streaming hosts drain it between execution slices.
@@ -55,6 +56,7 @@ impl Bench {
             previous_clock: None,
             trace: None,
             debug: Control::default(),
+            regions: None,
             display: None,
             pacing: Pacing::Free,
             traffic: None,
@@ -137,7 +139,8 @@ impl Bench {
             return self.stopped();
         }
         let mut remaining = budget;
-        let observe_each = self.trace.is_some()
+        let observe_each = self.regions.is_some()
+            || self.trace.is_some()
             || self.observe_clock.is_some()
             || self.debug.depth() != 0
             || matches!(self.debug.target(), Some(Target::Pc(_)));
@@ -170,7 +173,14 @@ impl Bench {
                 }
                 self.debug.record(m.regs().pc, m.cycles(), m.retired());
                 remaining -= 1;
-                let e = m.step_event()?;
+                let pc = m.regs().pc;
+                let tick = m.cycles();
+                let retired = m.retired();
+                let result = m.step_event();
+                if let Some(log) = &mut self.regions {
+                    log.observe(crate::regions::index(pc), pc, tick, m.retired() != retired)
+                }
+                let e = result?;
                 if self.observe_clock.is_some() {
                     self.sample_clock()
                 }

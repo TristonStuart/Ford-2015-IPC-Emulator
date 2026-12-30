@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Boot and absent-input comparison
+
+Added `--trace-regions` with a standalone counter in the debugger package and read counts from the board. The Mac monitor identifies the current address range. Repeated [12 boot cases](boot_cases.md) with and without the counter and tested a virtual Tester Present exchange. All 204 workspace tests passed.
+
+The PBL with the intact distribution AK/RJ files did not execute from application flash in a two-minute strict run. The virtual adapter still received a guest reply. The installed AJ/RH inputs entered the application, and the AK/RJ application-only experiment reached a menu. Missing DATA exposed an unmapped halfword read. The simulator reported a model stop. The runtime does not select a different entry point or synthesize missing installer state.
+
 ## 2026-12-30 · Instruction throughput and equivalence
 
 The [core loop](performance.md#execution-paths) returns on events, time boundaries and budgets. A small decode table checks all fetched bits before reuse. Direct and observed paths remain available. Guest-written instructions and failed second fetches have their own tests. Three first-menu plus ten-second idle runs measured 3.51–3.76 times modeled speed on Apple Silicon.

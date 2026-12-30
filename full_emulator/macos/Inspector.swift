@@ -61,7 +61,7 @@ struct Inspector: View {
             Divider()
             HStack(alignment: .top, spacing: 22) {
                 VStack {
-                    metric("PC", r.hex("pc"))
+                    metric("PC", (r.fields["region"] ?? "") + " " + r.hex("pc"))
                     metric("MSR", r.hex("msr"))
                     metric("Link", r.hex("lr"))
                     metric("SP", r.hex("sp"))

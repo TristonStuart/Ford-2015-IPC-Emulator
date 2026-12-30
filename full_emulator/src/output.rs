@@ -134,6 +134,23 @@ pub fn report(bench: &Bench) {
     if let Some((cycles, cause)) = m.last_reset() {
         println!("Reset  {cause:?} at reference tick {cycles} (most recent)");
     }
+    if let Some(log) = &bench.regions {
+        for (name, row) in full_emulator::regions::NAMES.iter().zip(log.rows()) {
+            print!(
+                "Region {name:11} {} attempts   {} retired   {} entries",
+                row.attempts, row.retired, row.entries
+            );
+            if let (Some((t, start)), Some((at, last))) = (row.first, row.last) {
+                print!("   first {start:#010x} at {t}   last {last:#010x} at {at}");
+            }
+            println!();
+        }
+        println!(
+            "Reads  {} internal data flash   {} external DATA   CPU and DMA accesses",
+            m.board().data_flash_reads(),
+            m.board().graphics_reads()
+        );
+    }
     if let Some(trace) = &bench.trace {
         for v in &trace.visits {
             println!("Visit  {:>10}   {:#010x}   {}", v.instruction, v.pc, v.name)

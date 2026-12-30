@@ -172,3 +172,54 @@ fn run_to_event_obeys_execution_slots_and_never_fetches_across_the_deadline() {
     assert_eq!(m.run_to_event(4, 10000).unwrap().0, 4);
     assert_eq!((m.cycles(), m.retired()), (112, 7));
 }
+
+#[test]
+fn address_observation_counts_failures_without_guessing_which_routine_ran() {
+    use images::{ImageSet, PBL_SIZE, Slot};
+    let mut bytes = vec![0xff; PBL_SIZE];
+    bytes[..4].copy_from_slice(&0x005a005au32.to_be_bytes());
+    bytes[4..8].copy_from_slice(&0x12340002u32.to_be_bytes());
+    let mut set = ImageSet::default();
+    set.put(Slot::Pbl, &bytes).unwrap();
+    let mut b = Bench::new(Machine::new(&set, Boot::Reset, Coverage::Strict).unwrap());
+    b.regions = Some(Default::default());
+    assert!(b.run(10, false).is_err());
+    let rows = b.regions.as_ref().unwrap().rows();
+    assert_eq!(
+        (rows[3].attempts, rows[3].retired, rows[3].entries),
+        (1, 0, 1)
+    );
+    assert!(rows[..3].iter().all(|row| row.first.is_none()));
+}
+#[test]
+fn program_counter_regions_are_based_on_the_fetch_address_and_observation_is_passive() {
+    use full_emulator::regions;
+    for (pc, name) in [
+        (0, "PBL"),
+        (0x7ffe, "PBL"),
+        (0x8000, "Application"),
+        (0xffffe, "Application"),
+        (0x100000, "Other"),
+        (0x40000000, "SRAM"),
+        (0x4000bffe, "SRAM"),
+        (0x4000c000, "Other"),
+    ] {
+        assert_eq!(regions::label(pc), name)
+    }
+    let mut base =
+        Bench::new(Machine::new(&synthetic::pattern(), Boot::Reset, Coverage::Strict).unwrap());
+    let mut traced = base.clone();
+    traced.regions = Some(Default::default());
+    base.run_ms(25).unwrap();
+    traced.run_ms(8).unwrap();
+    traced.run_ms(17).unwrap();
+    assert_eq!(base.machine.regs(), traced.machine.regs());
+    assert_eq!(base.display, traced.display);
+    let first = traced.regions.unwrap().rows()[0];
+    assert_eq!(first.entries, 1);
+    assert_eq!(first.attempts, 100000);
+    assert_eq!(first.retired, traced.machine.retired());
+    // Reading graphics in the compositor must not count as CPU/DMA.
+    assert_eq!(traced.machine.board().graphics_reads(), 0);
+    assert_eq!(traced.machine.board().data_flash_reads(), 0)
+}

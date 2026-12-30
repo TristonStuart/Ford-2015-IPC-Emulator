@@ -33,6 +33,8 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 
 **Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
 
+**Distribution images.** In a [boot comparison](docs/boot_cases.md), the AK/RJ VBF pair reached the menu in application-only mode. With the supplied PBL, 120 modeled seconds passed without an instruction fetch from application flash. The PBL remained responsive to Tester Present. Use `--trace-regions` to distinguish these cases with your files.
+
 **First screen.** The AJ/RH menu renders with `--assume-unused-writes`. This experimental profile records 217 writes to absent peripheral slots and leaves unrelated coverage checks enabled. Broader `--compat` handling remains available. See [the three bus models](docs/board_profiles.md). The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
 
 - Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).

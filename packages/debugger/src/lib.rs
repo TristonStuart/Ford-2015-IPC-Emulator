@@ -1,7 +1,9 @@
 //! Passive instruction observation. Applications choose labels. The observer
 //! has no bus, mutable CPU reference, or instruction-control callback.
 use e200::Registers;
+mod regions;
 mod stops;
+pub use regions::{Activity, Regions};
 mod symbols;
 pub use stops::{Control, Hit, Position, Target};
 pub use symbols::AJ_SYMBOLS;

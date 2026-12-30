@@ -30,6 +30,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
+  --trace-regions          Count attempts and retirements by executable region
   --break TARGET           Stop at hex PC, reset, exception, irq, irq@N or scan
   --history N              Retain the last N attempted instruction positions
   --no-decode-cache        Decode every instruction for comparison runs
@@ -54,6 +55,7 @@ fn run() -> Result<(), String> {
     let mut images = ImageSet::default();
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
+    let mut regions = false;
     let mut cycle = None;
     let mut chip_log = None;
     let mut chip_outputs = Vec::new();
@@ -199,6 +201,10 @@ fn run() -> Result<(), String> {
                 chip_outputs.push((fmt, PathBuf::from(value()?)));
                 continue;
             }
+            "--trace-regions" => {
+                regions = true;
+                continue;
+            }
             "--no-decode-cache" => {
                 cache = false;
                 continue;
@@ -310,6 +316,9 @@ fn run() -> Result<(), String> {
         bench.machine.trace_eeprom(true)
     }
     bench.machine.set_decode_cache(cache);
+    if regions {
+        bench.regions = Some(Default::default())
+    }
     bench.debug.arm(target);
     bench.debug.set_depth(history);
     for (index, address) in peers {

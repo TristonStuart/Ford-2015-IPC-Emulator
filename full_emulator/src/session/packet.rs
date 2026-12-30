@@ -68,6 +68,22 @@ impl Runtime {
         for (i, mask) in p.peripheral_masks().into_iter().enumerate() {
             write!(header, " ps{i}={mask}")?
         }
+        write!(
+            header,
+            " region={} dflashReads={} graphicsReads={}",
+            crate::regions::label(r.pc),
+            board.data_flash_reads(),
+            board.graphics_reads()
+        )?;
+        if let Some(regions) = &self.bench.regions {
+            for (i, row) in regions.rows().iter().enumerate() {
+                write!(
+                    header,
+                    " attempts{i}={} retired{i}={} entries{i}={}",
+                    row.attempts, row.retired, row.entries
+                )?;
+            }
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

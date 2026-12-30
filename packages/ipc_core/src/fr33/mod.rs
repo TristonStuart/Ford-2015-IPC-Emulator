@@ -16,7 +16,8 @@ pub struct Board {
     pub(crate) chip: Eeprom,
     pub(crate) now: u64,
     next: u64,
-    pub(crate) data_reads: u64,
+    data_reads: u64,
+    graphics_reads: u64,
 }
 impl Board {
     pub(crate) fn new(input: &ImageSet, coverage: Coverage, profile: crate::ClockConfig) -> Self {
@@ -31,6 +32,7 @@ impl Board {
             now: 0,
             next: u64::MAX,
             data_reads: 0,
+            graphics_reads: 0,
         };
         b.mcu.attach_graphics(b.mem.graphics());
         b.initialize_pins();
@@ -59,6 +61,14 @@ impl Board {
             .peek(address, width)
             .or_else(|| self.mcu.serial_window(address, width))
             .or_else(|| self.mcu.peek_at(address, width, self.now))
+    }
+    /// Successful CPU and eDMA data accesses. Fetches, debugger
+    /// peeks, direct DCU scanout and QuadSPI commands are separate.
+    pub fn data_flash_reads(&self) -> u64 {
+        self.data_reads
+    }
+    pub fn graphics_reads(&self) -> u64 {
+        self.graphics_reads
     }
     pub fn cycles(&self) -> u64 {
         self.now
@@ -152,15 +162,18 @@ impl Bus for Board {
         if let Some(value) = self.mcu.serial_window(a, w) {
             return Ok(value);
         }
-        if (0x00800000..0x00810000).contains(&a) {
-            self.data_reads += 1
-        }
-        self.mem.peek(a, w).ok_or(BusFault {
+        let value = self.mem.peek(a, w).ok_or(BusFault {
             address: a,
             width: w,
             access: Access::Read,
             kind: FaultKind::Unmapped,
-        })
+        })?;
+        match a {
+            0x00800000..=0x0080ffff => self.data_reads += 1,
+            0x80000000..=0x80ffffff => self.graphics_reads += 1,
+            _ => {}
+        }
+        Ok(value)
     }
     fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
         if !Peripherals::mapped(a) {
