@@ -12,6 +12,9 @@ impl Adc {
         let valid = OVERWRITE
             | LEFT
             | SCAN
+            | LEVEL
+            | TRIGGER
+            | HIGH
             | START
             | JSTART
             | DIRECT
@@ -31,6 +34,17 @@ impl Adc {
         // JSTART cannot cancel an accepted start. Abort commands are pulses.
         if control & POWER_DOWN == 0 {
             control |= old & JSTART;
+        }
+        if control & (TRIGGER | LEVEL) == TRIGGER {
+            // PXD10RM §5.3.1.3. Edge-triggered scan is sustained by
+            // MODE, not NSTART. Software cannot force the initial edge.
+            control &= !START;
+        }
+        if control & (SCAN | TRIGGER | LEVEL | POWER_DOWN) != (SCAN | TRIGGER) {
+            self.edge_scan = false;
+        }
+        if control & TRIGGER == 0 {
+            self.fall_due = u64::MAX;
         }
         r.put(BASE, control);
         if value & ABORT_CHAIN != 0 && self.active() != 0 {
@@ -102,15 +116,58 @@ impl Adc {
         self.injected != 0
     }
 
+    pub(crate) fn listens_to_pit(&self, r: &Registers) -> bool {
+        r.word(BASE) & (POWER_DOWN | TRIGGER) == TRIGGER
+    }
+
+    // [MODEL ADC-11] The selected PIT produces one high SYSCLK period.
+    // Busy and powered-down edges are lost. Level requests are tested
+    // on both transitions and when the converter becomes ready again.
+    pub(crate) fn trigger(
+        &mut self,
+        r: &mut Registers,
+        irq: &mut Interrupts,
+        high: bool,
+        sys: u64,
+        local: Option<u64>,
+    ) {
+        self.fall_due = if high {
+            sys.saturating_add(1)
+        } else {
+            u64::MAX
+        };
+        let Some(now) = local else { return };
+        if !self.listens_to_pit(r) || !matches!(self.phase, Phase::Idle) {
+            return;
+        }
+        let mcr = r.word(BASE);
+        if (mcr & HIGH != 0) == high {
+            self.edge_scan = mcr & LEVEL == 0;
+            self.dispatch(r, now);
+            sync(r, irq);
+        }
+    }
+
+    fn normal_requested(&self, control: u32) -> bool {
+        if control & TRIGGER == 0 {
+            control & START != 0
+        } else if control & LEVEL == 0 {
+            self.edge_scan
+        } else {
+            control & START != 0 && (control & HIGH != 0) == (self.fall_due != u64::MAX)
+        }
+    }
+
     fn dispatch(&mut self, r: &mut Registers, now: u64) {
         self.take_injection(r);
         let mcr = r.word(BASE);
-        if self.active() == 0 && mcr & (POWER_DOWN | START) == START {
+        if self.active() == 0 && mcr & POWER_DOWN == 0 && self.normal_requested(mcr) {
             self.normal = channels(r, CHANNELS);
             if self.normal == 0 {
                 r.put(ISR, r.word(ISR) | ECH);
             }
             if self.normal == 0 || mcr & SCAN == 0 {
+                self.edge_scan = false;
                 r.put(BASE, mcr & !START);
             }
         }
@@ -154,6 +211,7 @@ impl Adc {
             r.put(MSR, r.word(MSR) | JABORT);
             r.put(ISR, r.word(ISR) | JECH);
             r.put(BASE, mcr & !(JSTART | START));
+            self.edge_scan = false;
         } else if mcr & SCAN == 0 {
             r.put(BASE, mcr & !START);
         }

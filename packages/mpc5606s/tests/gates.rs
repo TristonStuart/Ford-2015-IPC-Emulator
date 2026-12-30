@@ -224,3 +224,31 @@ fn staged_external_frame_before_enable_is_inactive_for_any_step_size() {
     assert_eq!(complete, stepped.advance(50000).traffic);
     assert_eq!(complete[0].outcome, Outcome::Inactive);
 }
+
+#[test]
+fn disabling_the_adc_clock_drops_timer_edges_without_replaying_them_on_enable() {
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 8);
+    write(&mut m, PIT - 256, 0, 0);
+    write(&mut m, PIT + 32, 9, 0);
+    write(&mut m, PIT + 40, 1, 0);
+    write(&mut m, ADC, 0, 0);
+    write(&mut m, ADC + 0xa8, 1, 0);
+    write(&mut m, ADC, (1 << 27) | (1 << 26), 0);
+    m.write(PCTL + 32, Byte, 1, 23).unwrap();
+    enter(&mut m, 23);
+    m.advance(24);
+    assert_eq!(m.peripheral_active(32), Some(false));
+    // Timer edges at 40, 80 and 120 all precede the enable boundary.
+    // Intentionally let the host advance cross the transition in one call.
+    write(&mut m, ME + 0x84, 8, 123);
+    enter(&mut m, 123);
+    m.advance(124);
+    assert_eq!(m.peripheral_active(32), Some(true));
+    assert_eq!(m.peek(PIT + 44, Word), Some(1));
+    assert_eq!(m.peek(ADC + 4, Word), Some(0));
+    assert_eq!(m.deadline(), 160);
+    m.advance(160);
+    assert_eq!(m.peek(ADC + 4, Word), Some((1 << 24) | (32 << 9) | 4));
+    m.advance(264);
+    assert_eq!(m.peek(ADC + 0x180, Word), Some(1 << 19));
+}

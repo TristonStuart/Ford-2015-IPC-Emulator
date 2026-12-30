@@ -36,6 +36,14 @@ The [registers](../packages/mpc5606s/src/adc.rs) and [sequencer](../packages/mpc
 
 The [sequence tests](../packages/mpc5606s/tests/adc_sequences.rs) exercise preemption, aborts, pending starts, delays, result tags, interrupts and DMA. These are nominal device rules. [1M25V errata](https://www.nxp.com/docs/en/errata/MPC5606S1M25V.pdf#page=2) list exceptional abort and queue behavior in ERR004168, ERR003010 and ERR005569. The board revision is unknown. Those defects are outside this model.
 
+## Timer starts
+
+PIT channel 2 can start a programmed normal chain without raising a timer interrupt. TRGEN enables the input. In edge mode, EDGE selects the rising or falling transition. The program can keep scanning after one edge by setting MODE. Clearing MODE ends the scan after the current chain. In level mode, the requested level and NSTART must both be present.
+
+This is an explicit choice between contradictory descriptions. [Device features §5.1.1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=123) specifies PIT channel 2 and normal conversions. [Figure 5-1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=124) labels PIT3 and includes injected triggers. The [selected route](../packages/mpc5606s/src/adc.rs) follows the device-specific feature list. [2M25V e3194](https://www.nxp.com/docs/en/errata/MPC5606S2M25V.pdf#page=2) also documents a trigger failure with unequal clocks. The model uses SYSCLK for the ADC bus, and the internal sampling divider is separate.
+
+The [scheduler](../packages/mpc5606s/src/scheduler.rs) first presents each timer expiration to the DMA mux, then completes ADC work due on the same tick, then evaluates the trigger input. A simultaneous result therefore waits for the next periodic DMA grant. Previously elapsed pulses are resolved before a new clock policy applies. [ADC-10 and ADC-11](restrictions.md) record the unresolved routing and pulse timing. [Sequence](../packages/mpc5606s/tests/adc_sequences.rs) and [clock-gate tests](../packages/mpc5606s/tests/gates.rs) compare order and timing.
+
 ## Analog watchdogs
 
 The [four comparators](../packages/mpc5606s/src/adc.rs) are optional functions of the ADC. An analog watchdog raises a peripheral interrupt. It does not directly reset the controller or switch on a warning light. The program chooses what to monitor and how to respond.

@@ -31,6 +31,12 @@ const AVAILABLE: u64 = INTERNAL as u64 | ((EXTERNAL as u64) << 32);
 const OVERWRITE: u32 = 1 << 31;
 const LEFT: u32 = 1 << 30;
 const SCAN: u32 = 1 << 29;
+const LEVEL: u32 = 1 << 28;
+const TRIGGER: u32 = 1 << 27;
+const HIGH: u32 = 1 << 26;
+// [ASSUMPTION ADC-10] Prefer device-specific §5.1.1 to figure 5-1,
+// which instead labels PIT3. This routes only normal conversions.
+pub(super) const TRIGGER_TIMER: usize = 2;
 const START: u32 = 1 << 24;
 const JABORT: u32 = 1 << 23; // MSR only
 const JSTART: u32 = 1 << 20;
@@ -87,6 +93,9 @@ pub(super) struct Adc {
     // Keep the interrupted normal channel selected until it actually converts.
     normal: u64,
     injected: u64,
+    edge_scan: bool,
+    // Pulse release is in system periods, outside the converter gate.
+    pub(super) fall_due: u64,
     dma: u64,
     phase: Phase,
     pub due: u64,
@@ -97,6 +106,8 @@ impl Default for Adc {
             inputs: [0; 40],
             normal: 0,
             injected: 0,
+            edge_scan: false,
+            fall_due: u64::MAX,
             dma: 0,
             phase: Phase::Idle,
             due: u64::MAX,
@@ -185,7 +196,7 @@ impl Adc {
         v: u32,
         now: u64,
     ) -> bool {
-        // [UNIMPLEMENTED ADC-03] Hardware triggers, reserved channel
+        // [UNIMPLEMENTED ADC-03] Injected triggers, reserved channel
         // selections, active mask changes and invalid timing go through
         // the coverage handler. No guest values are synthesized there in Strict.
         let available = if a & 4 == 0 { INTERNAL } else { EXTERNAL };

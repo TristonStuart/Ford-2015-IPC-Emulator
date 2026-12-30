@@ -26,6 +26,7 @@ impl Peripherals {
             .min(g[gates::GAUGE].due(self.motors.deadline().min(self.stepper.deadline())))
             .min(g[gates::SEGMENT].due(self.lcd.next))
             .min(g[gates::ADC].due(self.adc.due))
+            .min(self.adc.fall_due)
             .min(g[gates::SOUND].due(self.sound.deadline()));
         let sys = self
             .spi
@@ -119,6 +120,62 @@ impl Peripherals {
             traffic,
         }
     }
+    // [MODEL ADC-11] Settle the timer outputs, the completing converter,
+    // then external ADC input transitions at a common system boundary.
+    // An earlier timer pulse cannot borrow a later DMA request.
+    fn timers_and_adc(&mut self, sysclk: u64) {
+        let pit = self.gates[gates::PIT_CLOCK];
+        let adc = self.gates[gates::ADC];
+        let listening = adc.enabled && self.adc.listens_to_pit(&self.r);
+        loop {
+            let rise = if listening {
+                pit.due(self.timers.channel_deadline(adc::TRIGGER_TIMER))
+            } else {
+                u64::MAX
+            };
+            let conversion = adc.due(self.adc.due);
+            let fall = self.adc.fall_due;
+            let at = sysclk.min(rise).min(fall).min(conversion);
+            if at == u64::MAX {
+                break;
+            }
+            if pit.enabled && self.timers.next() <= pit.at(at) {
+                for (n, pulse) in self
+                    .timers
+                    .advance(&mut self.r, &mut self.irq, pit.at(at))
+                    .into_iter()
+                    .enumerate()
+                {
+                    if pulse != u64::MAX {
+                        self.dma.trigger(&mut self.r, n as u32, pit.due(pulse));
+                    }
+                }
+            }
+            // [MODEL ADC-04] A host advance can cross several ADC edges.
+            // Arbitrate at completion, even when the first edge sampled.
+            if at == conversion {
+                self.adc.tick(&mut self.r, &mut self.irq);
+                self.sync_adc_dma(at);
+            }
+            if at == fall {
+                self.adc.trigger(
+                    &mut self.r,
+                    &mut self.irq,
+                    false,
+                    at,
+                    adc.enabled.then(|| adc.at(at)),
+                );
+            }
+            if at == rise {
+                self.adc
+                    .trigger(&mut self.r, &mut self.irq, true, at, Some(adc.at(at)));
+            }
+            if at == sysclk {
+                break;
+            }
+        }
+    }
+
     pub fn advance(&mut self, time: u64) -> Tick {
         if self.in_standby() {
             return self.low_power(time, Vec::new());
@@ -150,9 +207,11 @@ impl Peripherals {
                 frame_due |= self.display.advance(&mut self.r, &mut self.irq, at);
             }
             if at == clock {
-                // Settle wire events that predate a change of controller
-                // clocks. The clock transition wins a tie at this tick.
+                // Settle wire, timer and converter edges under the old
+                // clock policy. Otherwise a new gate can receive pulses
+                // from before it opened. The transition wins an exact tie.
                 if at != 0 {
+                    self.timers_and_adc(self.clocks.domain.at(at - 1));
                     self.advance_links(at - 1, &mut traffic)
                 }
                 let before = self.clocks.transitions;
@@ -218,34 +277,13 @@ impl Peripherals {
                 self.sync_i2c(i, due);
             }
         }
-        let pit = self.gates[gates::PIT_CLOCK];
-        if pit.enabled && self.timers.next() <= pit.at(sysclk) {
-            for (n, pulse) in self
-                .timers
-                .advance(&mut self.r, &mut self.irq, pit.at(sysclk))
-                .into_iter()
-                .enumerate()
-            {
-                if pulse != u64::MAX {
-                    self.dma.trigger(&mut self.r, n as u32, pit.due(pulse));
-                }
-            }
-        }
+        self.timers_and_adc(sysclk);
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
         self.lcd.advance(
             &mut self.r,
             &mut self.irq,
             self.gates[gates::SEGMENT].at(sysclk),
         );
-        let adc = self.gates[gates::ADC];
-        // [MODEL ADC-04] A host advance can cross several ADC edges.
-        // Arbitrate from the edge that asserted the request, even when
-        // the first edge in this interval only sampled the input.
-        while adc.enabled && self.adc.due != u64::MAX && self.adc.due <= adc.at(sysclk) {
-            let at = adc.due(self.adc.due);
-            self.adc.tick(&mut self.r, &mut self.irq);
-            self.sync_adc_dma(at);
-        }
         let gauge = self.gates[gates::GAUGE].at(sysclk);
         self.stepper.advance(&mut self.r, &mut self.irq, gauge);
         self.motors.advance(&mut self.r, &mut self.irq, gauge);

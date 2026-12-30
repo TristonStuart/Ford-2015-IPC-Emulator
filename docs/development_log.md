@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · PIT-driven ADC and clock boundary ordering
+
+Added [normal conversions started by PIT](sensors.md#timer-starts), with a provisional channel choice and pulse width. The scheduler accounts for the conversion already in flight, the timer and periodic DMA grants at their respective boundaries. A failing [clock gate test](../packages/mpc5606s/tests/gates.rs) exposed an old pulse entering the ADC after its clock was re-enabled. Work before a mode transition now runs under the old device gates.
+
+420 workspace tests passed. Twelve comparisons using six PIT periods and both edge polarities matched fine and coarse host steps. The timing tests also checked low and high levels, continuous scans, a pulse coincident with a conversion result, channels 2 and 3 and the clock-off interval. The original AJ/RH comparisons matched all five reference screens and CAN and PWM reports. Synthetic tests exercise the new trigger route. There is no physical confirmation of the wiring.
+
 ## 2026-12-30 · Peripheral inspection on a single step
 
 [Processor → Devices](debugger.md#device-registers) and [session device fields](session.md#device-snapshots) now observe the same 114 values across six groups. A pin is held by the open inspector. CSV retains both ticks and PCs, even when a model reset consumes zero time. The [strict reference script](../example_assets/scenarios/first-reset.ipc) checks clock gates and RGM state on either side of one issued instruction.

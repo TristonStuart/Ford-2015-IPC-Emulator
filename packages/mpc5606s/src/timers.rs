@@ -34,6 +34,9 @@ fn sync(r: &Registers, irq: &mut Interrupts, i: usize) {
     }
 }
 impl Timers {
+    pub(crate) fn channel_deadline(&self, channel: usize) -> u64 {
+        self.due[channel]
+    }
     pub(crate) fn next(&self) -> u64 {
         *self.due.iter().min().unwrap()
     }

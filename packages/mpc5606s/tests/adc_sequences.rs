@@ -261,3 +261,137 @@ fn injected_external_result_signals_dma_watchdog_and_channel_interrupt_independe
     assert_eq!(m.peek(HRS, Word), Some(0));
     assert_eq!(m.peek(CEOC2, Word), Some(128));
 }
+
+const PIT: u32 = 0xc3ff0000;
+const TRIGGER: u32 = 1 << 27;
+const HIGH: u32 = 1 << 26;
+const LEVEL: u32 = 1 << 28;
+fn start_timer(m: &mut Peripherals, index: u32, periods: u32) {
+    let base = PIT + 0x100 + 16 * index;
+    m.write(PIT, Word, 0, 0).unwrap();
+    m.write(base, Word, periods - 1, 0).unwrap();
+    // Trigger without enabling a PIT interrupt.
+    m.write(base + 8, Word, 1, 0).unwrap();
+}
+
+#[test]
+fn only_pit_two_is_routed_and_edges_are_one_system_period_apart() {
+    for (edge, start) in [(HIGH, 40), (0, 44)] {
+        let mut m = board(1, 0);
+        m.drive_analog(32, 777);
+        m.write(MCR, Word, TRIGGER | edge | START, 0).unwrap();
+        assert_eq!(m.peek(MCR, Word), Some(TRIGGER | edge));
+        start_timer(&mut m, 3, 4);
+        start_timer(&mut m, 2, 10);
+        m.advance(39);
+        assert_eq!(m.peek(PIT + 0x13c, Word), Some(1));
+        assert_eq!(m.peek(MSR, Word), Some(0));
+        m.advance(40);
+        assert_eq!(m.peek(PIT + 0x12c, Word), Some(1));
+        assert_eq!(m.deadline(), 44);
+        if edge == 0 {
+            assert_eq!(m.peek(MSR, Word), Some(0));
+        }
+        m.advance(start);
+        assert_eq!(m.peek(MSR, Word), Some(START | 32 << 9 | 4));
+        m.advance(start + 103);
+        assert_eq!(m.peek(DATA, Word), Some(0));
+        m.advance(start + 104);
+        assert_eq!(m.peek(DATA, Word), Some(VALID | 777));
+        assert_eq!(m.peek(MSR, Word), Some(0));
+        // Subsequent expirations still trigger with TIF set. Pulses that
+        // arrived during conversion did not enqueue another chain.
+        m.advance(start + 120);
+        assert_eq!(m.peek(MSR, Word), Some(START | 32 << 9 | 4));
+    }
+}
+
+#[test]
+fn level_mode_needs_a_start_request_and_the_selected_signal_level() {
+    let mut m = board(1, 0);
+    let high = LEVEL | TRIGGER | HIGH;
+    m.write(MCR, Word, high, 0).unwrap();
+    start_timer(&mut m, 2, 10);
+    m.advance(40);
+    assert_eq!(m.peek(MSR, Word), Some(0));
+    m.advance(44);
+    m.write(MCR, Word, high | START, 44).unwrap();
+    assert_eq!(m.peek(MSR, Word), Some(0));
+    m.advance(80);
+    assert_eq!(m.peek(MSR, Word), Some(START | 32 << 9 | 4));
+    m.advance(200);
+    assert_eq!(m.peek(MSR, Word), Some(0));
+    // The timer output is high at 200. Request the low level.
+    m.write(MCR, Word, LEVEL | TRIGGER | START, 200).unwrap();
+    assert_eq!(m.peek(MSR, Word), Some(0));
+    m.advance(204);
+    assert_eq!(m.peek(MSR, Word), Some(START | 32 << 9 | 4));
+}
+
+#[test]
+fn an_edge_starts_a_continuous_scan_until_mode_is_cleared() {
+    let mut m = board(1, 0);
+    m.write(MCR, Word, TRIGGER | HIGH | SCAN, 0).unwrap();
+    start_timer(&mut m, 2, 10);
+    m.advance(40);
+    m.write(PIT + 0x128, Word, 0, 40).unwrap();
+    assert_eq!(m.peek(MCR, Word), Some(TRIGGER | HIGH | SCAN));
+    m.advance(144);
+    assert_eq!(m.read(DATA, Word, 144).unwrap(), VALID);
+    m.drive_analog(32, 253);
+    m.advance(164);
+    m.write(MCR, Word, TRIGGER | HIGH, 164).unwrap();
+    m.advance(248);
+    assert_eq!(m.peek(DATA, Word), Some(VALID | 253));
+    assert_eq!(m.peek(MSR, Word), Some(0));
+    assert_eq!(m.deadline(), u64::MAX);
+}
+
+#[test]
+fn pit_and_adc_phases_are_independent_of_host_step_size() {
+    for edge in [0, HIGH] {
+        for period in [1, 4, 10, 26, 52, 93] {
+            let mut m = board(3, 0);
+            m.write(MCR, Word, TRIGGER | edge | (1 << 31), 0).unwrap();
+            start_timer(&mut m, 2, period);
+            let mut bulk = m.clone();
+            for t in 1..=1369 {
+                m.advance(t);
+            }
+            bulk.advance(1369);
+            for a in [MSR, MCR, ISR, CEOC1, DATA, DATA + 4, PIT + 0x12c] {
+                assert_eq!(
+                    m.peek(a, Word),
+                    bulk.peek(a, Word),
+                    "period {period} address {a:#x}"
+                );
+            }
+            assert_eq!(m.deadline(), bulk.deadline(), "period {period}");
+        }
+    }
+}
+
+#[test]
+fn a_timer_can_trigger_a_conversion_and_gate_dma_for_the_previous_result() {
+    let mut m = board(1, 0);
+    m.drive_analog(32, 446);
+    m.write(MCR + 0x40, Word, 3, 0).unwrap();
+    m.write(MCR + 0x48, Word, 1, 0).unwrap();
+    m.write(DMAMUX + 2, Byte, 0xc0 | 51, 0).unwrap();
+    m.write(MCR, Word, TRIGGER | HIGH, 0).unwrap();
+    start_timer(&mut m, 2, 26);
+    let mut bulk = m.clone();
+    // 104 requests a sample, 208 coincides with the result. DMA
+    // samples the old request line, then the next conversion starts.
+    m.advance(104);
+    m.advance(208);
+    assert_eq!(m.peek(DATA, Word), Some(VALID | 446));
+    assert_eq!(m.peek(HRS, Word), Some(0));
+    m.advance(312);
+    bulk.advance(312);
+    for target in [&mut m, &mut bulk] {
+        assert_eq!(target.peek(HRS, Word), Some(4));
+        assert_eq!(target.read(DATA, Word, 312).unwrap(), VALID | 446);
+        assert_eq!(target.peek(HRS, Word), Some(0));
+    }
+}
