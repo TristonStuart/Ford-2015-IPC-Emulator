@@ -23,7 +23,7 @@ These files contain inputs and checks only. They do not contain the program unde
 | Script | Inputs | What it checks |
 | --- | --- | --- |
 | [lcd](../example_assets/scenarios/lcd.ipc) | None | First scan, bus traffic, EEPROM and pixels after restore |
-| [first-reset](../example_assets/scenarios/first-reset.ipc) | PBL, AJ EXE, RH DATA, logical EEPROM, Strict | Current absent-channel hypothesis and fault address |
+| [first-reset](../example_assets/scenarios/first-reset.ipc) | PBL, AJ EXE, RH DATA, logical EEPROM, Strict | Store operands, error enables, checkstop, restart address and retirement across the [disputed write](emios.md#reproduce-the-failing-store) |
 | [gauges](../example_assets/scenarios/gauges.ipc) | AJ/RH, Unused slots | Wheel input, a pressure change, comparison after restore and supply-dependent display behavior |
 | [lighting](../example_assets/scenarios/lighting.ipc) | Same with LED drivers, initial Purple selection | Color change, chip writes, independently driven white channels and dimmer |
 | [can-ack](../example_assets/scenarios/can-ack.ipc) | AJ/RH, Unused slots | Isolated CAN1 transmit, error counter, restored peer and deterministic retry |

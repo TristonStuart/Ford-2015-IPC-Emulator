@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · First disputed write across timing profiles
+
+The [reset case](../example_assets/scenarios/first-reset.ipc) now records the issuing state and checks a single attempted instruction through checkstop and reset. All three timing profiles passed 21 assertions each. The [observations and errata review](emios.md#reproduce-the-failing-store) narrow the disagreement to the response at the peripheral boundary. No change to the register-map experiments or guest exceptions. A real device or equivalent independent trace is still needed.
+
 ## 2026-12-30 · External graphics chip and transmit FIFO
 
 Added the independently reusable [serial_nor package](../packages/serial_nor/src/lib.rs). The [QuadSPI transmit engine](../packages/mpc5606s/src/quadspi/tx.rs) now separates a completed serial transaction from an external array pulse. A chip-select edge can leave a change pending through a controller reset. An incomplete transfer or starved FIFO leaves the page uncommitted in this model. NOR-01 through NOR-04 record the assumed part behavior. Device identity, exact timing and the effect of removing supply remain unverified.

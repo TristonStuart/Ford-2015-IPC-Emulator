@@ -1,10 +1,33 @@
 # Observe the current AJ strict transfer-error hypothesis.
 history 12
-break reset
+# Verify the guest reached this point with machine checks and external
+# interrupts disabled. The PC is a debugger target only.
+break 0x884ee
 step 2000000
+capture issue
+expect stopped == 0x000884ee
+expect pc == 0x884ee
+expect msr == 0
+expect hid0 == 0
+expect hid1 == 0
+expect r6 == 0xc3fa0020
+expect r7 == 0
+expect hz == 64000000
+expect resets == 0
+expect stops == 0
+expect assumed == 0
+
+# One attempted store. The issuing PC and the restart PC are distinct.
+break reset
+step 1
 capture restart
 expect stopped == reset
 expect reset == Checkstop
+expect resets == 1
+expect stopPC == 0x884ee
+expect pc == 8
+expect tick == @issue
+expect ops == @issue
 expect stops == 1
 expect stopAddress == 0xc3fa0020
 expect assumed == 0

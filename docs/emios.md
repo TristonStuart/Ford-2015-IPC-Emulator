@@ -25,6 +25,29 @@ The [Unused slots experiment](board_profiles.md) accepts only regular absent-reg
 
 The [run policy observations](clocks.md#startup-evidence) show both timer clocks enabled before the contested operation. A disabled clock does not account for this behavior in the selected model. [PXD10RM §28.2.1.1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=991) describes a hard-wired bridge without buffered peripheral writes. The current model therefore has no posted-write queue that could be used to explain away the error. This still leaves the actual chip revision, bridge termination and the presence of individual registers to verify.
 
+### Reproduce the failing store
+
+Use PBL reset, the AJ executable, RH graphics and the logical EEPROM with Strict and the normal virtual vehicle. The [first-reset case](../example_assets/scenarios/first-reset.ipc) observes the instruction before execution, then allows one slot. There is no address test in the CPU or in the device response. This is a revision-specific debugger test.
+
+```sh
+for timing in fixed core board
+do
+    target/release/full_emulator --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --timing "$timing" --scenario example_assets/scenarios/first-reset.ipc
+done
+```
+
+| Timing | 64 MHz reference tick before the access | Retired instructions |
+| --- | ---: | ---: |
+| Fixed | 3,463,904 | 635,791 |
+| Core | 2,644,547 | 1,558,060 |
+| Board | 2,682,316 | 1,198,611 |
+
+Each run stopped at `0x884EE` with `r6 = 0xC3FA0020`, `r7 = 0`, and zero in MSR, HID0 and HID1. The instruction attempts to store r7 through r6. The register contents matter here. In particular, MSR enables neither external interrupts nor machine checks. Given a precise error response, [e200z0RM §5.7.2.2](https://www.elektronikjk.com/elementy_czynne/IC/E200Z0.pdf#page=94) predicts a checkstop. Each run resumed at `0x8` without retiring the store. The model charges no reset delay. Its immediate restart is visible in the tick comparison.
+
+A second observation used `peripheral_active` and passive `Board::peek` at these boundaries. Both PCTL gates (72 and 73) were open. MCR, GFLAG, OUDIS and UCDIS all read zero on both banks. The counters have yet to start. [RGM_FERD](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=1102) was zero, so checkstop reset was enabled. The functional reset status changed from `0x0000` to `0x0008`. The destructive status remained `0x8000`. These peripheral values were checked separately from the scenario.
+
+I found no entry changing the absent-channel response in the published [1M25V revision 7](https://www.nxp.com/docs/en/errata/MPC5606S1M25V.pdf#page=2) or [2M25V revision 2](https://www.nxp.com/docs/en/errata/MPC5606S2M25V.pdf) errata. Issues involving PWM reload, rollover and pin flags do not establish a different bus response. Neither the physical mask nor the response at this address is known. This leaves the decision between Strict and [Unused slots](board_profiles.md) independent of the timing choice.
+
 ## Shutdown writes
 
 A buffered period write updates B2. B1 remains the active period until a transfer at the appropriate boundary. See [table 9-13](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=243) and [OPWFMB timing](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=261). A zero or one in active B1 has unpredictable behavior. An invalid initial period stops as unsupported. If an invalid shadow value is actually loaded later, the model stops the affected counter at its previous level and reports it through `invalid_pwm_reloads()`, the CLI and `invalidPWM` in a session. That is the model choice EMIOS-06.
