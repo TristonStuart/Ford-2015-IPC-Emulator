@@ -1,0 +1,17 @@
+[package]
+name = "full_emulator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+images = { path = "../packages/images" }
+ipc_core = { path = "../packages/ipc_core" }
+debugger = { path = "../packages/debugger" }
+vehicle = { path = "../packages/vehicle" }
+display = { path = "../packages/display" }

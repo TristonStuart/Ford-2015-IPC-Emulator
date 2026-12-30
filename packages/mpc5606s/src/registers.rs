@@ -1,0 +1,50 @@
+use e200::Width;
+
+pub(crate) const INTC: u32 = 0xfff48000;
+pub(crate) const DCU: u32 = 0xffe7c000;
+pub(crate) const PIT: u32 = 0xc3ff0100;
+pub(crate) const DMA: u32 = 0xfff44000;
+pub(crate) const TCD: u32 = DMA + 0x1000;
+pub(crate) const STM: u32 = 0xfff3c000;
+pub(crate) const ME: u32 = 0xc3fdc000;
+pub(crate) const CGM: u32 = 0xc3fe0000;
+
+pub(crate) struct Registers(Box<[u8]>);
+impl Registers {
+    pub(crate) fn cold() -> Self {
+        let mut r = Self(vec![0; 0x280000].into());
+        r.set(CGM + 0x4002, Width::Byte, 0x80);
+        r.put(ME, 0x30000030);
+        r.put(DCU + 0x1f0, u32::MAX);
+        r
+    }
+    fn index(addr: u32) -> usize {
+        if addr >= 0xffe00000 {
+            (addr - 0xffe00000) as usize
+        } else {
+            (addr - 0xc3f80000) as usize + 0x200000
+        }
+    }
+    pub(crate) fn read(&self, a: u32, w: Width) -> u32 {
+        let i = Self::index(a);
+        match w {
+            Width::Byte => u32::from(self.0[i]),
+            Width::Half => u16::from_be_bytes([self.0[i], self.0[i + 1]]) as u32,
+            Width::Word => u32::from_be_bytes(self.0[i..i + 4].try_into().unwrap()),
+        }
+    }
+    pub(crate) fn set(&mut self, a: u32, w: Width, v: u32) {
+        let i = Self::index(a);
+        let n = w as usize;
+        self.0[i..i + n].copy_from_slice(&v.to_be_bytes()[4 - n..]);
+    }
+    pub(crate) fn word(&self, a: u32) -> u32 {
+        self.read(a, Width::Word)
+    }
+    pub(crate) fn half(&self, a: u32) -> u32 {
+        self.read(a, Width::Half)
+    }
+    pub(crate) fn put(&mut self, a: u32, v: u32) {
+        self.set(a, Width::Word, v)
+    }
+}

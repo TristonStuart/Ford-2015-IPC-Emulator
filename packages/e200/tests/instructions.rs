@@ -1,0 +1,145 @@
+use e200::{Access, Bus, BusFault, FaultKind, Processor, Registers, StepError, Width};
+
+struct Ram([u8; 64]);
+impl Ram {
+    fn at(&self, address: u32, width: Width, access: Access) -> Result<usize, BusFault> {
+        let start = address as usize;
+        if start <= 64 - width as usize {
+            Ok(start)
+        } else {
+            Err(BusFault {
+                address,
+                width,
+                access,
+                kind: FaultKind::Unmapped,
+            })
+        }
+    }
+}
+impl Bus for Ram {
+    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+        let i = self.at(a, Width::Half, Access::Fetch)?;
+        Ok(u16::from_be_bytes([self.0[i], self.0[i + 1]]))
+    }
+    fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
+        let i = self.at(a, w, Access::Read)?;
+        Ok(self.0[i..i + w as usize]
+            .iter()
+            .fold(0u32, |v, &byte| v << 8 | u32::from(byte)))
+    }
+    fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
+        let i = self.at(a, w, Access::Write)?;
+        self.0[i..i + w as usize].copy_from_slice(&v.to_be_bytes()[4 - w as usize..]);
+        Ok(())
+    }
+}
+fn run(cpu: &mut Processor, word: u32) {
+    let mut mem = Ram([0; 64]);
+    let w = if word > 65535 {
+        Width::Word
+    } else {
+        Width::Half
+    };
+    mem.write(cpu.regs.pc, w, word).unwrap();
+    cpu.step(&mut mem).unwrap();
+}
+#[test]
+fn mixed_width_and_relative_branch() {
+    let mut m = Ram([0; 64]);
+    m.write(8, Width::Half, 0x48f3).unwrap(); // se_li r3,15
+    m.write(10, Width::Word, 0x1c83ffff).unwrap(); // e_add16i r4,r3,-1
+    m.write(14, Width::Half, 0xe8fd).unwrap(); // back six bytes
+    let mut cpu = Processor::new(8);
+    for _ in 0..3 {
+        cpu.step(&mut m).unwrap()
+    }
+    assert_eq!((cpu.regs.gpr[3], cpu.regs.gpr[4], cpu.regs.pc), (15, 14, 8));
+}
+#[test]
+fn signed_shift_preserves_xer_and_records_lost_bits() {
+    let mut cpu = Processor::new(0);
+    cpu.regs.xer = 0x80000000;
+    cpu.regs.gpr[3] = (-5i32) as u32;
+    run(&mut cpu, 0x6a13);
+    assert_eq!(cpu.regs.gpr[3], (-3i32) as u32);
+    assert_eq!(cpu.regs.xer, 0xa0000000);
+    run(&mut cpu, 0x2a03);
+    assert_eq!(cpu.regs.cr >> 28, 9);
+}
+#[test]
+fn high_register_bank_and_zero_mask() {
+    let mut cpu = Processor::new(0);
+    run(&mut cpu, 0x2c0f); // low mask size zero means 32 bits
+    assert_eq!(cpu.regs.gpr[31], u32::MAX);
+    run(&mut cpu, 0x200f);
+    assert_eq!(cpu.regs.gpr[31], 0);
+    run(&mut cpu, 0x660f);
+    assert_eq!(cpu.regs.cr >> 28, 2);
+}
+#[test]
+fn indexed_byte_store_and_load_word_use_big_endian() {
+    let mut cpu = Processor::new(0);
+    let mut ram = Ram([0; 64]);
+    ram.write(0, Width::Word, 0x7c6429ae).unwrap(); // stbx r3,r4,r5
+    ram.write(4, Width::Word, 0x50c00020).unwrap(); // e_lwz r6,32(0)
+    cpu.regs.gpr[0] = 999;
+    cpu.regs.gpr[3] = 0xabc;
+    cpu.regs.gpr[4] = 32;
+    cpu.regs.gpr[5] = 1;
+    cpu.step(&mut ram).unwrap();
+    cpu.step(&mut ram).unwrap();
+    assert_eq!(cpu.regs.gpr[6], 0x00bc0000);
+}
+#[test]
+fn lr_branch_captures_old_target_before_link() {
+    let mut cpu = Processor::new(4);
+    cpu.regs.lr = 27;
+    run(&mut cpu, 5);
+    assert_eq!((cpu.regs.pc, cpu.regs.lr), (26, 6));
+}
+#[test]
+fn failed_update_load_does_not_retire_or_modify_base() {
+    let mut cpu = Processor::new(0);
+    let mut m = Ram([0; 64]);
+    m.write(0, Width::Word, 0x18640204).unwrap();
+    cpu.regs.gpr[4] = 60;
+    assert!(matches!(
+        cpu.step(&mut m),
+        Err(StepError::Bus(BusFault { address: 64, .. }))
+    ));
+    assert_eq!((cpu.regs.pc, cpu.regs.gpr[4], cpu.retired), (0, 60, 0));
+}
+#[test]
+fn unsupported_word_and_truncated_fetch_stop_at_instruction() {
+    let mut cpu = Processor::new(62);
+    let mut m = Ram([0; 64]);
+    assert!(matches!(
+        cpu.step(&mut m),
+        Err(StepError::UnknownInstruction { bytes: 2, .. })
+    ));
+    m.write(62, Width::Half, 0x1800).unwrap();
+    assert!(matches!(
+        cpu.step(&mut m),
+        Err(StepError::Bus(BusFault {
+            address: 64,
+            access: Access::Fetch,
+            ..
+        }))
+    ));
+    assert_eq!(cpu.regs.pc, 62);
+    assert_eq!(cpu.retired, 0);
+}
+#[test]
+fn interrupt_entry_and_rfi_restore_state() {
+    let mut cpu = Processor::new(14);
+    cpu.regs.msr = Registers::EXTERNAL_ENABLE;
+    cpu.external_interrupt(7);
+    assert_eq!(cpu.regs.pc, 0x81c);
+    assert_eq!(cpu.regs.msr, 0);
+    let mut m = Ram([0; 64]);
+    m.write(0, Width::Half, 8).unwrap();
+    cpu.regs.pc = 0;
+    cpu.step(&mut m).unwrap();
+    assert_eq!(cpu.regs.pc, 14);
+    assert_eq!(cpu.regs.msr, Registers::EXTERNAL_ENABLE);
+}

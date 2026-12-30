@@ -1,0 +1,88 @@
+use e200::{Access, FaultKind, Width};
+use images::{Boot, ImageSet, PBL_SIZE, Slot};
+use ipc_core::{Coverage, ExecutionError, Machine};
+
+fn program(ops: &[u32], pc: u32) -> ImageSet {
+    let mut pbl = vec![0xff; PBL_SIZE];
+    pbl[..4].copy_from_slice(&0x005a005au32.to_be_bytes());
+    pbl[4..8].copy_from_slice(&pc.to_be_bytes());
+    for (off, n) in ops.iter().enumerate() {
+        let start = 8 + off * 4;
+        pbl[start..start + 4].copy_from_slice(&n.to_be_bytes())
+    }
+    let mut s = ImageSet::default();
+    s.put(Slot::Pbl, &pbl).unwrap();
+    s
+}
+fn literal(r: u32, value: u32) -> [u32; 2] {
+    let encode = |n: u32| (n >> 11 & 31) << 16 | n & 2047;
+    [
+        0x7000e000 | (r << 21) | encode(value >> 16),
+        0x7000c000 | (r << 21) | encode(value),
+    ]
+}
+
+#[test]
+fn bad_reset_vector_is_an_observation_and_never_selects_the_exe() {
+    let s = program(&[], 0x80000001);
+    let mut m = Machine::new(&s, Boot::Reset, Coverage::Strict).unwrap();
+    let Err(ExecutionError::Bus(f)) = m.step() else {
+        panic!("expected guest fetch to stop")
+    };
+    assert_eq!(
+        (f.access, f.kind, f.address),
+        (Access::Fetch, FaultKind::Alignment, 0x80000001)
+    );
+    assert_eq!(m.retired(), 0);
+}
+#[test]
+fn looping_boot_code_and_black_lcd_continue_to_budget() {
+    let mut m = Machine::new(&program(&[0xe8000000], 8), Boot::Reset, Coverage::Strict).unwrap();
+    m.run(12345).unwrap();
+    assert_eq!((m.retired(), m.regs().pc, m.scans()), (12345, 8, 0));
+    m.run(1500).unwrap();
+    assert_eq!(m.retired(), 13845);
+}
+#[test]
+fn strict_stops_while_compatibility_counts_storage_fallback() {
+    let mut words = literal(3, 0xc3fff000).to_vec();
+    words.extend([0x50830000, 0xe8000000]);
+    let input = program(&words, 8);
+    let mut strict = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    let Err(ExecutionError::Bus(f)) = strict.run(6) else {
+        panic!("unknown register must stop")
+    };
+    assert_eq!(f.kind, FaultKind::UnsupportedRegister);
+    assert_eq!(strict.retired(), 2);
+    let mut compat = Machine::new(&input, Boot::Reset, Coverage::Compatibility).unwrap();
+    compat.run(6).unwrap();
+    assert_eq!(compat.board().peripherals().unmodeled[&0xc3fff000].reads, 1);
+    assert_eq!(compat.retired(), 6);
+}
+#[test]
+fn guest_requested_reset_reenters_vector_and_preserves_only_standby_ram() {
+    let mut ops = literal(3, 0x40000000).to_vec();
+    ops.extend(literal(4, 123));
+    ops.extend([0x54830000, 0x54832000]);
+    ops.extend(literal(3, 0xc3fdc000));
+    ops.extend(literal(4, 0xa50f));
+    ops.push(0x54830004);
+    let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
+    m.run(ops.len() as u64).unwrap();
+    assert_eq!((m.resets(), m.regs().pc, m.regs().gpr[3]), (1, 8, 0));
+    assert_eq!(m.board().peek(0x40000000, Width::Word), Some(123));
+    assert_eq!(m.board().peek(0x40002000, Width::Word), Some(0));
+    m.run(ops.len() as u64).unwrap();
+    assert_eq!(m.resets(), 2);
+    assert_eq!(m.last_reset().unwrap().1, ipc_core::ResetCause::Software);
+}
+#[test]
+fn executes_code_written_to_ram_by_guest() {
+    let mut ops = literal(3, 0x40000000).to_vec();
+    ops.extend(literal(4, 0x4814e800)); // load r4 with 1 then branch to self
+    ops.extend([0x54830000, 0x00930004]); // store, se_mtlr r3, se_blr
+    let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();
+    m.run(10).unwrap();
+    assert_eq!(m.regs().pc, 0x40000002);
+    assert_eq!(m.regs().gpr[4], 1);
+}

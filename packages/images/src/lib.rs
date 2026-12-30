@@ -1,0 +1,11 @@
+//! Explicit image slots with exact lengths. All input buffers remain caller owned.
+mod image_set;
+pub use image_set::{
+    Boot, CHIP_SIZE, DATA_FLASH_SIZE, DATA_SIZE, Encoding, ImageError, ImageSet, PBL_SIZE,
+    PROGRAM_SIZE, Slot,
+};
+mod compression;
+mod forscan;
+mod vbf;
+pub use forscan::as_built;
+pub use vbf::{MAX_BYTES, crc32, decode_vbf};

@@ -1,0 +1,123 @@
+pub const PROGRAM_SIZE: usize = 0x10_0000;
+pub const PBL_SIZE: usize = 0x8000;
+pub const DATA_SIZE: usize = 0x100_0000;
+pub const DATA_FLASH_SIZE: usize = 65536;
+pub const CHIP_SIZE: usize = 2048;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Encoding {
+    Physical,
+    Logical,
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Boot {
+    Reset,
+    Application,
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Slot {
+    Pbl,
+    Application,
+    Graphics,
+    DataFlash,
+    Eeprom(Encoding),
+}
+impl Slot {
+    pub const fn capacity(self) -> usize {
+        match self {
+            Self::Pbl => PBL_SIZE,
+            Self::Application => PROGRAM_SIZE - PBL_SIZE,
+            Self::Graphics => DATA_SIZE,
+            Self::DataFlash => DATA_FLASH_SIZE,
+            Self::Eeprom(_) => CHIP_SIZE,
+        }
+    }
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Pbl => 0,
+            Self::Application => 1,
+            Self::Graphics => 2,
+            Self::DataFlash => 3,
+            Self::Eeprom(_) => 4,
+        }
+    }
+}
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ImageError {
+    Size(Slot, usize),
+    Duplicate(Slot),
+    Missing(Slot),
+    ConflictingMode,
+}
+impl std::fmt::Display for ImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Size(s, n) => write!(
+                f,
+                "{s:?} has {n} bytes. Expected {}{}",
+                s.capacity(),
+                if *s == Slot::Graphics {
+                    " or 16777200"
+                } else {
+                    ""
+                }
+            ),
+            Self::Duplicate(s) => write!(f, "duplicate image for {s:?}"),
+            Self::Missing(s) => write!(f, "missing {s:?} image"),
+            Self::ConflictingMode => write!(
+                f,
+                "application-only mode cannot be combined with a supplied PBL"
+            ),
+        }
+    }
+}
+impl std::error::Error for ImageError {}
+
+#[derive(Clone, Default)]
+pub struct ImageSet {
+    slots: [Option<Vec<u8>>; 5],
+}
+impl ImageSet {
+    pub fn put(&mut self, slot: Slot, input: &[u8]) -> Result<(), ImageError> {
+        let dst = &mut self.slots[slot.index()];
+        if dst.is_some() {
+            return Err(ImageError::Duplicate(slot));
+        }
+        if input.len() != slot.capacity()
+            && !(slot == Slot::Graphics && input.len() == DATA_SIZE - 16)
+        {
+            return Err(ImageError::Size(slot, input.len()));
+        }
+        let mut data = input.to_vec();
+        if slot == Slot::Eeprom(Encoding::Logical) {
+            for v in &mut data {
+                *v = !*v
+            }
+        }
+        *dst = Some(data);
+        Ok(())
+    }
+
+    /// Always returns physical-order EEPROM bytes, even for logical input.
+    pub fn get(&self, slot: Slot) -> Option<&[u8]> {
+        self.slots[slot.index()].as_deref()
+    }
+
+    /// The two experiments are mutually exclusive. A supplied image is never
+    /// repaired or replaced after an unsuccessful startup.
+    pub fn entry(&self, mode: Boot) -> Result<u32, ImageError> {
+        let (slot, offset) = match mode {
+            Boot::Reset => (Slot::Pbl, 4),
+            Boot::Application => {
+                if self.get(Slot::Pbl).is_some() {
+                    return Err(ImageError::ConflictingMode);
+                }
+                (Slot::Application, Slot::Application.capacity() - 12)
+            }
+        };
+        let data = self.get(slot).ok_or(ImageError::Missing(slot))?;
+        Ok(u32::from_be_bytes(
+            data[offset..offset + 4].try_into().unwrap(),
+        ))
+    }
+}

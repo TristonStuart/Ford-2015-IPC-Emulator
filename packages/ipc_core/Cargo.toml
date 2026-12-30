@@ -1,0 +1,17 @@
+[package]
+name = "ipc_core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+e200 = { path = "../e200" }
+images = { path = "../images" }
+mpc5606s = { path = "../mpc5606s" }
+can = { path = "../can" }
+display = { path = "../display" }
