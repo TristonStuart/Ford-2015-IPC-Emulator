@@ -90,6 +90,16 @@ impl Runtime {
                 s.rate, s.wire_rate, s.received, s.transmitted, s.overruns, s.timing_errors
             )?;
         }
+        if let Some(ft) = &self.bench.adapter {
+            write!(
+                header,
+                " ft={} ftMiss={} ftHz={} ftBus={}",
+                if ft.is_binary() { "DVI" } else { "ELM" },
+                self.bench.rate_rejections,
+                ft.rate(),
+                ft.channel() as u8
+            )?;
+        }
         let s = p.sound_signal(m.cycles());
         writeln!(
             header,
@@ -98,6 +108,16 @@ impl Runtime {
             s.edges,
             p.coverage_mode()
         )?;
+        if let Some(ft) = &mut self.bench.adapter {
+            let bytes = ft.drain_output();
+            if !bytes.is_empty() {
+                write!(header, ":")?;
+                for b in bytes {
+                    write!(header, "{b:02X}")?;
+                }
+                writeln!(header)?;
+            }
+        }
         if let Some(message) = &self.failure {
             writeln!(header, "!{message}")?;
         }

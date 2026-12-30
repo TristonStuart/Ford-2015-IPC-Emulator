@@ -118,11 +118,16 @@ struct Shell: View {
             if model.waitingForFiles {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Waiting for firmware files. Check for a macOS file-access prompt or select the files again.")
+                    Text(
+                        "Waiting for firmware files. Check for a macOS file-access prompt or select the files again."
+                    )
                     Spacer()
-                    Button("Choose files…"){model.disconnect();model.selection=true}
-                    Button("Cancel"){model.disconnect()}
-                }.padding(.horizontal,16).frame(height:39)
+                    Button("Choose files…") {
+                        model.disconnect()
+                        model.selection = true
+                    }
+                    Button("Cancel") { model.disconnect() }
+                }.padding(.horizontal, 16).frame(height: 39)
             } else if let error = model.reading.error {
                 notice("Model stop  ·  " + error)
             } else if model.reading["stops"] > 0 {

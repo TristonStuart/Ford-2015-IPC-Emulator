@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct Inspector: View {
@@ -97,6 +98,30 @@ struct Inspector: View {
                         : "Compatibility discards writes to absent eMIOS slots and returns zero on reads.")
             )
             .font(.system(size: 11)).foregroundColor(.amber)
+            HStack(spacing: 10) {
+                Text("OBDX FT").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                if model.serialPath.isEmpty {
+                    Text(model.serialDetail.isEmpty ? "Local virtual serial port" : model.serialDetail)
+                        .foregroundColor(.dim).lineLimit(2)
+                } else {
+                    Circle().fill(model.attached ? Color.green : Color.amber).frame(width: 7, height: 7)
+                    Text(model.serialPath).font(.system(size: 12, design: .monospaced)).textSelection(
+                        .enabled)
+                    Button("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.serialPath, forType: .string)
+                    }
+                    if let mode = r.fields["ft"] {
+                        Text("\(mode)   CAN\(r["ftBus"])   \(r["ftHz"]/1000) kb/s").foregroundColor(.dim)
+                        if r["ftMiss"] > 0 { Text("Rate mismatch").foregroundColor(.amber) }
+                    } else {
+                        Text("Waiting for client").foregroundColor(.dim)
+                    }
+                }
+                Spacer()
+                Button(model.serialPath.isEmpty ? "Open serial" : "Close serial") { model.togglePort() }
+                    .disabled(!model.connected)
+            }.font(.system(size: 12))
             Divider()
             HStack(spacing: 8) {
                 Text("Virtual CAN").font(.headline)

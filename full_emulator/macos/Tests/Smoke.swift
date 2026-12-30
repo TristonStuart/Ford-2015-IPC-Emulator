@@ -109,6 +109,17 @@ func startTest(_ app: App) {
             }
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
+            model.disconnect()
+            model.profile = profile
+            model.beginClock()
+            model.power()
+            for _ in 0..<120 {
+                if model.reading.ms > (profile.boot == .pattern ? 40 : 3400) { break }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            guard model.reading.image != nil else { throw LinkError.issue("Live worker did not start") }
+            try await serialCheck(model)
+            model.disconnect()
             NSApp.terminate(nil)
         } catch {
             fputs("Mac test failed: \(error)\n", stderr)

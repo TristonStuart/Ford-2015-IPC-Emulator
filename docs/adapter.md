@@ -1,0 +1,36 @@
+# Virtual OBDX FT serial adapter
+
+This is an offline FT-style adapter implementation for the simulated CAN wires. It identifies itself as virtual. The Rust package parses serial commands and observes completed frames. There is no canned IPC reply, PCM diagnostic responder or host diagnostic service allowlist. The selected network, client filters, frame format and emulated firmware determine what reaches the client.
+
+## Attach a local client on Mac
+
+1. Start the emulator and press the ignition button. For the local development profile use Compatibility to reach AJ, or start Strict with a PBL alone to test that path independently.
+2. Open **View → Hardware Monitor** (⌘D) and select **Open serial**. Copy the displayed path. Leave the app running. Dismissing the monitor keeps the port open.
+3. Open that exact path in a local serial client in raw mode at 115200, 8 data bits, no parity, one stop bit, no flow control or terminal echo. The adapter starts in text mode. Send `ATI` or `DXI` followed by a carriage return to check the adapter connection.
+4. Use **Close serial** to release the pseudo-terminal. The path can change when reopened. A session restore closes the live client connection. Pausing the bench pauses CAN time and adapter response deadlines.
+
+This is a user-space pseudo-terminal. macOS will not list it as a hardware USB serial device. A client must accept a device path or implement virtual-port discovery. The optional [Swift discovery helper](../full_emulator/macos/FR33VirtualPort.swift) checks the owner, current process and device number of the record in the per-user temporary directory. Use the returned path only while `isCurrent` is true. The helper does not open any port.
+
+## Components
+
+| File | Responsibility |
+| --- | --- |
+| [Adapter](../packages/obdx_ft/src/lib.rs) | Serial input, virtual clock, outbound frame queue and inbound traffic observation |
+| [Text mode](../packages/obdx_ft/src/elm.rs) | ELM subset, formatting, header and receive filter, timing and text replies |
+| [Binary mode](../packages/obdx_ft/src/dvi.rs) | DVI framing, checksum, identity, network selection and filters |
+| [Transport](../packages/obdx_ft/src/transport.rs) | Normal-addressing ISO-TP segmentation, reassembly, flow control and virtual timeouts |
+| [Host bench](../full_emulator/src/bench.rs) | Enqueue on the selected virtual wire and feed completed traffic back |
+| [Mac transport](../full_emulator/macos/VirtualSerial.swift) | PTY creation, raw-mode checks, disconnect and reconnection |
+
+To reuse the adapter, depend on `obdx_ft` and `can`. Construct `Adapter::default()`, call `feed` with serial bytes and modeled milliseconds, drain outgoing frames with their channel and rate, call `observe` on completed wire events and `advance` as virtual time advances. Return bytes from `drain_output` to your own transport. The code requires no UI, file access or physical interfaces.
+
+## Protocol coverage
+
+- Text mode includes reset, virtual adapter identity, echo, line feed, spaces, headers, receive enable, receive address filter, CAN header, timeout, automatic formatting, flow control and protocol selection. `DXDP1` enters binary mode. Unsupported text commands return a question mark. The voltage and adapter identification are synthetic.
+- Binary mode includes selected device queries, protocol 2 (high-speed CAN1) and 4 (CAN0), connection state, classic data framing, selected padding and automatic formatting options, filter configuration, short and long writes, short and long network data output, reset and connection echo. A write acknowledgement is an adapter-level event. It never guarantees a reply from the guest. See the [manufacturer's DVI reference](https://obdxpro.com/wp-content/uploads/2026/11/OBDX-Pro-DVI-Protocol-Reference.pdf) and [developer index](https://obdxpro.com/developers/).
+- The default adapter rates are 500 kbit/s on protocol 2 and 125 kbit/s on protocol 4. The virtual board wires are configured separately. Align CAN0 manually when testing the latter. A mismatched adapter does not deliver its frames and increments a separate rate rejection count.
+- Automatic framing uses classic normal addressing and 12-bit lengths. The virtual adapter has millisecond scheduling resolution. Flow-control parameters outside the tested subset, multiple simultaneous diagnostic peers, 06 metadata, uncommon timing options and physical USB behavior need further work. See [the implementation ledger](restrictions.md) before interpreting timeouts.
+
+## Repeatable checks
+
+Run `cargo test -p obdx_ft --locked --offline` for synthetic framing, timing and filter tests. [Session tests](../full_emulator/tests/session.rs) also verify a silent board produces no positive reply. The [Mac port test](../full_emulator/macos/Tests/SerialCheck.swift) opens only the PTY created by its own process. It verifies setup and a peer-presence check with a supplied AJ profile. No physical ECU is required.

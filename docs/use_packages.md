@@ -7,12 +7,13 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | e200 | none | [Processor, Bus, Registers](../packages/e200/src/lib.rs) |
 | images | none | [ImageSet, Boot, Slot, decode_vbf, as_built](../packages/images/src/lib.rs) |
 | can | none | [Frame](../packages/can/src/frame.rs) |
+| obdx_ft | can | [Virtual FT serial API](adapter.md) |
 | vehicle | can | [Vehicle, Button](../packages/vehicle/src/lib.rs) |
 | display | none | [Scanout, Framebuffer, render](../packages/display/src/lib.rs) |
 | mpc5606s | e200, can | [Peripherals, Coverage, ClockConfig, ResetCause](../packages/mpc5606s/src/lib.rs) |
 | ipc_core | images, e200, can, mpc5606s, display | [Machine, Event](../packages/ipc_core/src/machine.rs) |
 | debugger | e200 | [Trace](../packages/debugger/src/lib.rs) |
-| full_emulator | images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |
+| full_emulator | obdx_ft, images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |
 
 For example, for an application next to the checkout use
 

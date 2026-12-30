@@ -68,6 +68,41 @@ final class Workbench: ObservableObject {
     @Published var actual = 0.0
     @Published var key = ""
     let log = MonitorLog()
+    private let serial = VirtualSerial()
+    private var serialEpoch = 0
+    @Published var serialPath = ""
+    @Published var serialDetail = ""
+    @Published var attached = false
+    func togglePort() {
+        if serial.isOpen {
+            serial.close()
+            return
+        }
+        guard connected else { return }
+        serial.emit = { [weak self] event in
+            guard let self else { return }
+            switch event {
+            case let .state(path, attached, epoch, detail):
+                self.serialPath = path
+                self.serialEpoch = epoch
+                self.attached = attached
+                self.serialDetail = detail
+                self.pending.removeAll { $0.hasPrefix("ft ") }
+                self.pending.append(!path.isEmpty && attached ? "ft open" : "ft close")
+            case let .bytes(bytes, epoch):
+                guard epoch == self.serialEpoch else { return }
+                let digits = Array("0123456789ABCDEF".utf8)
+                var line = [UInt8]()
+                line.reserveCapacity(2 * bytes.count)
+                for b in bytes {
+                    line.append(digits[Int(b >> 4)])
+                    line.append(digits[Int(b & 15)])
+                }
+                self.pending.append("ft " + String(decoding: line, as: UTF8.self))
+            }
+        }
+        serial.open()
+    }
     private var checkpoint: Inputs?
     private var worker = DispatchQueue(label: "ipc.session", qos: .userInitiated)
     private var session: Session?
@@ -104,10 +139,11 @@ final class Workbench: ObservableObject {
         selection = false
     }
     func disconnect() {
+        if serial.isOpen { serial.close() }
         let old = session
         old?.cancel()
         session = nil
-        waitingForFiles=false
+        waitingForFiles = false
         generation += 1
         busy = false
         connected = false
@@ -126,7 +162,7 @@ final class Workbench: ObservableObject {
         requestTime = 0
         remainder = 0
         worker.async { old?.close() }
-        worker=DispatchQueue(label:"ipc.session",qos:.userInitiated)
+        worker = DispatchQueue(label: "ipc.session", qos: .userInitiated)
     }
     func power() {
         if !profile.complete {
@@ -140,9 +176,11 @@ final class Workbench: ObservableObject {
                 session = try Session(profile: profile, executable: url)
                 connected = true
                 let sessionNumber = generation
-                DispatchQueue.main.asyncAfter(deadline:.now()+3){[weak self] in
-                    guard let self, self.generation==sessionNumber, self.reading.fields.isEmpty else{return}
-                    self.waitingForFiles=true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+                    guard let self, self.generation == sessionNumber, self.reading.fields.isEmpty else {
+                        return
+                    }
+                    self.waitingForFiles = true
                 }
                 inputs.power = .on
                 if profile.boot != .pattern { pending += inputs.initial }
@@ -213,6 +251,7 @@ final class Workbench: ObservableObject {
     func restore() {
         guard let saved = checkpoint else { return }
         keyUp()
+        if serial.isOpen { serial.close("Reopen the adapter after restoring a checkpoint.") }
         inputs = saved
         log.clear()
         pending.append("restore")
@@ -264,6 +303,7 @@ final class Workbench: ObservableObject {
         } else {
             commands.append("run \(n)")
         }
+        let client = serialEpoch
         let token = generation
         let batch = commands
         busy = true
@@ -274,7 +314,8 @@ final class Workbench: ObservableObject {
                 self.busy = false
                 switch response {
                 case .success(let frame):
-                    if self.waitingForFiles{self.waitingForFiles=false}
+                    if self.waitingForFiles { self.waitingForFiles = false }
+                    self.serial.enqueue(frame.serial, session: client)
                     self.reading = frame
                     self.log.append(frame.traffic)
                     if frame.error != nil { self.paused = true }

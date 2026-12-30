@@ -46,6 +46,8 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
             ["save"] => {
                 let mut copy = runtime.clone();
                 copy.bench.traffic = Some(Vec::new());
+                // A live serial peer is external to the saved board.
+                copy.bench.adapter = None;
                 saved = Some(copy);
             }
             ["restore"] => {
@@ -53,6 +55,22 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
                 last_scan = None;
             }
             ["lcd"] => last_scan = None,
+            ["ft", "open"] => {
+                runtime.bench.adapter = Some(Box::default());
+                runtime.bench.rate_rejections = 0;
+            }
+            ["ft", "close"] => runtime.bench.adapter = None,
+            ["ft", data] => {
+                if !data.is_ascii() || !data.len().is_multiple_of(2) {
+                    return Err("invalid FT bytes".into());
+                }
+                let bytes = (0..data.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&data[i..i + 2], 16))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(|_| "invalid FT bytes")?;
+                runtime.bench.serial_input(&bytes)?;
+            }
             _ => {
                 if runtime.command(&parts)? {
                     runtime

@@ -105,6 +105,20 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [ASSUMPTION VEH-02] | `vehicle/network.rs`. Distance and consumption use provisional rolling PCM counter scales and omit idle burn. The cluster consumes these frames and maintains its own trip state. |
 | [ASSUMPTION VEH-03] | `vehicle/network.rs`. BCM pressure warnings use 165/180 kPa hysteresis. The indicator flashes in 360 ms half cycles. The optional incomplete readiness input requests a flash phase after 17.9 seconds for eight nominal cycles. These are external vehicle assumptions. |
 
+### Virtual adapter
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [MODEL FT-01] | `obdx_ft/transport.rs`. Classic normal-addressing ISO-TP with 12-bit lengths, one active transmit chain and a one-second reassembly deadline. The millisecond scheduler rounds short separation times up. Unsupported addresses or interrupted transfers can time out. Raw mode operates on individual frames. |
+| [MODEL FT-02] | `obdx_ft/elm.rs`. Default ELM reply routing uses the physical offset, functional range or normal fixed address pairing. A client can set its own receive identifier. The first matching response completes a text query. Busy text queries receive BUS BUSY. Adapter voltage and identity are illustrative. |
+| [RESTRICTION FT-03] | `obdx_ft/elm.rs`. A host memory bound discards an unterminated text line above 16 KiB through the next carriage return and sends a question mark. This is unrelated to firmware request lengths. |
+| [MODEL FT-04] | `obdx_ft/dvi.rs`. Client-configured PASS/FLOW and BLOCK filters govern the DVI receive stream. BLOCK takes precedence. With no enabled positive filter the adapter can receive all matching-rate data frames. |
+| [UNIMPLEMENTED FT-05] | `obdx_ft/dvi.rs`. Binary commands are a subset. Network output supports 08/09 data packets. Newer 06 metadata, received remote frames, many transport options and arbitrary rates are pending. Unsupported commands receive local errors. |
+| [MODEL FT-06] | `full_emulator/bench.rs`. The virtual adapter only queues frames at a matching wire rate. Count mismatches separately. No error waveforms. The board, transport and response deadlines use virtual time. |
+| [RESTRICTION PTY-01] | `macos/VirtualSerial.swift`. The Mac host closes a slow client when its pending serial output would exceed 64 KiB. No device-buffer size is implied. |
+| [RESTRICTION PTY-02] | `macos/VirtualSerial.swift`. The host closes a terminal with echo or canonical processing enabled to avoid feeding replies back as new commands. Configure the client for raw mode. |
+| [RESTRICTION PTY-03] | `macos/VirtualSerial.swift`. A single local discovery record is shared with earlier FR33 clients. A second live publisher is declined to avoid replacing the current port. There is no physical USB enumeration. |
+
 ## Introducing a new constraint
 
 Use a stable ID and the correct classification at the code that implements the decision. Document the affected path, its origin, trigger, observable output and what a developer cannot conclude. If an entire feature is deliberately left out, include a scoped design note near the owner. An unfinished component is a coverage item. A diagnostic tool reporting an inconclusive result should identify the layer where observation stopped.

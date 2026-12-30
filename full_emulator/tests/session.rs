@@ -88,3 +88,22 @@ fn invalid_input_fails_explicitly() {
         assert!(session::serve(make(&synthetic::pattern()), line.as_bytes(), &mut out).is_err());
     }
 }
+
+#[test]
+fn synthetic_lcd_does_not_masquerade_as_a_diagnostic_ecu() {
+    let mut out = Vec::new();
+    let script = b"ft open\nft 415445300d\nrun 0\nft 303130300d\nrun 205\nft close\nrun 0\n";
+    let mut bench = make(&synthetic::pattern());
+    bench.vehicle = None;
+    session::serve(bench, script.as_slice(), &mut out).unwrap();
+    let samples = packets(&out);
+    assert!(samples[0].0.contains("ft=ELM"));
+    assert!(samples[0].0.contains(":415445300D4F4B0D0D3E"));
+    assert!(
+        samples[1]
+            .0
+            .contains("Adapter 7DF S 8 0201000000000000 Inactive")
+    );
+    assert!(samples[1].0.contains(":4E4F20444154410D0D3E"));
+    assert!(!samples[2].0.contains("ft="));
+}

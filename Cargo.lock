@@ -29,6 +29,7 @@ dependencies = [
  "display",
  "images",
  "ipc_core",
+ "obdx_ft",
  "vehicle",
 ]
 
@@ -53,6 +54,13 @@ version = "0.1.0"
 dependencies = [
  "can",
  "e200",
+]
+
+[[package]]
+name = "obdx_ft"
+version = "0.1.0"
+dependencies = [
+ "can",
 ]
 
 [[package]]

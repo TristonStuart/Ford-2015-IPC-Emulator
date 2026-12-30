@@ -31,7 +31,7 @@ Use the wheel to dismiss any key-on prompts. On the tested configuration, highli
 
 **Cluster** reads the four coil pairs, indicator pins and framebuffer. The GT350 switch changes the printed scale and red zone. It does not change the firmware or remap the motor positions to match the labels. **Display** fits the native picture without changing its aspect ratio. **Signals** controls independent senders for the PCM, BCM, ABS, RCM and SCCM. A switched-off sender stops transmitting. The firmware decides how to handle it.
 
-The hardware monitor shows current execution state and a rolling frame list. Freeze List holds the view while simulation continues. The list shows the newest 160 matches from a 1,200-row window. Use [the CLI CAN report](can.md) for the full log. Sending a frame queues it on a virtual wire. A wire with a disabled or mismatched receiver can still show transmitted traffic.
+The [virtual FT adapter](adapter.md) is available through **Open serial** in the hardware monitor. It creates an opt-in local PTY. The hardware monitor shows current execution state and a rolling frame list. Freeze List holds the view while simulation continues. The list shows the newest 160 matches from a 1,200-row window. Use [the CLI CAN report](can.md) for the full log. Sending a frame queues it on a virtual wire. A wire with a disabled or mismatched receiver can still show transmitted traffic.
 
 A checkpoint captures the guest RAM, CPU, timers, chip including pending work, wire queues, vehicle, wheel and display. Restore pauses at the saved position. It clears the monitor history and releases a physical key held while restoring. It cannot rewind external processes. Only the current session holds a checkpoint.
 

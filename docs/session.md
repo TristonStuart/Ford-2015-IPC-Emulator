@@ -28,3 +28,7 @@ Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switche
 The header carries reference ticks, retirements, PC, MSR, link, stack, clocks, exception and reset counters, two bus summaries, signal and chip state. Motor indices 0–3 are speed, fuel, temperature and tach. `m0` is mechanical displacement in phase units, `a0` and `b0` are signed winding duties, and `u0` counts applied vectors. Lamp bits follow [the board pin list](../packages/ipc_core/src/fr33/outputs.rs). CAN rows contain end tick, channel, sender, hex ID, format, DLC, data, result and mailbox (−1 if none). Packets drain the observer log. Use short slices for interactive sessions to bound host memory and latency.
 
 See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint is a deep clone of mutable device state. The read-only program, graphics and data-flash regions share immutable storage. It is not an on-disk save format.
+
+### Adapter bytes
+
+Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).

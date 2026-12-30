@@ -51,6 +51,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) |
+| Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |

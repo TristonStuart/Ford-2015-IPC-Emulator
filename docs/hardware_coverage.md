@@ -17,6 +17,7 @@ The reference board is the FR33 cluster with a provisional MPC5606S-family model
 | Display | Synthetic color bars and reference firmware scanout. The first full-reset and Gauge Detail RGBA images matched the earlier model. | Physical reference measurements and uncommon DCU modes. |
 | CAN | Two [timed virtual buses](can.md), standard and extended frames, independent masks, lock and overrun behavior, arbitration and six interrupt groups per controller. | Wire capture, ACK errors, fault states, automatic retry, physical transceiver and receive FIFO. |
 | Motors and lamps | Signed dual-bridge duty pairs loaded on PWM overflow, timed stall detection, routed pins, GT and GT350 faces. | Inertia, backlash, electrical loads, moving-rotor feedback and printed dial calibration. |
+| Serial | [FT-style ELM and DVI subset](adapter.md), local PTY, actual virtual wire traffic. | No USB enumeration, electrical interface or guarantee of client compatibility. |
 | Desktop | Native Mac UI, profile handling, wheel controls, module inputs, virtual CAN monitor, pause, instruction step and in-memory checkpoints. | No claim of diagnostic, programming or recovery compatibility. |
 
 ## Sources and interpretation

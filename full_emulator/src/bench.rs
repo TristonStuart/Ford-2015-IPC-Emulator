@@ -36,6 +36,8 @@ pub struct Bench {
     pub pacing: Pacing,
     /// Opt-in passive log. Streaming hosts drain it between execution slices.
     pub traffic: Option<Vec<ipc_core::Traffic>>,
+    pub adapter: Option<Box<obdx_ft::Adapter>>,
+    pub rate_rejections: u64,
     pub sent: u64,
     pub first_lcd: Option<u64>,
     next_sample: u64,
@@ -51,6 +53,8 @@ impl Bench {
             display: None,
             pacing: Pacing::Free,
             traffic: None,
+            adapter: None,
+            rate_rejections: 0,
             sent: 0,
             first_lcd: None,
             next_sample: 0,
@@ -73,6 +77,23 @@ impl Bench {
             .cycles()
             .saturating_add(u64::from(milliseconds) * CYCLES_PER_MS);
         self.advance(u64::MAX, false, Some(end)).map(|_| ())
+    }
+    fn flush_adapter(ft: &mut obdx_ft::Adapter, m: &mut Machine, misses: &mut u64) {
+        for (channel, rate, frame) in ft.drain_frames() {
+            // [MODEL FT-06] A mismatched sender cannot deliver a decoded
+            // frame to this bit-rate domain. Count it for the host.
+            if m.board().peripherals().can_stats(channel).wire_rate == rate {
+                m.enqueue(channel, ipc_core::Node::Adapter, frame);
+            } else {
+                *misses += 1;
+            }
+        }
+    }
+    pub fn serial_input(&mut self, data: &[u8]) -> Result<(), String> {
+        let ft = self.adapter.as_mut().ok_or("virtual adapter is closed")?;
+        ft.feed(data, self.machine.cycles() / CYCLES_PER_MS);
+        Self::flush_adapter(ft, &mut self.machine, &mut self.rate_rejections);
+        Ok(())
     }
     fn sample_clock(&mut self) {
         if let Some(observe) = self.observe_clock {
@@ -106,6 +127,10 @@ impl Bench {
                         m.enqueue(ipc_core::Channel::Can1, ipc_core::Node::Vehicle, f);
                     }
                 }
+                if let Some(ft) = &mut self.adapter {
+                    ft.advance(ms);
+                    Self::flush_adapter(ft, m, &mut self.rate_rejections);
+                }
                 self.pacing.wait(m.cycles());
                 self.next_sample = (ms + 1) * CYCLES_PER_MS;
             }
@@ -115,6 +140,14 @@ impl Bench {
             let event = m.step()?;
             if self.observe_clock.is_some() {
                 self.sample_clock();
+            }
+            if !event.traffic.is_empty()
+                && let Some(ft) = &mut self.adapter
+            {
+                for &entry in &event.traffic {
+                    ft.observe(entry, entry.transfer.end / CYCLES_PER_MS);
+                }
+                Self::flush_adapter(ft, &mut self.machine, &mut self.rate_rejections);
             }
             let m = &self.machine;
             if let Some(traffic) = &mut self.traffic

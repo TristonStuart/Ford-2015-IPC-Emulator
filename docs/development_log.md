@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-29 · Virtual serial adapter and extended drive
+
+Added a [reusable FT-style adapter](adapter.md) to the Rust workspace. The native Mac transport creates an optional PTY. A normal peer-presence request received independent guest transmissions from the PBL alone and from AJ. The observed receive and transmit buffer numbers differed between those stages. The synthetic LCD test had no ECU reply. The offscreen Mac checks exercised raw PTY setup and teardown. These checks do not validate other services or real hardware programming.
+
+A 60 mph vehicle input over roughly 94 modeled seconds crossed the earlier 0.6-mile boundary. The firmware display advanced 1.5 mi and retained the total through key-off. No guest trip memory was supplied by the host or written back to the selected file.
+
 ## 2026-12-29 · Native Mac host, vehicle and physical outputs
 
 Added dual-bridge phase tracking and timed stall intervals. A sweep of external speed and RPM inputs yielded 256 phase units on both large dials at rest, 41,178 on the tachometer with an 8,000 RPM request and 41,338 on the speedometer with a 160 mph request. The face uses those provisional endpoints only. No intermediate readings are corrected to the requested sensor value. See DIAL-01 and MOTOR-02.

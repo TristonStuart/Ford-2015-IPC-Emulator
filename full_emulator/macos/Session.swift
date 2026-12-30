@@ -84,6 +84,7 @@ struct Reading {
     var error: String?
     var image: CGImage?
     var traffic: [String] = []
+    var serial = Data()
     subscript(_ name: String) -> Int { Int(fields[name] ?? "") ?? 0 }
     var ms: Double { Double(self["tick"]) / 64000 }
     func hex(_ name: String) -> String { String(format: "%08X", self[name]) }
@@ -161,6 +162,17 @@ final class Session: @unchecked Sendable {
         for line in lines.dropFirst() {
             if line.hasPrefix("!") {
                 result.error = String(line.dropFirst())
+            } else if line.hasPrefix(":") {
+                let bytes = Array(line.dropFirst().utf8)
+                guard bytes.count % 2 == 0 else { throw LinkError.issue("Malformed serial data") }
+                func digit(_ b: UInt8) throws -> UInt8 {
+                    if (48...57).contains(b) { return b - 48 }
+                    if (65...70).contains(b) { return b - 55 }
+                    throw LinkError.issue("Invalid serial nibble")
+                }
+                for i in stride(from: 0, to: bytes.count, by: 2) {
+                    result.serial.append(try digit(bytes[i]) << 4 | digit(bytes[i + 1]))
+                }
             } else {
                 result.traffic.append(String(line))
             }

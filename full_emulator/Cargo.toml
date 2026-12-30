@@ -15,3 +15,4 @@ ipc_core = { path = "../packages/ipc_core" }
 debugger = { path = "../packages/debugger" }
 vehicle = { path = "../packages/vehicle" }
 display = { path = "../packages/display" }
+obdx_ft = { path = "../packages/obdx_ft" }
