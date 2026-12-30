@@ -22,7 +22,8 @@ csv
 run 120
 capture response
 expect rows == 2
-expect serial == 200100DE0806000007287E0044
+# Short-write ACK followed by 08, length 12, ID, PCI, data, padding and checksum.
+expect serial == 200100DE080C00000728027E0000000000003C
 expect tx1 == 1
 expect rx1 == 1
 expect tx0 == 0

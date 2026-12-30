@@ -1,5 +1,15 @@
 # Development log
 
+## 2026-12-30 · Virtual FT receive framing and flow control
+
+On CAN1 the IPC sent a 27-byte identification response with `10 1B` in its first frame. The old adapter returned a 31-byte DVI body containing only the ID and the payload. The physical FT returned a 33-byte body. Across 126 saved FT traces, 43,641 single-frame records kept all eight CAN data bytes. All 1,443 assembled records retained the first two PCI bytes, including 288 long `09` records. These are observations from saved traces. No physical device was connected during this check.
+
+The [DVI formatter](adapter.md#binary-receive-format) now uses the original CAN frame supplied by [transport](../packages/obdx_ft/src/transport.rs). ELM keeps its own formatting. The virtual adapter also handles finite flow-control blocks, raw receive during automatic transmit, explicit flow addresses, changes of format or filter, and binary reset acknowledgement. No client decoder, guest code, wire mapping or service filter changed. [FT-01, FT-04 and FT-08](restrictions.md#virtual-adapter) record the assumptions.
+
+- The installed worker matched the saved FT Tester Present and identification records byte for byte. The CAN recordings remained identical before and after the change. The existing Swift packet and payload decoders accepted both replies and 13 synthetic payload lengths, including 249, 250 and 4,095.
+- The [Mac PTY test](../full_emulator/macos/Tests/SerialCheck.swift) checked the AJ guest's ten serial-related CAN1 frames. Independent replay matched all 4,286 recorded events. The synthetic LCD returned no peer data. The [strict PBL scenario](../example_assets/scenarios/ft-routing.ipc) also verified retained padding, inactive CAN0 and the rate mismatch.
+- 445 Rust tests and 360 checks in 16 reference scenarios passed. Two [synthetic adapters](../packages/obdx_ft/tests/framing.rs) exchanged 4,095 bytes with 586 data frames and 37 grants. The exact short/long cutoff and sub-millisecond timing still need hardware measurements. The test data in Git are synthetic.
+
 ## 2026-12-30 · Daylight inputs and the FT pins 3/11 path
 
 The old desktop sent a night code at every key-on. The [BCM experiment](lighting.md#day-and-night) demonstrated six white PWM levels at codes 13–18, even with the parking lights on. Zero after a night request could retain the previous RGB drive. The desktop now starts in Auto, normally Day 6, and keeps separate Day and Night levels. The last observed CAN code drives the cabin preview. The actual firmware still controls the LEDs and decides whether the menu is adjustable.

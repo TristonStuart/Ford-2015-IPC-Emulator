@@ -160,7 +160,12 @@ impl Adapter {
                 return;
             }
             if self.dvi.options[11] == 0 {
-                self.dvi_receive(f, f.data());
+                self.dvi_receive(f, None);
+                // DVI automatic RX (0B) and TX (0F) are independent. A
+                // host reading raw frames can still have a segmented write.
+                if self.tx.is_some() && !f.is_remote() {
+                    self.receive_flow_control(f);
+                }
                 return;
             }
         } else {

@@ -545,7 +545,7 @@ func startTest(_ app: App) {
             try capture("recording")
             model.monitor = true
             try await settle()
-            try await serialCheck(model) {
+            let assembled = try await serialCheck(model) {
                 model.monitor = false
                 try await settle()
                 let original = window.contentView!
@@ -568,20 +568,7 @@ func startTest(_ app: App) {
             let report = try String(contentsOf: logFile, encoding: .utf8)
             let lines = report.split(separator: "\n")
             if profile.boot != .pattern {
-                let pairs = lines.filter { $0.contains(",adapter,") || $0.contains(",ipc,") && $0.contains(",0x728,") }
-                let expected = ["adapter", "ipc", "adapter", "ipc"]
-                guard pairs.count == expected.count else { throw LinkError.issue("Missing a serial transaction") }
-                for (row, sender) in zip(pairs, expected) {
-                    let fields = row.split(separator: ",", omittingEmptySubsequences: false)
-                    let request = sender == "adapter"
-                    guard fields.count == 13, fields[2] == "1", fields[3] == sender,
-                        fields[4] == "500000", fields[5] == "500000",
-                        fields[6] == (request ? "0x720" : "0x728"),
-                        fields[10].hasPrefix(request ? "023E00" : "027E00"),
-                        fields[12] == (request ? "Received" : "Sent")
-                    else { throw LinkError.issue("Expected both ELM and DVI transactions on CAN1.") }
-                }
-                print("PASS recorded ELM and DVI requests and replies on CAN1 only")
+                try checkSerialRecording(lines, assembled: assembled)
             }
             print("Recording rows in final snapshot, writer and CSV", rowCount,
                   model.savedRecording?.rows ?? -1, lines.count - 1)

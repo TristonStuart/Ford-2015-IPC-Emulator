@@ -70,6 +70,22 @@ impl Settings {
         let row = self.filters.values().find(|r| r[3] == 1 && hit(r, f))?;
         Address::new(id(&row[13..]), row[2] == 1)
     }
+
+    /// [MODEL FT-04] Prefer the client's FLOW mapping in both directions.
+    /// Guess a reply at request + 8 only when neither end has a mapping.
+    pub fn controls(&self, f: Frame, request: Address) -> bool {
+        if let Some(mapped) = self.flow_id(f) {
+            return mapped == request;
+        }
+        f.is_extended() == request.extended
+            && f.id() == request.id + 8
+            && !self.filters.values().any(|row| {
+                row[4] != 0
+                    && row[3] == 1
+                    && row[2] == u8::from(request.extended)
+                    && id(&row[13..]) == request.id
+            })
+    }
 }
 fn long(code: u8) -> bool {
     matches!(code, 9 | 0x11 | 0x27 | 0x37)
@@ -113,12 +129,15 @@ impl Adapter {
     fn nak(&mut self, command: u8, error: u8) {
         self.emit(0x7f, &[command, error]);
     }
+    /// [MODEL FT-08] DVI reference 1.0.1, reset sequence. The binary
+    /// reboot acknowledgement precedes the host's separate ATZ probe.
+    pub(super) fn dvi_reboot(&mut self) {
+        self.reset();
+        self.emit(0x35, &[]);
+    }
     fn handle_dvi(&mut self, cmd: u8, d: &[u8]) {
         match (cmd, d) {
-            (0x25, []) => {
-                self.reset();
-                self.answer_elm("ELM327 v1.4");
-            }
+            (0x25, []) => self.dvi_reboot(),
             (0x27, [1, ..]) => self.emit(0x37, d),
             (0x22, [i]) => {
                 let value: &[u8] = match i {
@@ -170,6 +189,7 @@ impl Adapter {
                 self.dvi
                     .filters
                     .insert((*i, *format), d.try_into().unwrap());
+                self.recheck_receivers();
                 self.emit(0x44, d);
             }
             (0x34, [0, i, format]) => {
@@ -181,6 +201,7 @@ impl Adapter {
             }
             (0x34, [0x24]) => {
                 self.dvi.filters.clear();
+                self.recheck_receivers();
                 self.emit(0x44, d);
             }
             (0x34, [9, bytes @ ..]) if (1..=8).contains(&bytes.len()) => {
@@ -203,9 +224,15 @@ impl Adapter {
                     _ => *v < 2,
                 };
                 if valid {
-                    if *k == 21 && self.dvi.options[21] != *v {
-                        // An ISO-TP exchange cannot continue at a new bit rate.
-                        self.cancel_transport();
+                    if self.dvi.options[*k as usize] != *v {
+                        // [MODEL FT-01] Discard partial progress in the
+                        // direction being reformatted. A rate change affects both.
+                        match *k {
+                            11 => self.rx.clear(),
+                            15 => self.tx = None,
+                            21 => self.cancel_transport(),
+                            _ => {}
+                        }
                     }
                     self.dvi.options[*k as usize] = *v;
                     self.emit(0x44, d);
@@ -257,14 +284,25 @@ impl Adapter {
             _ => self.nak(cmd, 1),
         }
     }
-    pub(super) fn dvi_receive(&mut self, f: Frame, data: &[u8]) {
+    /// Legacy FT network data. `first` is the original CAN frame in raw
+    /// or single-frame mode, or the first frame of a completed ISO-TP PDU.
+    pub(super) fn dvi_receive(&mut self, first: Frame, assembled: Option<&[u8]>) {
         // [UNIMPLEMENTED FT-05] Legacy 08/09 data output only. The newer
         // 06 receive metadata, including remote frames, is not implemented.
-        if f.is_remote() {
+        if first.is_remote() {
             return;
         }
-        let mut packet = f.id().to_be_bytes().to_vec();
-        packet.extend_from_slice(data);
+        // [MODEL FT-08] The observed FT retains PCI. Single frames keep
+        // their actual DLC and padding. Multi-frame replies keep only the
+        // first two PCI bytes and the complete, unpadded application data.
+        let mut packet = first.id().to_be_bytes().to_vec();
+        if let Some(payload) = assembled {
+            packet.extend_from_slice(&first.data()[..2]);
+            packet.extend_from_slice(payload);
+        } else {
+            packet.extend_from_slice(first.data());
+        }
+        // Length covers the CAN ID and retained PCI as well as the data.
         self.emit(if packet.len() > 255 { 9 } else { 8 }, &packet);
     }
 }

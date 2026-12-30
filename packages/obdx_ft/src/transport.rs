@@ -5,6 +5,9 @@ use can::Frame;
 
 #[derive(Clone)]
 pub(super) struct Receive {
+    first: Frame,
+    flow: Option<Address>,
+    block_left: u8,
     total: usize,
     data: Vec<u8>,
     next: u8,
@@ -69,6 +72,33 @@ impl Adapter {
         self.queue(self.pad(address, &first).unwrap());
         true
     }
+    // [MODEL FT-04] An open message belongs to its admitted CAN ID and
+    // flow route. Editing an unrelated filter should not disrupt it.
+    pub(super) fn recheck_receivers(&mut self) {
+        self.rx.retain(|_, r| {
+            self.dvi.accepts(r.first, self.dvi.rate()) && self.dvi.flow_id(r.first) == r.flow
+        });
+    }
+
+    // Return the number of consecutive frames before another CTS is due.
+    // Zero means no further grants, including passive reception.
+    fn send_flow_control(&mut self, flow: Option<Address>) -> u8 {
+        let Some(address) = flow else { return 0 };
+        let bytes = if self.binary {
+            &self.dvi.flow
+        } else {
+            &self.elm.flow
+        };
+        let Some(frame) = self.pad(address, bytes) else {
+            return 0;
+        };
+        self.queue(frame);
+        match frame.data() {
+            [0x30, block, _, ..] => *block,
+            _ => 0,
+        }
+    }
+
     pub(super) fn receive_segment(&mut self, f: Frame) {
         let bytes = f.data();
         let Some(&pci) = bytes.first() else {
@@ -77,11 +107,22 @@ impl Adapter {
         let key = (f.is_extended(), f.id());
         let low = pci & 15;
         match pci >> 4 {
-            0 if low > 0 && usize::from(low) < bytes.len() => {
+            0 => {
                 self.rx.remove(&key);
-                self.deliver(f, &bytes[1..=usize::from(low)]);
+                if low == 0 || usize::from(low) >= bytes.len() {
+                    return;
+                }
+                if self.binary {
+                    self.dvi_receive(f, None);
+                } else {
+                    self.elm_receive(f, &bytes[1..=usize::from(low)]);
+                }
             }
-            1 if bytes.len() == 8 => {
+            1 => {
+                self.rx.remove(&key);
+                if bytes.len() != 8 {
+                    return;
+                }
                 let total = usize::from(low) * 256 + usize::from(bytes[1]);
                 if total < 8 {
                     return;
@@ -91,22 +132,16 @@ impl Adapter {
                 } else {
                     self.elm.flow_id(f)
                 };
-                if let Some(addr) = flow {
-                    let data = if self.binary {
-                        &self.dvi.flow[..]
-                    } else {
-                        &self.elm.flow[..]
-                    };
-                    if let Some(frame) = self.pad(addr, data) {
-                        self.queue(frame);
-                    }
-                }
+                let block_left = self.send_flow_control(flow);
                 if let Some(q) = &mut self.pending {
                     q.until = self.now + 1000;
                 }
                 self.rx.insert(
                     key,
                     Receive {
+                        first: f,
+                        flow,
+                        block_left,
                         total,
                         data: bytes[2..].to_vec(),
                         next: 1,
@@ -118,14 +153,26 @@ impl Adapter {
                 let Some(mut state) = self.rx.remove(&key) else {
                     return;
                 };
-                if low != state.next || bytes.len() < 2 {
+                // [MODEL FT-01] Only the final CF can be shorter than the
+                // first frame. Never splice later bytes over a missing tail.
+                let n = (state.total - state.data.len()).min(7);
+                if low != state.next || bytes.len() <= n {
                     return;
                 }
-                let n = (state.total - state.data.len()).min(bytes.len() - 1);
                 state.data.extend_from_slice(&bytes[1..=n]);
                 if state.data.len() == state.total {
-                    self.deliver(f, &state.data);
+                    if self.binary {
+                        self.dvi_receive(state.first, Some(&state.data));
+                    } else {
+                        self.elm_receive(state.first, &state.data);
+                    }
                 } else {
+                    if state.block_left > 0 {
+                        state.block_left -= 1;
+                        if state.block_left == 0 {
+                            state.block_left = self.send_flow_control(state.flow);
+                        }
+                    }
                     state.next = (state.next + 1) & 15;
                     state.until = self.now + 1000;
                     if let Some(q) = &mut self.pending {
@@ -134,37 +181,44 @@ impl Adapter {
                     self.rx.insert(key, state);
                 }
             }
-            3 if bytes.len() >= 3 => {
-                let Some(tx) = &mut self.tx else {
-                    return;
-                };
-                // Flow control must be associated with the active request.
-                if self.binary
-                    && self.dvi.flow_id(f) != Some(tx.address)
-                    && !(tx.address.id.checked_add(8) == Some(f.id())
-                        && f.is_extended() == tx.address.extended)
-                {
-                    return;
-                }
-                match low {
-                    0 => {
-                        tx.window = (bytes[1] != 0).then_some(bytes[1]);
-                        tx.spacing = match bytes[2] {
-                            0..=127 => u64::from(bytes[2]),
-                            0xf1..=0xf9 => 1,
-                            _ => 127,
-                        };
-                        tx.next = self.now;
-                        tx.timeout = self.now + 1000;
-                        self.update_transport();
-                    }
-                    1 => tx.timeout = self.now + 1000,
-                    _ => self.tx = None,
-                }
-            }
+            3 => self.receive_flow_control(f),
             _ => {}
         }
     }
+
+    pub(super) fn receive_flow_control(&mut self, f: Frame) {
+        let [pci @ 0x30..=0x3f, block, separation, ..] = f.data() else {
+            return;
+        };
+        let Some(tx) = &mut self.tx else { return };
+        // The caller already checked ELM's query address or DVI filters.
+        // Only a waiting transmitter can consume a new grant.
+        if tx.window != Some(0) || self.binary && !self.dvi.controls(f, tx.address) {
+            return;
+        }
+        match pci {
+            0x30 => {
+                tx.window = (*block != 0).then_some(*block);
+                tx.spacing = match separation {
+                    0..=127 => u64::from(*separation),
+                    0xf1..=0xf9 => 1,
+                    _ => 127,
+                };
+                // A fast grant cannot erase the previous CF's separation time.
+                tx.next = tx.next.max(self.now);
+                tx.timeout = self.now + 1000;
+                self.update_transport();
+            }
+            0x31 => {
+                tx.timeout = self.now + 1000;
+                if let Some(q) = &mut self.pending {
+                    q.until = tx.timeout;
+                }
+            }
+            _ => self.tx = None,
+        }
+    }
+
     pub(super) fn update_transport(&mut self) {
         self.rx.retain(|_, r| r.until > self.now);
         let Some(mut tx) = self.tx.take() else {
@@ -191,13 +245,6 @@ impl Adapter {
         }
         if tx.offset < tx.data.len() {
             self.tx = Some(tx);
-        }
-    }
-    fn deliver(&mut self, f: Frame, data: &[u8]) {
-        if self.binary {
-            self.dvi_receive(f, data)
-        } else {
-            self.elm_receive(f, data)
         }
     }
 }

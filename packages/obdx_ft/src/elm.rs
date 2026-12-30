@@ -139,8 +139,7 @@ impl Adapter {
                 self.elm_command(&s)
             }
             0xda if self.line == [0x25, 0] && !self.bad_line => {
-                self.reset();
-                self.answer_elm("ELM327 v1.4");
+                self.dvi_reboot();
             }
             // [RESTRICTION FT-03] Bound an unterminated text command to
             // 16 KiB. Discard the whole malformed line through its CR.

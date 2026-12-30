@@ -1,53 +1,8 @@
-use can::{Channel, Frame, Outcome, Sender, Traffic, Transmission};
+mod support;
+use can::{Channel, Frame};
 use obdx_ft::Adapter;
+use support::{binary, input, packet, reply};
 
-fn input(a: &mut Adapter, ms: u64, bytes: &[u8]) -> Vec<u8> {
-    for chunk in bytes.chunks(2) {
-        a.feed(chunk, ms);
-    }
-    a.drain_output()
-}
-fn packet(cmd: u8, data: &[u8]) -> Vec<u8> {
-    let mut v = vec![cmd];
-    if matches!(cmd, 0x11 | 0x27 | 0x37 | 9) {
-        v.push((data.len() >> 8) as u8);
-    }
-    v.push(data.len() as u8);
-    v.extend_from_slice(data);
-    let sum: u32 = v.iter().map(|x| u32::from(*x)).sum();
-    v.push((255 - (sum % 256)) as u8);
-    v
-}
-fn binary() -> Adapter {
-    let mut a = Adapter::default();
-    assert!(input(&mut a, 0, b"DXDP1\r").ends_with(b"OK\r\r>"));
-    assert!(a.is_binary());
-    assert_eq!(
-        input(&mut a, 0, &packet(0x31, &[2, 1])),
-        packet(0x41, &[2, 1])
-    );
-    a
-}
-fn reply(a: &mut Adapter, id: u16, data: &[u8], ms: u64) {
-    let transfer = Transmission {
-        ack: can::Acknowledgement::Dominant,
-        start: ms * 64000,
-        end: ms * 64000 + 12500,
-        sender: Sender::Controller(3),
-        rate: 500000,
-        frame: Frame::new(id, data).unwrap(),
-    };
-    a.observe(
-        Traffic {
-            transfer,
-            outcome: Outcome::Sent,
-            channel: Channel::Can1,
-            mailbox: Some(3),
-            controller_hz: 500000,
-        },
-        ms,
-    );
-}
 #[test]
 fn elm_splits_commands_and_waits_for_real_peer_data() {
     let mut a = Adapter::default();
@@ -92,7 +47,7 @@ fn dvi_validates_checksum_then_distinguishes_adapter_ack_and_response() {
     assert_eq!(input(&mut a, 1, &p), [0x20, 1, 0, 0xde]);
     assert_eq!(a.drain_frames()[0].2.id(), 0x123);
     reply(&mut a, 0x456, &[1, 0x78], 3);
-    assert_eq!(a.drain_output(), packet(8, &[0, 0, 4, 0x56, 0x78]));
+    assert_eq!(a.drain_output(), packet(8, &[0, 0, 4, 0x56, 1, 0x78]));
 }
 #[test]
 fn raw_pass_and_block_filters_are_client_selected_and_reversible() {
@@ -128,7 +83,7 @@ fn flow_control_and_multi_frame_data_are_separate_wire_events() {
     reply(&mut a, 0x456, &[0x21, 7, 8, 9, 10, 0, 0, 0], 2);
     assert_eq!(
         a.drain_output(),
-        packet(8, &[0, 0, 4, 0x56, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+        packet(8, &[0, 0, 4, 0x56, 0x10, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
     );
 }
 #[test]
@@ -136,7 +91,7 @@ fn transmit_waits_for_peer_and_obeys_separation_and_block_size() {
     let mut a = binary();
     let mut data = vec![0, 0, 1, 0x23];
     data.extend(0u8..28);
-    input(&mut a, 0, &packet(0x11, &data));
+    assert_eq!(input(&mut a, 0, &packet(0x11, &data)), [0x21, 1, 0, 0xdd]);
     assert_eq!(a.drain_frames()[0].2.data(), [0x10, 28, 0, 1, 2, 3, 4, 5]);
     a.advance(3);
     assert!(a.drain_frames().is_empty());
@@ -158,10 +113,12 @@ fn adapter_reset_works_from_either_mode_and_clears_transport() {
     let mut a = binary();
     for _ in 0..2 {
         let result = input(&mut a, 10, &[0x25, 0, 0xda]);
-        assert!(result.ends_with(b"ELM327 v1.4\r\r>"));
+        assert_eq!(result, [0x35, 0, 0xca]);
         assert!(!a.is_binary());
     }
-    assert!(input(&mut a, 11, b"ATI\r").starts_with(b"ATI\r"));
+    assert!(input(&mut a, 11, b"ATZ \r").ends_with(b"ELM327 v1.4\r\r>"));
+    assert!(input(&mut a, 12, b"DXDP1\r").ends_with(b"OK\r\r>"));
+    assert!(a.is_binary());
 }
 #[test]
 fn malformed_text_does_not_leak_partial_can_data() {
@@ -259,5 +216,5 @@ fn dvi_flow_control_stays_on_the_selected_wire_and_drops_partial_data_on_rate_ch
     reply(&mut a, 0x456, &[0x21, 7, 8, 9, 10], 3);
     assert!(a.drain_output().is_empty());
     reply(&mut a, 0x456, &[2, 9, 8], 4);
-    assert_eq!(a.drain_output(), packet(8, &[0, 0, 4, 0x56, 9, 8]));
+    assert_eq!(a.drain_output(), packet(8, &[0, 0, 4, 0x56, 2, 9, 8]));
 }

@@ -53,6 +53,29 @@ To reuse the adapter, depend on `obdx_ft` and `can`. Construct `Adapter::default
 - The default adapter rates are 500 kbit/s on protocol 2 and 125 kbit/s on protocol 4. The virtual board wires are configured separately. On the reference 500 kbit/s bus, a client using protocol 4 must configure the matching rate. A mismatched adapter does not deliver its frames and increments a separate rate rejection count.
 - Automatic framing uses classic normal addressing and 12-bit lengths. The virtual adapter has millisecond scheduling resolution. Flow-control parameters outside the tested subset, multiple simultaneous diagnostic peers, 06 metadata, uncommon timing options and physical USB behavior need further work. See [the implementation ledger](restrictions.md) before interpreting timeouts.
 
+## Binary receive format
+
+The write acknowledgement and a network reply are independent. For example, a successful short write returns `20 01 00 DE`. The adapter may still hear nothing. A received CAN message produces a separate record with a four-byte big-endian CAN ID. The DVI body length includes the ID. The last byte makes the sum of the entire record equal to `FF` modulo 256.
+
+| Receive setting | Bytes after the ID |
+| --- | --- |
+| `34 02 0B 00`, raw | Exactly one CAN data frame, including any PCI, sequence number or padding. The adapter does not reassemble or generate receive grants in this mode. |
+| `34 02 0B 01`, single frame | The original ISO-TP protocol control information (PCI) byte and every remaining byte up to the received DLC. Transmit padding options do not change it. |
+| `34 02 0B 01`, multiple frames | The original two first-frame PCI bytes, then exactly the length declared there. Consecutive-frame PCI and trailing padding are omitted. No partial record is sent. |
+
+A padded two-byte reply on `728` begins `08 0C 00 00 07 28 02`. A 27-byte reply begins `08 21 00 00 07 28 10 1B`. The latter has 33 body bytes. Returning just 31 loses the first-frame header. The [DVI formatter](../packages/obdx_ft/src/dvi.rs) owns this layout. [ISO-TP transport](../packages/obdx_ft/src/transport.rs) retains the first CAN frame until the last fragment arrives. Formatted ELM text still receives the payload alone.
+
+Captured FT records include short `08` replies and `09 10 05` for a 4,095-byte message. The model uses `08` up to 255 body bytes and `09` with a two-byte big-endian length above that. For assembled messages this puts the transition between 249 and 250 application bytes. That exact transition is tested synthetically and has not been measured on hardware.
+
+### Flow control and reconnects
+
+- Automatic transmit (`0F`) and receive (`0B`) can be set separately. With raw receive, the host sees the peer's flow-control frame and an automatic write can still use it. After the first frame, a segmented write waits for the configured peer. A second grant cannot cut short the separation between frames.
+- With automatic receive and a matching FLOW filter, the configured `34/09` frame goes back on the same wire. For a finite block size, another grant follows each complete block if bytes remain. Zero allows the rest of the message in one block. See [ISO-TP frame types](https://docs.kernel.org/networking/iso15765-2.html#transport-protocol-and-associated-frame-types).
+- Changing a format, filter, connection or bit rate can invalidate an unfinished message. See [FT-01, FT-04 and FT-08](restrictions.md#virtual-adapter) for the precise scope. A disconnected, malformed or timed-out partial reply never becomes a successful data record.
+- The [DVI reset sequence](https://obdxpro.com/wp-content/uploads/2026/11/OBDX-Pro-DVI-Protocol-Reference.pdf#page=21) accepts two acknowledgement forms. The emulator answers `25 00 DA` with `35 00 CA`, resets to text mode and waits for the separate `ATZ` command. The text parser retains its virtual identity and existing line endings.
+
 ## Repeatable checks
 
-Run `cargo test -p obdx_ft --locked --offline` for synthetic framing, timing and filter tests. [Session tests](../full_emulator/tests/session.rs) also verify a silent board produces no positive reply. The [Mac port test](../full_emulator/macos/Tests/SerialCheck.swift) opens only the PTY created by its own process. The test build uses its own per-process discovery filename. It verifies ELM and binary DVI peer-presence checks with a supplied AJ profile and checks the two ordered CAN1 request/reply pairs in the recording. No physical ECU is required.
+Run `cargo test -p obdx_ft --locked --offline` for [synthetic framing and flow-control tests](../packages/obdx_ft/tests/framing.rs), including a transfer between two virtual adapters, and [adapter, timing and filter tests](../packages/obdx_ft/tests/adapter.rs).
+
+[Session tests](../full_emulator/tests/session.rs) also verify a silent board produces no positive reply. The [Mac port test](../full_emulator/macos/Tests/SerialCheck.swift) opens only the PTY created by its own process. The test build uses its own per-process discovery filename. With the AJ profile it verifies ELM and DVI Tester Present, a multi-frame identification response, and binary reboot. The test compares the returned bytes to ten ordered CAN1 frames, including the flow-control grant. The identification value comes from the running guest. The synthetic case checks for silence from the missing peer. No physical ECU is required.
