@@ -26,6 +26,8 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
+  --break TARGET           Stop at hex PC, reset, exception, irq, irq@N or scan
+  --history N              Retain the last N attempted instruction positions
   --steps N                Initial execution slots (default 64 million)
   --until-screen           End the initial run at the first populated frame
   --idle-ms N              Then apply 800 rpm for N virtual milliseconds
@@ -48,6 +50,8 @@ fn run() -> Result<(), String> {
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
     let mut session = false;
+    let mut target = None;
+    let mut history = 0;
     let mut pwm = None;
     let mut can_log = None;
     let mut peers = std::collections::BTreeSet::new();
@@ -165,6 +169,19 @@ fn run() -> Result<(), String> {
                 can_log = Some(PathBuf::from(value()?));
                 continue;
             }
+            "--break" => {
+                if target.is_some() {
+                    return Err("specify one stop condition".into());
+                }
+                target = Some(number()?.parse::<debugger::Target>()?);
+                continue;
+            }
+            "--history" => {
+                history = number()?
+                    .parse::<usize>()
+                    .map_err(|_| "expected an unsigned history depth")?;
+                continue;
+            }
             "--no-ack" => {
                 let bus = match number()?.as_str() {
                     "0" => 0,
@@ -215,7 +232,9 @@ fn run() -> Result<(), String> {
         }
         images = synthetic::pattern();
         silent = true;
-        until = true;
+        if target.is_none() {
+            until = true;
+        }
     }
     if silent && (idle != 0 || !keys.is_empty()) {
         return Err("wheel and idle inputs require the virtual vehicle".into());
@@ -241,6 +260,11 @@ fn run() -> Result<(), String> {
     let mut bench = Bench::new(
         Machine::with_clocks(&images, mode, coverage, clocks).map_err(|e| e.to_string())?,
     );
+    if session && history > full_emulator::session::HISTORY_LIMIT {
+        return Err("session history supports up to 4096 instruction positions".into());
+    }
+    bench.debug.arm(target);
+    bench.debug.set_depth(history);
     for (index, address) in peers {
         bench.machine.attach_i2c(index, address, [0; 256]);
         eprintln!("Model  [I2C-01] Synthetic register device on I2C{index} at {address:#04x}");
@@ -292,31 +316,40 @@ fn run() -> Result<(), String> {
     let start = Instant::now();
     let result = (|| -> Result<Progress, ExecutionError> {
         let initial = bench.run(budget, until)?;
-        if until && initial == Progress::Budget {
+        if initial == Progress::Stopped || until && initial == Progress::Budget {
             return Ok(initial);
         }
         if idle > 0 {
             bench.vehicle.as_mut().unwrap().rpm = 800;
-            bench.run_ms(idle)?;
+            if bench.run_ms(idle)? == Progress::Stopped {
+                return Ok(Progress::Stopped);
+            }
         }
         // [ASSUMPTION HOST-01] CLI tap lengths are a test stimulus.
         // Vehicle::button can be driven independently by another host.
         for button in keys {
             bench.vehicle.as_mut().unwrap().button = Some(button);
-            bench.run_ms(160)?;
+            if bench.run_ms(160)? == Progress::Stopped {
+                return Ok(Progress::Stopped);
+            }
             bench.vehicle.as_mut().unwrap().button = None;
             let release = if matches!(button, Button::Down | Button::Up) {
                 220
             } else {
                 320
             };
-            bench.run_ms(release)?;
+            if bench.run_ms(release)? == Progress::Stopped {
+                return Ok(Progress::Stopped);
+            }
         }
         Ok(initial)
     })();
     let wall = start.elapsed().as_secs_f64();
     let modeled = bench.machine.cycles() as f64 / REFERENCE_HZ as f64;
     output::report(&bench);
+    if target.is_some() || history > 0 {
+        output::debug(&bench)
+    }
     println!(
         "Host   {wall:.4} s   {:.2}x modeled real time   {:.2} MIPS",
         modeled / wall,
@@ -375,7 +408,14 @@ fn run() -> Result<(), String> {
             .ok_or("no active scanout to export")?;
         output::screen(screen, &path).map_err(|e| format!("frame export: {e}"))?
     }
-    if !real {
+    if let Some(armed) = bench.debug.target() {
+        return Err(format!(
+            "INCONCLUSIVE: observation ended before reaching {armed}"
+        ));
+    }
+    if bench.debug.hit().is_some() {
+        println!("Debugger stopped at the requested boundary. Hardware equivalence unverified.");
+    } else if !real {
         if !bench.display.as_ref().is_some_and(|f| {
             f.width == 480 && f.height == 272 && f.layers == 1 && f.non_background == 122820
         }) {

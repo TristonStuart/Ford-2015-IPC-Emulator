@@ -4,6 +4,9 @@ mod controls;
 mod packet;
 use crate::Bench;
 use std::io::{BufRead, Write};
+/// [OBSERVER DBG-01] Bound the interactive metadata per reply. CLI
+/// reporting outside the session protocol has no equivalent cap.
+pub const HISTORY_LIMIT: usize = 4096;
 
 #[derive(Clone)]
 struct Runtime {
@@ -21,9 +24,13 @@ impl Runtime {
                 self.wheel
                     .sample(v, self.bench.machine.cycles() / ipc_core::CYCLES_PER_MS);
             }
-            if let Err(e) = self.bench.run_ms(1) {
-                self.failure = Some(format!("{e:?}"));
-                break;
+            match self.bench.run_ms(1) {
+                Ok(crate::Progress::Stopped) => break,
+                Ok(_) => {}
+                Err(e) => {
+                    self.failure = Some(format!("{e:?}"));
+                    break;
+                }
             }
         }
     }

@@ -118,6 +118,22 @@ func startTest(_ app: App) {
                 }
                 print("PASS CAN ACK loss, reconnect and replay")
             }
+            let boundary = try pipe.exchange(["history 48", "break scan", "run 60"])
+            let one = try pipe.exchange(["step 1"])
+            guard boundary.fields["stopped"] == "scan", boundary.fields["recent"] != nil,
+                one["ops"] == boundary["ops"] + 1, one.fields["stopped"] == nil else {
+                throw LinkError.issue("Processor stop or step failed")
+            }
+            model.reading = boundary
+            model.paused = true
+            let original = window.contentView!
+            let screen = NSHostingView(rootView: ProcessorView(model: model))
+            window.contentView = screen
+            window.setContentSize(screen.fittingSize)
+            try await settle()
+            try capture("processor")
+            window.contentView = original
+            print("PASS processor stop, history and single step")
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
             model.disconnect()

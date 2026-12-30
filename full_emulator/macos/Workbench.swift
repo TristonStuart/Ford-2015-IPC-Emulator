@@ -60,6 +60,9 @@ final class Workbench: ObservableObject {
     @Published var speed = 1.0
     @Published var selection = false
     @Published var monitor = false
+    @Published var processorPanel = false
+    @Published var onBootStop: String?
+    @Published var onBootHistory = false
     @Published var fault: String?
     @Published var paused = false
     @Published var reading = Reading()
@@ -185,6 +188,11 @@ final class Workbench: ObservableObject {
                     self.waitingForFiles = true
                 }
                 inputs.power = .on
+                if let target = onBootStop {
+                    pending.append("break \(target)")
+                    onBootStop = nil
+                }
+                if onBootHistory { pending.append("history 48") }
                 if profile.boot != .pattern { pending += inputs.initial }
                 paused = false
                 requestTime = 0
@@ -262,6 +270,14 @@ final class Workbench: ObservableObject {
         measureStart = 0
         paused = true
     }
+    func arm(_ target: String?) {
+        if connected { pending.append("break " + (target ?? "off")) }
+        else { onBootStop = target }
+    }
+    func setHistory(_ enabled: Bool) {
+        onBootHistory = enabled
+        if connected { pending.append(enabled ? "history 48" : "history 0") }
+    }
     func acknowledge(bus: Int, enabled: Bool) {
         if connected { pending.append("ack \(bus) \(enabled ? 1 : 0)") }
     }
@@ -327,13 +343,16 @@ final class Workbench: ObservableObject {
                     let time = ProcessInfo.processInfo.systemUptime
                     // The inspector consumes snapshots at 8 Hz. The serial
                     // byte stream and virtual wire still run at every slice.
-                    if !self.monitor || time - self.lastDraw >= 0.125 || self.paused || frame.error != nil
+                    let stopped = frame.fields["stopped"] != nil
+                    if (!self.monitor && !self.processorPanel) || time - self.lastDraw >= 0.125
+                        || self.paused || frame.error != nil || stopped
                         || frame["saved"] != self.reading["saved"]
+                        || frame.fields["armed"] != self.reading.fields["armed"]
                     {
                         self.reading = frame
                         self.lastDraw = time
                     }
-                    if frame.error != nil { self.paused = true }
+                    if frame.error != nil || stopped { self.paused = true }
                     if time - self.measureStart >= 0.5 {
                         if self.measureStart > 0 {
                             self.actual = max(

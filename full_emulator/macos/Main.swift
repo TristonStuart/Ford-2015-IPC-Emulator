@@ -122,6 +122,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(view, "Signals", "3", #selector(signals))
         view.addItem(.separator())
         add(view, "Hardware Monitor…", "d", #selector(inspector))
+        add(view, "Processor…", "b", #selector(processor))
         view.addItem(
             withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
             keyEquivalent: "f"
@@ -133,7 +134,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
     }
-    @objc func profile() { if !model.monitor { model.selection = true } }
+    @objc func profile() { if !model.monitor && !model.processorPanel { model.selection = true } }
     @objc func power() { if !model.selection { model.power() } }
     @objc func export() { model.exportLCD() }
     @objc func pause() { if model.connected { model.paused.toggle() } }
@@ -145,7 +146,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func cluster() { model.page = 0 }
     @objc func display() { model.page = 1 }
     @objc func signals() { model.page = 2 }
-    @objc func inspector() { if !model.selection { model.monitor = true } }
+    @objc func inspector() { if !model.selection && !model.processorPanel { model.monitor = true } }
+    @objc func processor() { if !model.selection && !model.monitor { model.processorPanel = true } }
     func windowDidResignKey(_ notification: Notification) { model.keyUp() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {

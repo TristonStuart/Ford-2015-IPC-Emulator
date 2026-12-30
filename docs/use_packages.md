@@ -12,7 +12,7 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | display | none | [Scanout, Framebuffer, render](../packages/display/src/lib.rs) |
 | mpc5606s | e200, can | [Peripherals, Coverage, ClockConfig, ResetCause](../packages/mpc5606s/src/lib.rs) |
 | ipc_core | images, e200, can, mpc5606s, display | [Machine, Event](../packages/ipc_core/src/machine.rs) |
-| debugger | e200 | [Trace](../packages/debugger/src/lib.rs) |
+| debugger | e200 | [Trace](../packages/debugger/src/lib.rs), [Control, Target, Position](../packages/debugger/src/stops.rs) |
 | full_emulator | obdx_ft, images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |
 
 For example, for an application next to the checkout use

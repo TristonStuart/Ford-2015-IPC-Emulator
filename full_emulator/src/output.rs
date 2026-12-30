@@ -333,3 +333,31 @@ pub fn can(bench: &Bench, path: &Path) -> io::Result<()> {
     }
     out.flush()
 }
+
+/// Human-readable state after an explicit debugger request.
+pub fn debug(bench: &Bench) {
+    for pos in bench.debug.history() {
+        println!(
+            "Recent tick {:>12}   retired {:>12}   PC {:#010x}",
+            pos.tick, pos.retired, pos.pc
+        );
+    }
+    if let Some(hit) = bench.debug.hit() {
+        println!(
+            "Break  {}   PC {:#010x}   tick {}   retired {}",
+            hit.target, hit.position.pc, hit.position.tick, hit.position.retired
+        )
+    }
+    let r = bench.machine.regs();
+    println!(
+        "State  LR {:08x}   CTR {:08x}   MSR {:08x}   CR {:08x}   XER {:08x}",
+        r.lr, r.ctr, r.msr, r.cr, r.xer
+    );
+    for i in (0..32).step_by(4) {
+        print!("GPR   ");
+        for (j, value) in r.gpr.iter().enumerate().skip(i).take(4) {
+            print!(" r{j:02} {value:08x}  ")
+        }
+        println!();
+    }
+}

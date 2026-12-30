@@ -25,6 +25,7 @@ The app starts with the ignition off. The first press starts the session with po
 | Reset controller | ⌘R |
 | Save or restore one in-memory checkpoint | ⌘K, ⌘J |
 | Hardware monitor and virtual CAN | ⌘D |
+| [Processor, one-shot stops and history](debugger.md) | ⌘B |
 | Save the native LCD to PNG | ⌘S |
 
 Use the wheel to dismiss any key-on prompts. On the tested configuration, highlight Gauge Mode, then press Right, Down, Down to reach Gauge Detail. Exact prompts and menu positions depend on the input files and module state.

@@ -118,6 +118,20 @@ impl Runtime {
                 name,
                 v.parse().map_err(|_| "expected integer")?,
             )?,
+            ["break", "off"] => self.bench.debug.arm(None),
+            ["break", target] => self
+                .bench
+                .debug
+                .arm(Some(target.parse::<debugger::Target>()?)),
+            ["history", n] => {
+                let depth = number(n)?;
+                // [OBSERVER DBG-01] Bound the interactive metadata only.
+                // Longer CLI and library traces have no such packet limit.
+                if depth as usize > super::HISTORY_LIMIT {
+                    return Err("session history supports up to 4096 instruction positions".into());
+                }
+                self.bench.debug.set_depth(depth as usize);
+            }
             ["ack", n, v] => {
                 let channel = match *n {
                     "0" => Channel::Can0,
@@ -149,6 +163,7 @@ impl Runtime {
                 self.wheel.held = false;
             }
             ["reset"] => {
+                self.bench.debug.resume();
                 self.bench.machine.functional_reset();
                 self.bench.display = None;
                 self.bench.first_lcd = None;

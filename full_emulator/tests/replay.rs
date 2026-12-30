@@ -56,3 +56,78 @@ fn millisecond_budgets_track_reference_time_with_or_without_clock_observation() 
     assert_eq!(a.machine.regs(), b.machine.regs());
     assert_eq!(a.machine.retired(), b.machine.retired());
 }
+
+#[test]
+fn a_stop_precedes_the_next_fetch_and_never_changes_the_program() {
+    let make =
+        || Bench::new(Machine::new(&synthetic::pattern(), Boot::Reset, Coverage::Strict).unwrap());
+    let mut normal = make();
+    let mut inspected = make();
+    inspected.debug.set_depth(3);
+    inspected.debug.arm(Some(debugger::Target::Pc(8)));
+    assert_eq!(inspected.run(5, false).unwrap(), Progress::Stopped);
+    assert_eq!(inspected.machine.cycles(), 0);
+    assert_eq!(inspected.machine.retired(), 0);
+    assert!(inspected.debug.history().is_empty());
+    inspected.debug.arm(Some(debugger::Target::Pc(24)));
+    assert_eq!(inspected.run_ms(20).unwrap(), Progress::Stopped);
+    assert_eq!(inspected.machine.retired(), 4);
+    assert_eq!(inspected.machine.regs().pc, 24);
+    assert_eq!(
+        inspected
+            .debug
+            .history()
+            .iter()
+            .map(|p| p.pc)
+            .collect::<Vec<_>>(),
+        [12, 16, 20]
+    );
+    assert_eq!(inspected.run(1, false).unwrap(), Progress::Budget);
+    assert!(inspected.debug.hit().is_none());
+    normal.run(100000, false).unwrap();
+    inspected.run(99995, false).unwrap();
+    assert_eq!(normal.machine.regs(), inspected.machine.regs());
+    assert_eq!(normal.machine.retired(), inspected.machine.retired());
+    assert_eq!(normal.machine.cycles(), inspected.machine.cycles());
+    assert_eq!(normal.display, inspected.display);
+}
+#[test]
+fn a_scan_break_includes_the_delivered_frame_and_resumes_once() {
+    let mut b =
+        Bench::new(Machine::new(&synthetic::pattern(), Boot::Reset, Coverage::Strict).unwrap());
+    b.debug.arm(Some(debugger::Target::Scan));
+    assert_eq!(b.run_ms(50).unwrap(), Progress::Stopped);
+    assert_eq!(b.machine.scans(), 1);
+    assert!(b.display.as_ref().unwrap().populated());
+    assert_eq!(b.first_lcd, Some(b.debug.hit().unwrap().position.tick));
+    assert_eq!(b.run_ms(50).unwrap(), Progress::Budget);
+    assert!(b.machine.scans() >= 3);
+}
+
+#[test]
+fn strict_reset_stop_preserves_faulting_attempt_and_new_vector() {
+    use images::{ImageSet, PBL_SIZE, Slot};
+    let mut p = vec![0xff; PBL_SIZE];
+    // Load the base of an absent peripheral slot into r3 and store r4.
+    for (i, word) in [0x005a005au32, 8, 0x7078e3fa, 0x7060c020, 0x54830000]
+        .into_iter()
+        .enumerate()
+    {
+        p[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes())
+    }
+    let mut images = ImageSet::default();
+    images.put(Slot::Pbl, &p).unwrap();
+    let mut b = Bench::new(Machine::new(&images, Boot::Reset, Coverage::Strict).unwrap());
+    b.debug.set_depth(2);
+    b.debug.arm(Some(debugger::Target::Reset));
+    assert_eq!(b.run(10, false).unwrap(), Progress::Stopped);
+    assert_eq!(b.machine.regs().pc, 8);
+    assert_eq!(b.machine.last_checkstop().unwrap().pc, 16);
+    let attempt = b.debug.history().back().unwrap();
+    let hit = b.debug.hit().unwrap();
+    assert_eq!(attempt.pc, 16);
+    assert_eq!(attempt.retired, 2);
+    assert_eq!(hit.position.retired, 2);
+    assert_eq!(b.run(3, false).unwrap(), Progress::Budget);
+    assert_eq!(b.machine.resets(), 2)
+}

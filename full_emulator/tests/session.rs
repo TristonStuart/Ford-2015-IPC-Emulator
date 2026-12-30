@@ -118,3 +118,33 @@ fn virtual_peer_acknowledgements_are_per_wire_and_checkpointed() {
     assert!(samples[1].0.contains(" ack0=1 ") && samples[1].0.contains(" ack1=0 "));
     assert_eq!(samples[0], samples[2])
 }
+
+#[test]
+fn a_saved_stop_restores_registers_and_pc_history_without_a_second_fetch() {
+    let mut report = Vec::new();
+    let commands =
+        b"history 4\nbreak 0x18\nrun 5\nsave\nrun 0\nstep 1\nrestore\nrun 0\nstep 1\nquit\n";
+    session::serve(
+        make(&synthetic::pattern()),
+        commands.as_slice(),
+        &mut report,
+    )
+    .unwrap();
+    let s = packets(&report);
+    assert!(s[0].0.contains(" stopped=0x00000018 "));
+    assert!(
+        s[0].0
+            .contains(" recent=00000008@0@0,0000000C@16@1,00000010@32@2,00000014@48@3")
+    );
+    assert!(s[0].0.contains(" r31="));
+    assert_eq!(s[1], s[3]);
+    assert_eq!(s[2], s[4]);
+    assert!(s[2].0.contains(" ops=5 pc=28 "));
+    assert!(!s[2].0.contains(" stopped="))
+}
+#[test]
+fn a_session_rejects_oversize_history_and_invalid_breakpoints() {
+    for input in ["history 4097\n", "break fff\n", "break garbage\n"] {
+        assert!(session::serve(make(&synthetic::pattern()), input.as_bytes(), Vec::new()).is_err());
+    }
+}

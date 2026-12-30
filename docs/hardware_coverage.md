@@ -19,7 +19,7 @@ The reference board is the FR33 cluster with a provisional MPC5606S-family model
 | CAN | Two [timed virtual buses](can.md), standard and extended frames, independent masks, lock and overrun behavior, arbitration, six-entry FIFO, remote answers, ACK errors and retries, six mailbox interrupt groups per controller. | Wire capture, bit errors, bus-off, physical transceiver and independent FIFO timing. |
 | Motors and lamps | Signed dual-bridge duty pairs loaded on PWM overflow, timed stall detection, routed pins, GT and GT350 faces. | Inertia, backlash, electrical loads, moving-rotor feedback and printed dial calibration. |
 | Serial | [FT-style ELM and DVI subset](adapter.md), local PTY, actual virtual wire traffic. | No USB enumeration, electrical interface or guarantee of client compatibility. |
-| Desktop | Native Mac UI, profile handling, wheel controls, module inputs, virtual CAN monitor, pause, instruction step and in-memory checkpoints. | No claim of diagnostic, programming or recovery compatibility. |
+| Desktop | Native Mac UI, profile handling, wheel controls, module inputs, virtual CAN monitor, pause, instruction step, [read-only registers and one-shot stops](debugger.md) and in-memory checkpoints. | No claim of diagnostic, programming or recovery compatibility. |
 
 ## Sources and interpretation
 

@@ -1,5 +1,5 @@
 use crate::Pacing;
-use debugger::Trace;
+use debugger::{Control, Position, Target, Trace};
 use display::Framebuffer;
 use ipc_core::{CYCLES_PER_MS, ClockPhase, Machine};
 use vehicle::Vehicle;
@@ -8,6 +8,7 @@ use vehicle::Vehicle;
 pub enum Progress {
     Budget,
     PopulatedFrame,
+    Stopped,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClockObservation {
@@ -32,6 +33,7 @@ pub struct Bench {
     pub machine: Machine,
     pub vehicle: Option<Vehicle>,
     pub trace: Option<Trace>,
+    pub debug: Control,
     pub display: Option<Framebuffer>,
     pub pacing: Pacing,
     /// Opt-in passive log. Streaming hosts drain it between execution slices.
@@ -50,6 +52,7 @@ impl Bench {
             observe_clock: None,
             previous_clock: None,
             trace: None,
+            debug: Control::default(),
             display: None,
             pacing: Pacing::Free,
             traffic: None,
@@ -71,12 +74,12 @@ impl Bench {
     }
     /// Signal durations are measured on the board timeline. A clock
     /// transition changes the number of instructions, never the pulse width.
-    pub fn run_ms(&mut self, milliseconds: u32) -> Result<(), ipc_core::ExecutionError> {
+    pub fn run_ms(&mut self, milliseconds: u32) -> Result<Progress, ipc_core::ExecutionError> {
         let end = self
             .machine
             .cycles()
             .saturating_add(u64::from(milliseconds) * CYCLES_PER_MS);
-        self.advance(u64::MAX, false, Some(end)).map(|_| ())
+        self.advance(u64::MAX, false, Some(end))
     }
     fn flush_adapter(ft: &mut obdx_ft::Adapter, m: &mut Machine, misses: &mut u64) {
         for (channel, rate, frame) in ft.drain_frames() {
@@ -104,6 +107,17 @@ impl Bench {
             }
         }
     }
+    fn position(&self) -> Position {
+        Position {
+            pc: self.machine.regs().pc,
+            tick: self.machine.cycles(),
+            retired: self.machine.retired(),
+        }
+    }
+    fn stopped(&mut self) -> Result<Progress, ipc_core::ExecutionError> {
+        self.pacing.wait(self.machine.cycles());
+        Ok(Progress::Stopped)
+    }
     fn advance(
         &mut self,
         budget: u64,
@@ -111,6 +125,15 @@ impl Bench {
         until: Option<u64>,
     ) -> Result<Progress, ipc_core::ExecutionError> {
         self.sample_clock();
+        if budget == 0 || until == Some(self.machine.cycles()) {
+            return Ok(Progress::Budget);
+        }
+        self.debug.resume();
+        // An entry breakpoint precedes the first fetch and host sampling.
+        let pos = self.position();
+        if self.debug.reached(Target::Pc(pos.pc), pos) {
+            return self.stopped();
+        }
         for _ in 0..budget {
             let m = &mut self.machine;
             if until.is_some_and(|end| m.cycles() >= end) {
@@ -137,6 +160,7 @@ impl Bench {
             if let Some(trace) = &mut self.trace {
                 trace.observe(m.regs(), m.retired(), m.cycles())
             }
+            self.debug.record(m.regs().pc, m.cycles(), m.retired());
             let event = m.step()?;
             if self.observe_clock.is_some() {
                 self.sample_clock();
@@ -161,17 +185,34 @@ impl Bench {
                     car.observe(frame)
                 }
             }
+            let mut captured = false;
             if event.reset.is_some() {
                 self.display = None
             } else if event.scan {
                 self.display = display::render(m.board());
                 if self.display.as_ref().is_some_and(Framebuffer::populated) {
                     self.first_lcd.get_or_insert(m.cycles());
-                    if stop_on_frame {
-                        self.pacing.wait(m.cycles());
-                        return Ok(Progress::PopulatedFrame);
-                    }
+                    captured = stop_on_frame;
                 }
+            }
+            // Deliver a completed slot's frame, interrupts and traffic
+            // before reporting a stop at the following host boundary.
+            if let Some(target) = self.debug.target() {
+                let position = self.position();
+                let actual = match target {
+                    Target::Pc(_) => Some(Target::Pc(position.pc)),
+                    Target::Interrupt(_) => event.interrupt.map(|n| Target::Interrupt(Some(n))),
+                    Target::Reset => event.reset.map(|_| Target::Reset),
+                    Target::Exception => event.exception.map(|_| Target::Exception),
+                    Target::Scan => event.scan.then_some(Target::Scan),
+                };
+                if actual.is_some_and(|t| self.debug.reached(t, position)) {
+                    return self.stopped();
+                }
+            }
+            if captured {
+                self.pacing.wait(m.cycles());
+                return Ok(Progress::PopulatedFrame);
             }
         }
         self.pacing.wait(self.machine.cycles());

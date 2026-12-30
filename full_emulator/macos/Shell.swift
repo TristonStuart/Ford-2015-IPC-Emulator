@@ -130,6 +130,15 @@ struct Shell: View {
                 }.padding(.horizontal, 16).frame(height: 39)
             } else if let error = model.reading.error {
                 notice("Model stop  ·  " + error)
+            } else if let stopped = model.reading.fields["stopped"] {
+                HStack {
+                    Image(systemName: "pause.circle.fill").foregroundColor(.signal)
+                    Text("Stopped at " + stopped + "    PC 0x" + model.reading.hex("pc"))
+                        .font(.system(size: 12, design: .monospaced))
+                    Spacer()
+                    Button("Processor   ⌘B") { model.processorPanel = true }
+                    Button("Resume") { model.paused = false }
+                }.padding(.horizontal, 15).frame(height: 34)
             } else if model.reading["stops"] > 0 {
                 notice(
                     "Checkstop reset at 0x" + model.reading.hex("stopAddress") + "   ·   "
@@ -146,6 +155,7 @@ struct Shell: View {
             .preferredColorScheme(.dark)
             .sheet(isPresented: $model.selection) { ProfileEditor(model: model, selection: model.profile) }
             .sheet(isPresented: $model.monitor) { Inspector(model: model, log: model.log) }
+            .sheet(isPresented: $model.processorPanel) { ProcessorView(model: model) }
             .alert(
                 "Emulator session",
                 isPresented: Binding(get: { model.fault != nil }, set: { if !$0 { model.fault = nil } })

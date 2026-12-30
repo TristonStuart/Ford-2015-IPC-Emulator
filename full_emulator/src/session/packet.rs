@@ -50,6 +50,41 @@ impl Runtime {
             pixels.len(),
             u8::from(saved)
         )?;
+        let debug = &self.bench.debug;
+        if let Some(t) = debug.target() {
+            write!(header, " armed={t}")?
+        }
+        if let Some(hit) = debug.hit() {
+            write!(header, " stopped={}", hit.target)?
+        }
+        write!(
+            header,
+            " history={} ctr={} cr={} xer={} ivpr={} srr0={} srr1={} csrr0={} csrr1={} dear={} esr={} mcsr={}",
+            debug.depth(),
+            r.ctr,
+            r.cr,
+            r.xer,
+            r.ivpr,
+            r.srr0,
+            r.srr1,
+            r.csrr0,
+            r.csrr1,
+            r.dear,
+            r.esr,
+            r.mcsr
+        )?;
+        for (i, v) in r.gpr.iter().enumerate() {
+            write!(header, " r{i}={v}")?
+        }
+        if !debug.history().is_empty() {
+            write!(header, " recent=")?;
+            for (i, p) in debug.history().iter().enumerate() {
+                if i != 0 {
+                    write!(header, ",")?
+                }
+                write!(header, "{:08X}@{}@{}", p.pc, p.tick, p.retired)?;
+            }
+        }
         write!(
             header,
             " resets={} stops={} exceptions={} irq={} dma={} unknown={} disputed={} reads={} writes={} lamps={}",
@@ -72,6 +107,13 @@ impl Runtime {
                 header,
                 " stopPC={} stopAddress={}",
                 stopped.pc, stopped.fault.address
+            )?;
+        }
+        if let Some(entry) = m.last_exception() {
+            write!(
+                header,
+                " exception={:?} exceptionPC={} exceptionAddress={} exceptionVector={}",
+                entry.kind, entry.pc, entry.fault.address, entry.vector
             )?;
         }
         if let Some((_, cause)) = m.last_reset() {

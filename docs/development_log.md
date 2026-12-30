@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Processor debugger
+
+[Host stop conditions](debugger.md) cover entry, hex PC, accepted interrupt, delivered exception, guest reset and scan. The CPU, board and vehicle receive no debugging state. The Mac panel, CLI and session expose registers, optional bounded history and a one-shot pause. The CLI reports an unmet target as inconclusive. Checkpoints retain debugger state.
+
+183 tests passed. Verified both Mac profiles including scan stop, step and serial cleanup. The original PBL reached the AJ entry at tick 2,574,800 after 413,515 retirements. The first strict checkstop now follows 635,791 retirements after the timing changes. Its unretired attempt and post-reset vector are separately visible. With Unused slots the first vector-184 interrupt arrived at tick 90,240,820. Enabling history preserved the first menu, CAN and PWM reports byte-for-byte.
+
 ## 2026-12-30 · CAN acknowledgement, fault status and retry
 
 Added missing ACK waveforms, failed attempts, warning and error interrupts, passive suspension and retries to [the virtual CAN link](can.md#test-a-missing-acknowledgement). The CLI, session and Mac monitor can change the peer setting without changing guest registers. Error counters and pending attempts survive a host checkpoint. A board reset clears the controller and preserves the host setting.

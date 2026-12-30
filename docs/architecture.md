@@ -54,7 +54,7 @@ The [compositor](../packages/display/src/compositor.rs) interprets the latched D
 
 ### Debugging
 
-Core inspection exposes register state, event results, storage peeks and device counts. The independent [debugger](../packages/debugger/src/lib.rs) receives immutable registers and returns a first-visit record. It has no control path into the CPU. AJ labels are opt-in and meaningful only with the corresponding firmware revision. Observation must remain independent of clocking, interrupt delivery and control flow.
+Core inspection exposes register state, event results, storage peeks and device counts. The independent [debugger](../packages/debugger/src/lib.rs) receives immutable registers for first visits. [Stop conditions](debugger.md) use the PC and event facts passed by value. The host can end an execution slice after event delivery or before fetch. It has no control path into the CPU. AJ labels are opt-in and meaningful only with the corresponding firmware revision. Observation must remain independent of clocking, interrupt delivery and control flow.
 
 ### Physical cluster outputs
 
