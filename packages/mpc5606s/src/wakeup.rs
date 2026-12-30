@@ -7,7 +7,7 @@ use e200::Width;
 pub(super) use receiver::Receiver;
 
 pub(super) const BASE: u32 = 0xc3f94000;
-const WISR: u32 = BASE + 0x14;
+pub(super) const WISR: u32 = BASE + 0x14;
 const IRER: u32 = BASE + 0x18;
 const WRER: u32 = BASE + 0x1c;
 const EXTERNAL: u32 = (1 << 19) - 1;
@@ -22,7 +22,7 @@ pub(super) fn readable(a: u32, w: Width) -> bool {
         _ => false,
     }
 }
-fn sync(r: &Registers, irq: &mut Interrupts) {
+pub(super) fn sync(r: &Registers, irq: &mut Interrupts) {
     let asserted = r.word(WISR) & r.word(IRER);
     for (vector, mask) in [(46, 0x7f), (47, 0x3f80), (48, 0x7c000)] {
         if asserted & mask != 0 {
@@ -33,7 +33,16 @@ fn sync(r: &Registers, irq: &mut Interrupts) {
     }
 }
 pub(super) fn request(r: &Registers) -> bool {
-    r.word(WISR) & r.word(WRER) != 0
+    r.word(WISR) & (r.word(WRER) | 3 << 19) != 0
+        || (r.word(BASE + 8) & 0x1000_0000 != 0 && r.word(BASE) & 0xc000_0000 != 0)
+}
+/// PXD10RM Table 41-1 and section 41.5.4. On-chip status is read-only
+/// here. Only the RTC's own flag clears or disables its request.
+pub(super) fn internal(r: &mut Registers, api: bool, rtc: bool) {
+    r.put(
+        WISR,
+        r.word(WISR) & EXTERNAL | u32::from(api) << 19 | u32::from(rtc) << 20,
+    )
 }
 pub(super) fn edge(r: &mut Registers, irq: &mut Interrupts, pin: u8, high: bool) {
     if let Some(index) = PINS.iter().position(|&n| n == pin) {
@@ -45,7 +54,7 @@ pub(super) fn edge(r: &mut Registers, irq: &mut Interrupts, pin: u8, high: bool)
         }
         if pin == 72 {
             // [UNIMPLEMENTED WK-02] NMI status and overrun are visible.
-            // CPU delivery, RTC/API sources and low-power exit are pending.
+            // CPU exception delivery remains pending.
             let cfg = r.word(BASE + 8);
             if cfg & if high { 0x04000000 } else { 0x02000000 } != 0 {
                 let flags = r.word(BASE);

@@ -68,6 +68,14 @@ impl std::ops::Index<usize> for Gates {
     }
 }
 impl Gates {
+    /// DRUN resets the PCTL enables. Keep the local timer origins
+    /// when parking the two retained PD0 blocks at that boundary.
+    pub(super) fn restore_backup(&mut self, old: [Line; 2], at: u64) {
+        for (id, mut line) in [RTC, SAMPLER].into_iter().zip(old) {
+            line.set(false, at);
+            self.lines[id] = line
+        }
+    }
     // The QuadSPI block has a system-clocked SPI interface and a
     // separately timed flash command engine. Both share one PCTL entry.
     pub fn quad(&self) -> Line {

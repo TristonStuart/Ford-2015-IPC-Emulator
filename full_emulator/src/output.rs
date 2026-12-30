@@ -39,6 +39,16 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    if let Some(tick) = m.last_standby() {
+        println!(
+            "Power  {} standby entries   last at tick {tick}   WKPU {:#08x}",
+            m.standby_entries(),
+            p.wake_flags()
+        );
+    }
+    if let Some((tick, flags)) = m.last_wake() {
+        println!("Wake   tick {tick}   WKPU {flags:#08x}");
+    }
     if let Some(c) = m.cycle_counts() {
         println!(
             "Cycles {} total   {} core   {} flash waits   {} bridge waits",

@@ -13,7 +13,7 @@ pub use sccm::Button;
 
 /// [ASSUMPTION VEH-04] Unmeasured post-ignition activity of the other
 /// modules. Does not put the cluster to sleep or gate a physical wire.
-pub const DEFAULT_QUIET_MS: u32 = 5_000;
+pub const DEFAULT_QUIET_MS: u32 = 10_000;
 
 #[derive(Debug, Clone)]
 pub struct Vehicle {

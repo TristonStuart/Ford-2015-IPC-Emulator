@@ -6,6 +6,13 @@ use can::Outcome;
 impl Peripherals {
     pub fn deadline(&self) -> u64 {
         let g = &self.gates;
+        if self.in_standby() {
+            return self.can[0]
+                .deadline()
+                .min(self.can[1].deadline())
+                .min(g[gates::RTC].due(self.rtc.deadline()))
+                .min(g[gates::SAMPLER].due(self.sampler.due));
+        }
         let sys = self
             .stm
             .next()
@@ -71,7 +78,37 @@ impl Peripherals {
     pub fn interrupt(&mut self) -> Option<u16> {
         self.irq.next(&mut self.r)
     }
+    fn low_power(&mut self, time: u64, mut traffic: Vec<Traffic>) -> Tick {
+        // [MODEL MODE-04] In PD0, enabled RTC and CAN sampler time
+        // continue independently of the halted CPU. The external links
+        // remain live even if neither FlexCAN controller has a clock.
+        self.advance_links(time, &mut traffic);
+        self.rtc
+            .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(time));
+        if self.wakeup_requested() && self.reset_requested.is_none() {
+            self.reset_requested = Some(ResetCause::StandbyWake)
+        }
+        Self::report(traffic, false)
+    }
+    fn report(mut traffic: Vec<Traffic>, frame_due: bool) -> Tick {
+        if traffic.len() > 1 {
+            traffic.sort_by_key(|e| e.transfer.end)
+        }
+        let transmitted = traffic
+            .iter()
+            .filter(|e| e.channel == Channel::Can1 && e.outcome == Outcome::Sent)
+            .map(|e| e.transfer.frame)
+            .collect();
+        Tick {
+            frame_due,
+            transmitted,
+            traffic,
+        }
+    }
     pub fn advance(&mut self, time: u64) -> Tick {
+        if self.in_standby() {
+            return self.low_power(time, Vec::new());
+        }
         if self.watchdog.expired(time) {
             self.reset_requested = Some(ResetCause::WatchdogExpired)
         } else if self.watchdog.irq() {
@@ -102,9 +139,22 @@ impl Peripherals {
                     self.advance_links(at - 1, &mut traffic)
                 }
                 let before = self.clocks.transitions;
+                let previous_hz = self.system_hz();
+                if self.clock_phase() == ClockPhase::Suspending {
+                    self.rtc
+                        .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(at));
+                }
                 self.clocks.advance(&mut self.r, at);
                 if before != self.clocks.transitions {
                     self.latch_gates(at)
+                }
+                if self.in_standby() {
+                    self.display.clock(clocks::Clock::OFF, at);
+                    self.motors.release();
+                    self.emios
+                        .clocks(&mut self.irq, at, [clocks::Clock::OFF; 2], previous_hz);
+                    self.sync_can_clocks(at);
+                    return self.low_power(time, traffic);
                 }
                 self.sync_aux_clocks(at);
                 self.sync_clock_irqs();
@@ -124,14 +174,6 @@ impl Peripherals {
         self.advance_links(time, &mut traffic);
         self.rtc
             .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(time));
-        if traffic.len() > 1 {
-            traffic.sort_by_key(|e| e.transfer.end);
-        }
-        let transmitted = traffic
-            .iter()
-            .filter(|e| e.channel == Channel::Can1 && e.outcome == Outcome::Sent)
-            .map(|e| e.transfer.frame)
-            .collect();
         let sysclk = self.clocks.domain.at(time);
         self.quad
             .advance(&mut self.r, &mut self.irq, self.gates.quad().at(time));
@@ -168,10 +210,6 @@ impl Peripherals {
         let gauge = self.gates[gates::GAUGE].at(sysclk);
         self.stepper.advance(&mut self.r, &mut self.irq, gauge);
         self.motors.advance(&mut self.r, &mut self.irq, gauge);
-        Tick {
-            frame_due,
-            transmitted,
-            traffic,
-        }
+        Self::report(traffic, frame_due)
     }
 }

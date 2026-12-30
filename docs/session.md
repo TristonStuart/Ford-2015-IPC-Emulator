@@ -7,11 +7,11 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | Command | Effect |
 | --- | --- |
 | `run 20` | Advance by 20 virtual milliseconds, splitting input updates at millisecond boundaries. |
-| `step 1` | Attempt one instruction. A synchronous exception or reset need not retire it. |
+| `step 1` | Attempt one instruction. A synchronous exception or reset need not retire it. In standby, use `run` to advance external time. |
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
-| `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N` and `scan`. |
+| `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
 | `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
@@ -60,4 +60,6 @@ Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of s
 
 ### External module power
 
-`set quietAfter 5000` sets the post-ignition transmission interval in milliseconds. Use `0` for immediate silence or `-1` to keep sending. The CLI equivalent is `--quiet-after-ms N` or `--quiet-after-ms never`. With the vehicle attached, `quietAfter` reports the selected delay and `busQuiet` reports its current timer state. Scheduled modules alone obey this timer. An external recording or another sender may keep the wires busy even when `busQuiet=1`. See [VEH-04](restrictions.md) for the assumptions.
+See the [power experiment](power.md) for a runnable sequence. `standby` is the current halted state, `sleeps` counts accepted entries and `wkpu` is current WISR. `sleepTick` appears after entry. `wakeTick` and `wakeFlags` capture the latest wake before restarted firmware clears the source. These ticks are on the 64 MHz reference timeline. `reset=StandbyWake` distinguishes this path from a software or watchdog reset. An inactive panel returns width, height and pixel length zero. Clear the displayed image when that happens.
+
+`set quietAfter 10000` sets the post-ignition transmission interval in milliseconds. Use `0` for immediate silence or `-1` to keep sending. The CLI equivalent is `--quiet-after-ms N` or `--quiet-after-ms never`. With the vehicle attached, `quietAfter` reports the selected delay and `busQuiet` reports its current timer state. Scheduled modules alone obey this timer. An external recording or another sender may keep the wires busy even when `busQuiet=1`. See [VEH-04](restrictions.md) for the assumptions.

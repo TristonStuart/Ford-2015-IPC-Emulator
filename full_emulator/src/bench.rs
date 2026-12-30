@@ -8,6 +8,7 @@ use vehicle::Vehicle;
 pub enum Progress {
     Budget,
     PopulatedFrame,
+    Standby,
     Stopped,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,7 +173,7 @@ impl Bench {
         self.debug.resume();
         // An entry breakpoint precedes the first fetch and host sampling.
         let pos = self.position();
-        if self.debug.reached(Target::Pc(pos.pc), pos) {
+        if !self.machine.in_standby() && self.debug.reached(Target::Pc(pos.pc), pos) {
             return self.stopped();
         }
         let mut remaining = budget;
@@ -206,7 +207,21 @@ impl Bench {
                 self.pacing.wait(m.cycles());
                 self.next_sample = (ms + 1) * CYCLES_PER_MS;
             }
-            let event = if observe_each {
+            let event = if m.in_standby() {
+                // A slot budget cannot run down on a halted CPU. A
+                // duration budget still services every host input and
+                // device deadline. Do not trace phantom instructions.
+                let end = until.map_or(m.cycles(), |end| end.min(self.next_sample));
+                let event = m.advance_standby(end)?;
+                if until.is_none() && event.is_none() {
+                    self.pacing.wait(m.cycles());
+                    return Ok(Progress::Standby);
+                }
+                if self.observe_clock.is_some() {
+                    self.sample_clock()
+                }
+                event
+            } else if observe_each {
                 if let Some(trace) = &mut self.trace {
                     trace.observe(m.regs(), m.retired(), m.cycles())
                 }
@@ -258,7 +273,9 @@ impl Bench {
                 }
             }
             let mut captured = false;
-            if event.reset.is_some() {
+            // A host snapshot of the last scan loses its signal when
+            // the controller powers down. Never add a synthetic scan.
+            if event.reset.is_some() || event.standby || !m.board().peripherals().panel_active() {
                 self.display = None
             } else if event.scan {
                 self.display = display::render(m.board());
@@ -272,9 +289,10 @@ impl Bench {
             if let Some(target) = self.debug.target() {
                 let position = self.position();
                 let actual = match target {
-                    Target::Pc(_) => Some(Target::Pc(position.pc)),
+                    Target::Pc(_) => (!m.in_standby()).then_some(Target::Pc(position.pc)),
                     Target::Interrupt(_) => event.interrupt.map(|n| Target::Interrupt(Some(n))),
                     Target::Reset => event.reset.map(|_| Target::Reset),
+                    Target::Standby => event.standby.then_some(Target::Standby),
                     Target::Exception => event.exception.map(|_| Target::Exception),
                     Target::Scan => event.scan.then_some(Target::Scan),
                 };
@@ -286,6 +304,9 @@ impl Bench {
                 self.pacing.wait(m.cycles());
                 return Ok(Progress::PopulatedFrame);
             }
+        }
+        if self.display.is_some() && !self.machine.board().peripherals().panel_active() {
+            self.display = None;
         }
         self.pacing.wait(self.machine.cycles());
         Ok(Progress::Budget)

@@ -66,7 +66,7 @@ The bus represents the byte offset and active count, without an independent AHB 
 - **Reset** requires a PBL. Read its initial program counter at offset 4. There is no check for a known application, no firmware hash requirement, no code patch and no automatic switch to application-only mode. A damaged vector can produce a fetch stop.
 - **Application** requires the EXE and an explicit host selection. The EXE footer supplies the entry. Low program flash stays erased. Supplying a PBL with this mode is an input error.
 - A controller reset constructs new CPU state at the configured experiment entry. Device state is reset, persistent chip contents remain, and a provisional area of SRAM survives. Time and total retired instruction counts continue. The last reset source is reported separately from the guest-visible reset latch.
-- Ignition is an external signal. A fresh machine is the current cold-start boundary. Power loss, wake behavior and a complete low-power state machine remain open.
+- Ignition is an external signal. A fresh machine is the current cold-start boundary. [STANDBY and wake](power.md) follow the mode controller and WKPU. Battery power loss and other low-power modes remain open.
 
 ### Rendering
 

@@ -11,6 +11,7 @@ Enable **History** to keep 48 recent positions. The newest attempt appears first
 | Target | Boundary |
 | --- | --- |
 | Hex address, e.g. `0x18` | Before the next instruction at this PC. The address must be even. |
+| `standby` | The first completed [STANDBY entry](power.md). A slot budget cannot advance a stopped processor. Resume elapsed time for wake events. |
 | `reset` | After a guest reset, including a modeled checkstop reset. A host-requested reset has its own command. |
 | `exception` | After delivery into a modeled exception vector, including a [program interrupt or system call](architecture.md#program-exceptions-and-system-calls). A model gap is a separate error. |
 | `irq` or `irq@184` | After acceptance of any interrupt or a selected decimal interrupt vector, before execution of its handler. |

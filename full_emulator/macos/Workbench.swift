@@ -18,7 +18,7 @@ struct Inputs {
         "belt": 0, "parkbrake": 0, "brake": 0, "absfault": 0, "slip": 0, "airbag": 0, "stability": 0,
         "pedal": 0, "mil": 0, "readiness": 1, "charging": 1,
         "pcm": 1, "bcm": 1, "sccm": 1, "abs": 1, "rcm": 1,
-        "quietAfter": 5000,
+        "quietAfter": 10000,
     ]
     func command(_ key: String) -> String {
         var v = values[key, default: 0]
@@ -272,7 +272,7 @@ final class Workbench: ObservableObject {
         requestTime = 0
     }
     func step() {
-        guard paused && connected else { return }
+        guard paused && connected && reading["standby"] == 0 else { return }
         stepping = 1
     }
     func mark() {

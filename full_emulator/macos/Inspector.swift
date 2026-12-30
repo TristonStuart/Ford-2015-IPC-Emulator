@@ -53,7 +53,7 @@ struct Inspector: View {
                 Spacer()
                 Button(model.paused ? "Resume" : "Pause") { model.paused.toggle() }.disabled(
                     !model.connected || r.error != nil)
-                Button("Step") { model.step() }.disabled(!model.connected || !model.paused || r.error != nil)
+                Button("Step") { model.step() }.disabled(!model.connected || !model.paused || r.error != nil || r["standby"] != 0)
                 Button("Checkpoint") { model.mark() }.disabled(!model.connected)
                 Button("Restore") { model.restore() }.disabled(r["saved"] == 0)
                 Button("Done") { model.monitor = false }.keyboardShortcut(.cancelAction)
@@ -96,6 +96,16 @@ struct Inspector: View {
                     metric("Bridge waits", r.fields["bridgeWait"] ?? "—")
                 }
             }.frame(height: 180)
+            if r["sleeps"] > 0 || r["busQuiet"] != 0 {
+                HStack(spacing: 18) {
+                    Text(r["busQuiet"] != 0 ? "Modules quiet" : "Modules active")
+                    Text("Standby entries  \(r["sleeps"])")
+                    Text("WKPU  0x" + r.hex("wkpu"))
+                    if r.fields["wakeTick"] != nil {
+                        Text("Last wake  0x" + r.hex("wakeFlags"))
+                    }
+                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+            }
             Text(
                 "¹ Distinct addresses. "
                     + (model.coverage == "Unused slots"

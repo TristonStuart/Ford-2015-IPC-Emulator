@@ -6,6 +6,7 @@ use std::{collections::VecDeque, fmt, str::FromStr};
 pub enum Target {
     Pc(u32),
     Reset,
+    Standby,
     Exception,
     Interrupt(Option<u16>),
     Scan,
@@ -18,6 +19,7 @@ impl fmt::Display for Target {
             Self::Interrupt(None) => f.write_str("irq"),
             Self::Exception => f.write_str("exception"),
             Self::Reset => f.write_str("reset"),
+            Self::Standby => f.write_str("standby"),
             Self::Scan => f.write_str("scan"),
         }
     }
@@ -27,6 +29,7 @@ impl FromStr for Target {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "reset" => Ok(Self::Reset),
+            "standby" => Ok(Self::Standby),
             "exception" => Ok(Self::Exception),
             "scan" => Ok(Self::Scan),
             "irq" => Ok(Self::Interrupt(None)),
@@ -39,8 +42,9 @@ impl FromStr for Target {
                     .strip_prefix("0x")
                     .or_else(|| s.strip_prefix("0X"))
                     .unwrap_or(s);
-                let pc = u32::from_str_radix(hex, 16)
-                    .map_err(|_| "expected a hex PC, reset, exception, irq, irq@N or scan")?;
+                let pc = u32::from_str_radix(hex, 16).map_err(
+                    |_| "expected a hex PC, standby, reset, exception, irq, irq@N or scan",
+                )?;
                 if pc & 1 != 0 {
                     return Err("VLE instruction addresses must be even");
                 }
@@ -139,6 +143,7 @@ mod tests {
             "irq",
             "irq@184",
             "reset",
+            "standby",
             "exception",
             "scan",
         ] {

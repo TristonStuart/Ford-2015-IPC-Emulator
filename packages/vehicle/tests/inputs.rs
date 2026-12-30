@@ -92,6 +92,8 @@ fn readiness_request_ends_on_engine_start_and_does_not_recur_until_key_cycle() {
 #[test]
 fn key_off_stops_only_scheduled_senders_and_body_activity_restarts_them() {
     let mut v = Vehicle::default();
+    assert_eq!(v.quiet_after_ms, Some(10_000));
+    v.quiet_after_ms = Some(5000);
     v.advance(20);
     v.ignition = false;
     v.advance(100);

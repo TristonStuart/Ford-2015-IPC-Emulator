@@ -27,6 +27,7 @@ pub use motor::Motor;
 mod registers;
 mod reset;
 mod sgl;
+mod standby;
 mod stepper;
 mod stm;
 mod timers;
@@ -69,6 +70,7 @@ pub enum ResetCause {
     Checkstop,
     WatchdogExpired,
     WatchdogAccess,
+    StandbyWake,
     Host,
 }
 
@@ -246,6 +248,12 @@ impl Peripherals {
     pub fn system_hz(&self) -> u32 {
         self.clocks.domain.hz()
     }
+    pub fn in_standby(&self) -> bool {
+        self.system_hz() == 0
+    }
+    pub fn wake_flags(&self) -> u32 {
+        self.r.word(wakeup::WISR)
+    }
     pub fn clock_phase(&self) -> ClockPhase {
         self.clocks.phase()
     }
@@ -266,6 +274,7 @@ impl Peripherals {
     }
     pub fn reset_at(&mut self, cause: ResetCause, now: u64) {
         let (functional, destructive) = reset::latches(&self.r, cause);
+        let retained = (cause == ResetCause::StandbyWake).then(|| standby::Retained::capture(self));
         let profile = self.clocks.profile;
         let transitions = self.clocks.transitions;
         let counts = std::mem::take(&mut self.unmodeled);
@@ -282,7 +291,10 @@ impl Peripherals {
         let si = self.spi.each_ref().map(|s| s.input);
         let analog = self.adc.inputs;
         let disable = self.disable;
+        self.motors.release();
+        let rotors = self.motors.motors;
         *self = Self::new(self.mode);
+        self.motors.motors = rotors;
         for (port, previous) in self.can.iter_mut().zip(links) {
             port.restore_wire(previous, now);
             port.resample(&self.r, now);
@@ -304,6 +316,9 @@ impl Peripherals {
         self.clocks.transitions = transitions;
         self.r.set(reset::FES, Width::Half, functional);
         self.r.set(reset::DES, Width::Half, destructive);
+        if let Some(state) = retained {
+            state.restore(self, now)
+        }
     }
     /// Clocked counter view at the board's current reference tick.
     pub fn emios_channel(&self, module: u8, channel: u8, now: u64) -> Option<EmiosChannel> {
@@ -326,6 +341,10 @@ impl Peripherals {
     }
     pub fn scan_cursor_visible(&self) -> bool {
         self.display.selection.cursor
+    }
+    /// True only while the controller is driving timed scans.
+    pub fn panel_active(&self) -> bool {
+        self.display.deadline() != u64::MAX
     }
     pub fn raster(&self) -> Option<dcu::Raster> {
         self.display.raster()
@@ -409,6 +428,9 @@ impl Peripherals {
         sgl::routed(&self.r, pin).then(|| self.sound.high())
     }
     pub fn output_pin(&self, pin: u8) -> bool {
+        if self.in_standby() {
+            return false;
+        }
         self.sound_pin(pin) == Some(true)
             || gpio::output(&self.r, pin)
             || self.emios_pin(pin).is_some_and(|(_, _, high)| high)
@@ -417,6 +439,9 @@ impl Peripherals {
     /// arbitration and completion state as necessary. Complete each returned
     /// operation exactly once before polling again.
     pub fn poll_dma(&mut self, now: u64) -> Option<Beat> {
+        if self.in_standby() {
+            return None;
+        }
         let beat = self
             .dma
             .poll(&mut self.r, &mut self.irq, self.clocks.domain.at(now));

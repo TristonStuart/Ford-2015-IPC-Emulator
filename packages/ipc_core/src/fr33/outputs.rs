@@ -29,6 +29,12 @@ pub struct Indicators {
 impl Board {
     pub fn indicators(&self) -> Indicators {
         let p = &self.mcu;
+        if p.in_standby() {
+            return Indicators {
+                lamps: 0,
+                selector: [0; 5],
+            };
+        }
         let mut lamps = 0;
         for (i, (_, pin, polarity)) in LAMPS.iter().copied().enumerate() {
             let config = p

@@ -13,6 +13,8 @@ pub struct Checkstop {
 }
 #[derive(Default, Debug)]
 pub struct Event {
+    /// A completed slot actually stopped the processor clock.
+    pub standby: bool,
     pub scan: bool,
     pub exception: Option<crate::ExceptionEntry>,
     pub reset: Option<ResetCause>,
@@ -29,6 +31,9 @@ pub struct Machine {
     entry: u32,
     retired: u64,
     resets: u64,
+    standby_entries: u64,
+    last_standby: Option<u64>,
+    last_wake: Option<(u64, u32)>,
     checkstops: u64,
     last_checkstop: Option<Checkstop>,
     last_reset: Option<(u64, ResetCause)>,
@@ -57,6 +62,9 @@ impl Machine {
             entry,
             retired: 0,
             resets: 0,
+            standby_entries: 0,
+            last_standby: None,
+            last_wake: None,
             checkstops: 0,
             last_checkstop: None,
             last_reset: None,
@@ -97,6 +105,19 @@ impl Machine {
     }
     pub fn resets(&self) -> u64 {
         self.resets
+    }
+    pub fn in_standby(&self) -> bool {
+        self.board.mcu.in_standby()
+    }
+    pub fn standby_entries(&self) -> u64 {
+        self.standby_entries
+    }
+    pub fn last_standby(&self) -> Option<u64> {
+        self.last_standby
+    }
+    /// Reference tick and WKPU WISR sampled before the wake-up reset.
+    pub fn last_wake(&self) -> Option<(u64, u32)> {
+        self.last_wake
     }
     pub fn scans(&self) -> u64 {
         self.scans
@@ -181,6 +202,9 @@ impl Machine {
         self.reset(ResetCause::Host)
     }
     fn reset(&mut self, cause: ResetCause) {
+        if cause == ResetCause::StandbyWake {
+            self.last_wake = Some((self.cycles(), self.board.mcu.wake_flags()));
+        }
         self.last_reset = Some((self.cycles(), cause));
         self.resets += 1;
         self.board.reset(cause);
@@ -189,17 +213,42 @@ impl Machine {
         }
         self.processor = Processor::new(self.entry);
     }
+    /// Advance a halted board to its next device event or a finite
+    /// reference-time deadline. This cannot consume a processor slot.
+    /// A wake request asserted by a pin can complete at the current tick.
+    pub fn advance_standby(&mut self, deadline: u64) -> Result<Option<Event>, StepError> {
+        if !self.in_standby() {
+            return Ok(None);
+        }
+        let Some(tick) = self.board.sleep_until(deadline)? else {
+            return Ok(None);
+        };
+        let reset = self.board.mcu.reset_requested;
+        let mut event = Event {
+            reset,
+            ..Event::default()
+        };
+        self.collect(&mut event, tick);
+        if let Some(cause) = reset {
+            self.reset(cause)
+        }
+        Ok(Some(event))
+    }
     /// Advance a single guest instruction, then service newly due devices.
     /// There is deliberately no test here for a PC, screen or adapter state.
     #[inline]
     pub fn step(&mut self) -> Result<Event, StepError> {
         self.step_event().map(Option::unwrap_or_default)
     }
-    /// Execute exactly one slot. An ordinary retirement with no outward
+    /// Execute one slot when clocked. In standby only sample current
+    /// wake requests, without advancing time. A retirement with no outward
     /// events returns None. Deadlines, wiring and interrupt acceptance
     /// run on every slot, including the last slot in any host budget.
     #[inline]
     pub fn step_event(&mut self) -> Result<Option<Event>, StepError> {
+        if self.in_standby() {
+            return self.advance_standby(self.cycles());
+        }
         match self.timing() {
             crate::Timing::Fixed => self.step_with::<false, false>(),
             crate::Timing::Core => self.step_with::<true, false>(),
@@ -250,7 +299,13 @@ impl Machine {
         }
         let tick = self.board.tick(cost)?;
         let reset = self.board.mcu.reset_requested;
-        let interrupt = if reset.is_none()
+        let standby = tick.is_some() && self.in_standby();
+        if standby {
+            self.standby_entries += 1;
+            self.last_standby = Some(self.cycles())
+        }
+        let interrupt = if !standby
+            && reset.is_none()
             && exception.is_none()
             && self.processor.regs.msr & Registers::EXTERNAL_ENABLE != 0
         {
@@ -263,28 +318,13 @@ impl Machine {
         }
         let mut event = Event {
             exception,
+            standby,
             interrupt,
             reset,
             ..Event::default()
         };
         if let Some(tick) = tick {
-            event.scan = tick.frame_due;
-            self.received += tick
-                .traffic
-                .iter()
-                .filter(|e| {
-                    matches!(
-                        e.outcome,
-                        can::Outcome::Received
-                            | can::Outcome::Overrun
-                            | can::Outcome::Deferred
-                            | can::Outcome::ResponseQueued
-                    )
-                })
-                .count() as u64;
-            event.traffic = tick.traffic;
-            event.transmitted = tick.transmitted;
-            self.scans += u64::from(event.scan);
+            self.collect(&mut event, tick);
         }
         if let Some(cause) = reset {
             self.reset(cause)
@@ -300,6 +340,25 @@ impl Machine {
             self.interrupts += 1;
         }
         Ok(Some(event))
+    }
+    fn collect(&mut self, event: &mut Event, tick: mpc5606s::Tick) {
+        event.scan = tick.frame_due;
+        self.received += tick
+            .traffic
+            .iter()
+            .filter(|e| {
+                matches!(
+                    e.outcome,
+                    can::Outcome::Received
+                        | can::Outcome::Overrun
+                        | can::Outcome::Deferred
+                        | can::Outcome::ResponseQueued
+                )
+            })
+            .count() as u64;
+        event.traffic = tick.traffic;
+        event.transmitted = tick.transmitted;
+        self.scans += u64::from(event.scan);
     }
     #[cold]
     fn handle_checkstop(&mut self, fault: e200::BusFault) -> Result<Event, StepError> {
@@ -335,6 +394,9 @@ impl Machine {
         budget: u64,
         deadline: u64,
     ) -> Result<(u64, Option<Event>), StepError> {
+        if self.in_standby() && budget > 0 && self.cycles() < deadline {
+            return self.advance_standby(deadline).map(|e| (0, e));
+        }
         match self.timing() {
             crate::Timing::Fixed => self.window::<false, false>(budget, deadline),
             crate::Timing::Core => self.window::<true, false>(budget, deadline),
@@ -357,10 +419,13 @@ impl Machine {
         }
         Ok((attempts, None))
     }
-    /// Run a finite budget regardless of the state of the display.
+    /// Run up to a finite slot budget. A halted clock ends this call.
     pub fn run(&mut self, count: u64) -> Result<(), StepError> {
         for _ in 0..count {
             self.step_event()?;
+            if self.in_standby() {
+                break;
+            }
         }
         Ok(())
     }

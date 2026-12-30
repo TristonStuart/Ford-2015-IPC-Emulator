@@ -39,9 +39,16 @@ impl Default for Counter {
         }
     }
 }
-fn sync(r: &Registers, irq: &mut Interrupts) {
+pub(super) fn sync(r: &mut Registers, irq: &mut Interrupts) {
     let ctrl = r.word(CONTROL);
     let status = r.word(STATUS);
+    // [ASSUMPTION RTC-01] The wake signal is independent of the
+    // interrupt mask. Represent it at the compare tick without skew.
+    crate::wakeup::internal(
+        r,
+        ctrl & API_EN != 0 && status & API_FLAG != 0,
+        status & RTC_FLAG != 0 || (ctrl & WRAP_IE != 0 && status & WRAP != 0),
+    );
     if ctrl & RTC_IE != 0 && (status & RTC_FLAG != 0 || (ctrl & WRAP_IE != 0 && status & WRAP != 0))
     {
         irq.raise(38)
@@ -52,6 +59,15 @@ fn sync(r: &Registers, irq: &mut Interrupts) {
         irq.raise(39)
     } else {
         irq.clear(39)
+    }
+}
+/// Slow oscillators belong to the always-on domain. A fast
+/// oscillator must also be powered by the standby configuration.
+pub(super) fn clock_available(r: &Registers, config: u32) -> bool {
+    match (r.word(CONTROL) >> 12) & 3 {
+        2 => config & 0x10 != 0,
+        3 => config & 0x20 != 0,
+        _ => true,
     }
 }
 fn next_after(now: u64, previous: u64, interval: u64) -> u64 {
@@ -115,7 +131,7 @@ impl Counter {
                 } else {
                     if old & ENABLE == 0 {
                         // [ASSUMPTION RTC-01] Nominal low-speed sources,
-                        // no inter-domain read skew or sleep transition.
+                        // no inter-domain read skew.
                         self.hz = match (next >> 12) & 3 {
                             0 => 32768,
                             1 => 128000,

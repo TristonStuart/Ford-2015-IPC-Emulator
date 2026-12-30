@@ -27,13 +27,13 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
                            Strict mode delivers transfer errors and stops on unknown MMIO
   --session                Drive the bench over standard input and output
   --silent                 No virtual vehicle
-  --quiet-after-ms N|never Simulated module delay after key-off (default 5000)
+  --quiet-after-ms N|never Simulated module delay after key-off (default 10000)
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
   --trace-regions          Count attempts and retirements by executable region
-  --break TARGET           Stop at hex PC, reset, exception, irq, irq@N or scan
+  --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N or scan
   --history N              Retain the last N attempted instruction positions
   --no-decode-cache        Decode every instruction for comparison runs
   --timing PROFILE         fixed (4 clocks), core, or board with estimated waits
@@ -509,7 +509,9 @@ fn run() -> Result<(), String> {
         } else {
             bench.run(budget.unwrap_or(64_000_000), until)?
         };
-        if initial == Progress::Stopped || until && initial == Progress::Budget {
+        if matches!(initial, Progress::Stopped | Progress::Standby)
+            || until && initial == Progress::Budget
+        {
             return Ok(initial);
         }
         if idle > 0 {
@@ -600,6 +602,9 @@ fn run() -> Result<(), String> {
                 "MODEL STOP {other:?} at PC {:#010x}",
                 bench.machine.regs().pc
             ));
+        }
+        Ok(Progress::Standby) if until => {
+            return Err("INCONCLUSIVE: processor in standby before a populated frame. Use a duration to advance external time".into());
         }
         Ok(Progress::Budget) if until => {
             return Err("INCONCLUSIVE: host budget ended before a populated frame".into());

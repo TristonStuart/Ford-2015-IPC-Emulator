@@ -5,6 +5,7 @@ import SwiftUI
 private enum StopKind: String, CaseIterable, Identifiable {
     case pc = "Program counter"
     case reset = "Guest reset"
+    case standby = "Standby entry"
     case exception = "CPU exception"
     case irq = "Interrupt"
     case scan = "LCD scan"
@@ -21,6 +22,7 @@ private enum StopKind: String, CaseIterable, Identifiable {
             guard let n = UInt16(input) else { return nil }
             return "irq@\(n)"
         case .reset: return "reset"
+        case .standby: return "standby"
         case .exception: return "exception"
         case .scan: return "scan"
         }
@@ -116,6 +118,7 @@ struct ProcessorView: View {
             return (model.connected ? "Armed for " : "Armed before power on for ") + active
         }
         if !model.connected { return "Ignition off" }
+        if r["standby"] != 0 { return model.paused ? "Standby paused. Resume for wake events." : "Standby" }
         return model.paused ? "Paused" : "Running"
     }
     var body: some View {
@@ -126,7 +129,7 @@ struct ProcessorView: View {
                 if model.connected {
                     Button(model.paused ? "Resume" : "Pause") { model.paused.toggle() }
                         .disabled(r.error != nil)
-                    Button("Step") { model.step() }.disabled(!model.paused || r.error != nil)
+                    Button("Step") { model.step() }.disabled(!model.paused || r.error != nil || r["standby"] != 0)
                     Button("Checkpoint") { model.mark() }
                     Button("Restore") { model.restore() }.disabled(r["saved"] == 0)
                 } else {

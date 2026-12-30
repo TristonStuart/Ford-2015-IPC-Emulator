@@ -273,3 +273,27 @@ fn external_key_off_timer_round_trips_in_a_session_snapshot() {
     assert!(result[2].0.contains("quietAfter=-1 busQuiet=0"));
     assert_eq!(result[1], result[3]);
 }
+
+#[test]
+fn standby_and_external_wake_are_distinct_debug_boundaries() {
+    let mut b = make(&synthetic::standby());
+    b.vehicle = None;
+    let script = b"break standby\nrun 20\nsave\nstep 500\nrun 100\nbreak reset\nsend 1 s 321 22\nrun 5\nrestore\nbreak reset\nsend 1 s 321 22\nrun 5\nquit\n";
+    let mut out = Vec::new();
+    session::serve(b, script.as_slice(), &mut out).unwrap();
+    let rows = packets(&out);
+    assert_eq!(rows.len(), 5);
+    assert!(rows[0].0.contains("stopped=standby"));
+    assert!(rows[0].0.contains("standby=1 sleeps=1 wkpu=0"));
+    for (hdr, pixels) in &rows[..3] {
+        assert!(hdr.contains("ops=45 "));
+        assert!(hdr.contains("phase=Standby "));
+        assert!(pixels.is_empty());
+    }
+    for (hdr, _) in &rows[3..] {
+        assert!(hdr.contains("wakeFlags=32"));
+        assert!(hdr.contains("pc=8 "));
+        assert!(hdr.contains("stopped=reset"));
+        assert!(hdr.contains("reset=StandbyWake"));
+    }
+}

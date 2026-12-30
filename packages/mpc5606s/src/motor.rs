@@ -72,6 +72,14 @@ fn scalar(value: u32, limit: u32) -> i16 {
     }
 }
 impl Driver {
+    /// [ASSUMPTION MOTOR-05] The rotor is outside the reset domain.
+    /// Release the bridge without erasing the needle's mechanical angle
+    /// or its last electrical phase. No coast or spring return yet.
+    pub fn release(&mut self) {
+        for motor in &mut self.motors {
+            motor.apply([0, 0], false)
+        }
+    }
     pub fn deadline(&self) -> u64 {
         self.next
     }

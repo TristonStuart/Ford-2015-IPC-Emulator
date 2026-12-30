@@ -125,6 +125,19 @@ impl Runtime {
                 u8::from(car.bus_quiet(m.cycles() / ipc_core::CYCLES_PER_MS))
             )?;
         }
+        write!(
+            header,
+            " standby={} sleeps={} wkpu={}",
+            u8::from(m.in_standby()),
+            m.standby_entries(),
+            p.wake_flags()
+        )?;
+        if let Some(tick) = m.last_standby() {
+            write!(header, " sleepTick={tick}")?
+        }
+        if let Some((tick, flags)) = m.last_wake() {
+            write!(header, " wakeTick={tick} wakeFlags={flags}")?
+        }
         write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {

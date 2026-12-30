@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · STANDBY, wake reset and needle retention
+
+[Power tests and reproduction steps](power.md) cover the complete request, halted time and wake reset. Ten, twelve and thirteen seconds of post-key-off transmission reached the low-power request. Five seconds kept the application active through a ten-minute trial. Ten seconds is now the provisional configurable default. The first successful wake exposed a 61-unit gauge offset from resetting an external rotor along with its controller. Releasing the bridge while preserving shaft state restored repeatability through two consecutive wake cycles.
+
+With the local AJ/RH PBL, EXE, graphics and logical EEPROM in Unused slots, the fixed run stopped at reference tick 6,670,158,224. The board-timing trial stopped at 6,668,537,554. Both used eight seconds of powered inputs before key-off. A CAN1 wake hit the PBL reset entry with WISR bit 5 set. Restoring a sleeping checkpoint reproduced all 2,837 traffic rows and pixels of a three-second door trial. Separate holds of 300 and 400 seconds left the retirement and scan counts unchanged.
+
+275 workspace tests passed, including standby admission, W1C, clock gating, register and RAM retention, timing profiles and debugger boundaries. The signed Mac window test exercised a five-minute hold, a wake, the restored panel and both large needles. All 3,587 logged events from a separate desktop recording were reproduced against the CLI. The five earlier screen, CAN and motor comparisons still match. Strict reset behavior is unchanged. No physical cluster comparison is implied.
+
 ## 2026-12-30 · Wake edges from the actual wire
 
 The CAN1 RXD tap is now independent of FlexCAN clocks, bit timing, identifiers and mailboxes. Synthetic tests exercise bit order through a mid-frame status clear, inactive controller, wrong bus and persistent routing. All 266 workspace tests passed. With the same 120-second quiet case as below, opening the virtual driver door now elicited 150 firmware frames in two seconds. At key-on the full LCD returned. At engine start the tach coil model went from 256 to 4444 phase units. The CPU remained awake throughout that run. PB10 is inferred from pin capabilities and the WKUP5 falling edge, pending a wiring check. See PIN-02 and WK-03.

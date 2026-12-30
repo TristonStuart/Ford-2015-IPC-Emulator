@@ -12,6 +12,7 @@ const WATCHDOG: u32 = 4;
 
 pub(crate) fn latches(r: &Registers, cause: ResetCause) -> (u32, u32) {
     match cause {
+        ResetCause::StandbyWake => (r.half(FES), r.half(DES)),
         ResetCause::Checkstop => (r.half(FES) | CHECKSTOP, r.half(DES)),
         ResetCause::WatchdogAccess | ResetCause::WatchdogExpired => (0, r.half(DES) | WATCHDOG),
         // [ASSUMPTION RESET-02] A host-requested functional reset is

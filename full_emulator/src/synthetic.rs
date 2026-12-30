@@ -59,3 +59,31 @@ pub fn pattern() -> ImageSet {
     images.put(Slot::Graphics, &data).unwrap();
     images
 }
+
+/// A tiny ROM for verifying wake behavior without a vehicle image. Store
+/// one word on each side of the SRAM retention boundary, arm PB10, enter
+/// STANDBY. Reaching the final self-branch means the transition was denied.
+pub fn standby() -> ImageSet {
+    let mut code = vec![0x005a005a, 8];
+    for (address, value) in [
+        (0x40000000, 0x10203040),
+        (0x40002000, 0x11223344),
+        (0xc3f94014, 0x20), // clear a previous wake
+        (0xc3f9402c, 0x20), // WKUP5 falling edge
+        (0xc3f9401c, 0x20), // wake with interrupts still masked
+        (0xc3fdc008, 0x201f),
+        (0xc3fdc054, 0x0085000f),
+        (0xc3fdc004, 0xd0005af0),
+        (0xc3fdc004, 0xd000a50f),
+    ] {
+        constant(&mut code, 3, address);
+        constant(&mut code, 4, value);
+        code.push(0x54830000); // e_stw r4,0(r3)
+    }
+    code.push(0xe8000000);
+    let mut pbl: Vec<_> = code.into_iter().flat_map(u32::to_be_bytes).collect();
+    pbl.resize(PBL_SIZE, 0xff);
+    let mut images = ImageSet::default();
+    images.put(Slot::Pbl, &pbl).unwrap();
+    images
+}

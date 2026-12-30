@@ -15,6 +15,7 @@ const PLL: u32 = 0x40;
 const AUX_PLL: u32 = 0x80;
 const MODES: u32 = 0x25ff;
 const MANDATORY: u32 = 0x1d;
+const STANDBY: u32 = 13;
 pub(super) const PCTL: &[u32] = &[
     4, 5, 10, 16, 17, 23, 32, 44, 45, 46, 47, 48, 49, 56, 60, 61, 62, 63, 68, 69, 72, 73, 91, 92,
     104,
@@ -30,6 +31,8 @@ pub enum ClockPhase {
     DivideBy4,
     DivideBy2,
     WaitingForSource,
+    Suspending,
+    Standby,
 }
 
 #[derive(Clone)]
@@ -85,8 +88,21 @@ fn readback(r: &Registers, mode: u32) -> [u32; 4] {
     // system timer, wake logic and watchdog have separate clock paths.
     let mut gates = [0; 4];
     for &index in PCTL {
-        let selector = r.read(ME + 0xc0 + index, Width::Byte) & 7;
-        if r.word(ME + 0x80 + selector * 4) & (1 << mode) != 0 {
+        let selector = r.read(ME + 0xc0 + index, Width::Byte);
+        let policy = if mode == STANDBY {
+            // [MODEL MODE-04] Only reference-clocked, powered blocks
+            // can continue to work after the system clock disappears.
+            let config = r.word(ME + 0x54);
+            match index as usize {
+                crate::gates::RTC if crate::rtc::clock_available(r, config) => {}
+                crate::gates::SAMPLER => {}
+                _ => continue,
+            }
+            ME + 0xa0 + ((selector >> 3) & 7) * 4
+        } else {
+            ME + 0x80 + (selector & 7) * 4
+        };
+        if r.word(policy) & (1 << mode) != 0 {
             gates[index as usize / 32] |= 1 << (index % 32);
         }
     }
@@ -117,6 +133,9 @@ impl ModeEntry {
         }
     }
     pub fn phase(&self) -> ClockPhase {
+        if self.domain.hz() == 0 {
+            return ClockPhase::Standby;
+        }
         self.pending
             .as_ref()
             .map_or(ClockPhase::Stable, |p| p.phase)
@@ -152,6 +171,16 @@ impl ModeEntry {
     fn command(&mut self, r: &mut Registers, value: u32, now: u64) -> Write {
         let target = value >> 28;
         let last = self.first.take();
+        // Section 25.4.5.2 checks absent and disabled modes even
+        // on the first write or an incomplete command.
+        if MODES & (1 << target) == 0 {
+            flags(r, 2);
+            return Write::Accepted;
+        }
+        if r.word(ENABLE) & (1 << target) == 0 {
+            flags(r, 4);
+            return Write::Accepted;
+        }
         match value & 65535 {
             0x5af0 => {
                 self.first = Some(target);
@@ -168,15 +197,22 @@ impl ModeEntry {
             flags(r, 16);
             return Write::Accepted;
         }
-        if MODES & (1 << target) == 0 {
-            flags(r, 2);
+        if target == STANDBY {
+            // PXD10RM section 25.4.2. A pending wake prevents the transition.
+            // Check again at the clock stop boundary for a late edge.
+            if !crate::wakeup::request(r) {
+                self.pending = Some(Request {
+                    mode: target,
+                    config: r.word(ME + 0x54),
+                    gates: readback(r, target),
+                    phase: ClockPhase::Suspending,
+                    due: now.saturating_add(1),
+                });
+                r.put(ME, r.word(ME) | TRANSITION);
+            }
             return Write::Accepted;
         }
-        if r.word(ENABLE) & (1 << target) == 0 {
-            flags(r, 4);
-            return Write::Accepted;
-        }
-        // [UNIMPLEMENTED MODE-01] Only DRUN and RUNx operation have
+        // [UNIMPLEMENTED MODE-01] HALT, STOP, SAFE and TEST have no
         // timing models. Never simulate completion for a missing mode.
         if !(3..=7).contains(&target) {
             return Write::Unsupported;
@@ -241,6 +277,22 @@ impl ModeEntry {
             let mut p = self.pending.take().unwrap();
             let at = p.due;
             match p.phase {
+                ClockPhase::Suspending => {
+                    if crate::wakeup::request(r) {
+                        r.put(ME, r.word(ME) & !TRANSITION);
+                        break;
+                    }
+                    // [MODEL MODE-04] The MCTL slot completes. The
+                    // power sequencer stops the core and main clocks.
+                    // I_MTC is not asserted on low-power entry.
+                    self.domain.select(0, at);
+                    r.put(ME, STANDBY << 28 | p.config);
+                    for (i, mask) in p.gates.into_iter().enumerate() {
+                        r.put(ME + 0x60 + 4 * i as u32, mask);
+                    }
+                    self.transitions += 1;
+                    break;
+                }
                 ClockPhase::Crystal => {
                     clocks::ready(r);
                     r.put(ME, r.word(ME) | OSC);
@@ -295,7 +347,7 @@ impl ModeEntry {
                     p.phase = ClockPhase::WaitingForSource;
                     p.due = u64::MAX;
                 }
-                ClockPhase::WaitingForSource | ClockPhase::Stable => break,
+                ClockPhase::WaitingForSource | ClockPhase::Stable | ClockPhase::Standby => break,
             }
             self.pending = Some(p)
         }

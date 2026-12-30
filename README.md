@@ -6,7 +6,7 @@ A Rust emulator for the 2015 Mustang FR33 cluster with a native Mac desktop and 
 
 Install [stable Rust](https://rust-lang.org/tools/install/) and the normal platform linker. On macOS, install Xcode Command Line Tools if missing.
 
-**Mac desktop** · Double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor.
+**Mac desktop** · Double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [key-off, standby and CAN wake](docs/power.md) for a complete ignition cycle.
 
 **Portable bench** · Run from the workspace root
 

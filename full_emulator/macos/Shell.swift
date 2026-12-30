@@ -284,7 +284,7 @@ struct Shell: View {
         if model.profile.replayOnly { return model.connected ? "Press to end session" : "Press to play" }
         if model.profile.boot == .pattern { return model.connected ? "Press to stop" : "Press to start" }
         switch model.inputs.power {
-        case .off: return "Press for power"
+        case .off: return model.reading["standby"] != 0 ? "IPC asleep · Press for power" : "Press for power"
         case .on: return "Press to start engine"
         case .running: return "Press to switch off"
         }
@@ -312,7 +312,8 @@ struct Shell: View {
                 !model.connected
                     ? "Off"
                     : model.reading.error != nil
-                        ? "Stopped" : model.paused ? "Paused" : model.profile.replayOnly ? "Log session" : model.inputs.power.rawValue)
+                        ? "Stopped" : model.paused ? "Paused" : r["standby"] != 0 ? "IPC standby"
+                        : model.profile.replayOnly ? "Log session" : model.inputs.power.rawValue)
             Divider().frame(height: 13)
             if model.recorder != nil {
                 Text(model.connected ? "REC" : "Armed").foregroundColor(.red)

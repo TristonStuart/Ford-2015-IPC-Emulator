@@ -101,7 +101,9 @@ impl Board {
         }
         self.chip.select(false, self.now);
         self.chip.clock(false, false, self.now);
-        self.initialize_pins();
+        if cause != crate::ResetCause::StandbyWake {
+            self.initialize_pins();
+        }
         self.schedule();
     }
     pub(crate) fn schedule(&mut self) {
@@ -118,6 +120,20 @@ impl Board {
         }
         self.service_devices().map(Some)
     }
+    /// Advance only halted-clock time. Never pass a device deadline.
+    pub(crate) fn sleep_until(&mut self, end: u64) -> Result<Option<mpc5606s::Tick>, BusFault> {
+        debug_assert!(self.mcu.in_standby());
+        if !self.mcu.wakeup_requested() {
+            if end.min(self.next) == u64::MAX {
+                return Ok(None);
+            }
+            self.now = self.now.max(end.min(self.next));
+            if self.now < self.next {
+                return Ok(None);
+            }
+        }
+        self.service_devices().map(Some)
+    }
     #[inline(never)]
     fn service_devices(&mut self) -> Result<mpc5606s::Tick, BusFault> {
         if self.chip.busy_until().is_some_and(|end| self.now >= end) {
@@ -125,6 +141,13 @@ impl Board {
             self.mcu.drive_pin(0x2c, self.chip.data_out());
         }
         let tick = self.mcu.advance(self.now);
+        if self.mcu.in_standby() {
+            // CS and CLK are no longer driven. An already started
+            // Microwire program cycle is an independent device event.
+            self.serial();
+            self.schedule();
+            return Ok(tick);
+        }
         // [MODEL DMA-04] Settle due beats on the instruction boundary.
         // A single master serializes memory traffic without CPU wait states.
         while let Some(beat) = self.mcu.poll_dma(self.now) {

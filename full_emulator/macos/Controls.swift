@@ -232,6 +232,7 @@ struct SignalsView: View {
                     Picker("Send after key-off", selection: value("quietAfter")) {
                         Text("Stop immediately").tag(0)
                         Text("5 seconds").tag(5000)
+                        Text("10 seconds").tag(10000)
                         Text("30 seconds").tag(30000)
                         Text("Always").tag(-1)
                     }.fixedSize()

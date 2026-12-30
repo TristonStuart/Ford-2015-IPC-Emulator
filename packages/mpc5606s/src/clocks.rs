@@ -150,8 +150,8 @@ impl Domain {
         self.base_cycles.saturating_add(elapsed)
     }
     pub fn time_of(&self, cycles: u64) -> u64 {
-        if cycles == u64::MAX {
-            return cycles;
+        if cycles == u64::MAX || self.hz == 0 {
+            return u64::MAX;
         }
         let distance = cycles.saturating_sub(self.base_cycles);
         if u64::from(self.hz) == REFERENCE_HZ {
@@ -164,6 +164,9 @@ impl Domain {
     pub fn elapsed_ticks(&mut self, cpu_cycles: u32) -> u64 {
         if u64::from(self.hz) == REFERENCE_HZ {
             return cpu_cycles.into();
+        }
+        if self.hz == 0 {
+            return 0;
         }
         let scaled = u64::from(cpu_cycles) * REFERENCE_HZ + self.remainder;
         self.remainder = scaled % u64::from(self.hz);

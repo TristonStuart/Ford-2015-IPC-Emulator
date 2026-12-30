@@ -154,7 +154,52 @@ func startTest(_ app: App) {
             print("PASS processor stop, history and single step")
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
-            if args.count > 3 && profile.boot == .reset {
+
+            if args.contains("--power-cycle") && profile.boot == .reset {
+                let cycle = try Session(profile: profile, executable: engine)
+                defer { cycle.close() }
+                model.profile = profile
+                model.paused = false
+                model.page = 0
+                model.gt350 = false
+                window.setContentSize(NSSize(width: 1200, height: 732))
+                var car = Inputs()
+                car.power = .on
+                _ = try cycle.exchange(car.initial + ["run 4500"])
+                let started = try cycle.exchange(["set rpm 800", "set belt 1", "run 3500"])
+                let sleeping = try cycle.exchange([
+                    "set rpm 0", "set ignition 0", "break standby", "run 150000"
+                ])
+                guard sleeping["standby"] == 1, sleeping["hz"] == 0,
+                    sleeping.image == nil, sleeping.fields["stopped"] == "standby" else {
+                    throw LinkError.issue("This profile did not reach standby within the test interval.")
+                }
+                let quiet = try cycle.exchange(["save", "run 300000"])
+                guard quiet["ops"] == sleeping["ops"], quiet["scans"] == sleeping["scans"],
+                    quiet["resets"] == sleeping["resets"] else {
+                    throw LinkError.issue("Unexpected activity during standby")
+                }
+                model.reading = quiet
+                model.inputs = Inputs()
+                try await settle()
+                try capture("standby")
+                let wake = try cycle.exchange(["set ignition 1", "break reset", "run 200"])
+                guard wake.fields["reset"] == "StandbyWake", wake["wakeFlags"] == 32,
+                    wake["ops"] == quiet["ops"] else {
+                    throw LinkError.issue("Expected a CAN1 wake reset before the next instruction")
+                }
+                let resumed = try cycle.exchange(["set rpm 800", "run 8200"])
+                guard resumed.image != nil, resumed["m3"] == started["m3"],
+                    resumed["m0"] == started["m0"], resumed["scans"] > quiet["scans"] else {
+                    throw LinkError.issue("The panel or motors did not recover")
+                }
+                model.inputs.power = .running
+                model.reading = resumed
+                try await settle()
+                try capture("resumed")
+                print("PASS firmware standby, five-minute hold, WKUP5 wake, panel and motor recovery")
+            }
+            if args.count > 3 && args[3] != "--power-cycle" && profile.boot == .reset {
                 var recording = profile
                 recording.canLog = args[3]
                 recording.mixCAN = false

@@ -103,3 +103,23 @@ fn stall_detection_completes_and_interrupts_without_guest_status_reads() {
     assert_eq!(m.peek(SSD + 4, Half), Some(0));
     assert_eq!(m.deadline(), u64::MAX);
 }
+
+#[test]
+fn a_controller_reset_drops_the_bridge_and_preserves_physical_position() {
+    let mut m = driver();
+    m.write(SMC + 32, Word, 0x00400000, 0).unwrap();
+    m.advance(256);
+    m.write(SMC + 32, Word, 0x00000040, 257).unwrap();
+    m.advance(512);
+    let rotor = m.motors()[0];
+    assert!(rotor.energized);
+    assert_eq!(rotor.position, 128);
+    m.reset_at(mpc5606s::ResetCause::Software, 512);
+    let next = m.motors()[0];
+    assert!(!next.energized);
+    assert_eq!(next.coils, [0, 0]);
+    assert_eq!(next.position, rotor.position);
+    assert_eq!(next.phase, rotor.phase);
+    assert_eq!(next.updates, rotor.updates);
+    assert_eq!(m.peek(SMC + 32, Word), Some(0));
+}

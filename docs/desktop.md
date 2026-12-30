@@ -69,4 +69,4 @@ Run `./build-mac.command --test` to compile a separate test bundle, launch an of
 
 ### Key-off traffic
 
-On the Signals page, **Send after key-off** changes the simulated modules together. The default five-second delay is provisional. **Always** is useful for testing a busy network. A door, hood or lamp change can start a new interval, and hazards hold the network awake. The selector input, CAN playback and virtual serial adapter have separate paths.
+On the Signals page, **Send after key-off** changes the simulated modules together. The default ten-second delay is provisional. [Compare standby and wake behavior](power.md) with other values. **Always** is useful for testing a busy network. A door, hood or lamp change can start a new interval, and hazards hold the network awake. The selector input, CAN playback and virtual serial adapter have separate paths.
