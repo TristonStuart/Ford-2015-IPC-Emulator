@@ -30,7 +30,7 @@ pub struct Machine {
     processor: Processor,
     cache: e200::DecodeCache,
     estimate: Option<Box<crate::timing::Estimate>>,
-    entry: u32,
+    boot: Boot,
     retired: u64,
     resets: u64,
     standby_entries: u64,
@@ -63,7 +63,7 @@ impl Machine {
             processor: Processor::new(entry),
             cache: Default::default(),
             estimate: None,
-            entry,
+            boot,
             retired: 0,
             resets: 0,
             standby_entries: 0,
@@ -246,17 +246,25 @@ impl Machine {
         if let Some(timing) = &mut self.estimate {
             timing.reset()
         }
+        // [MODEL FLASH-01] Read the committed vector on every restart.
+        // Do not reuse a cached entry if firmware changed that word.
+        let offset = self.boot.entry_offset();
+        let entry = u32::from_be_bytes(
+            self.board.mcu.code_flash()[offset..offset + 4]
+                .try_into()
+                .unwrap(),
+        );
         // [ASSUMPTION RESET-04] The three functional paths assert
         // core reset with power maintained. A destructive reset or
         // standby exit reconstructs the powered-down core. No boot
         // ROM register initialization sequence has been supplied.
         match cause {
             ResetCause::Software | ResetCause::Checkstop | ResetCause::Host => {
-                self.processor.functional_reset(self.entry)
+                self.processor.functional_reset(entry)
             }
             ResetCause::WatchdogAccess | ResetCause::WatchdogExpired | ResetCause::StandbyWake => {
                 let id = self.processor.identity;
-                self.processor = Processor::new(self.entry);
+                self.processor = Processor::new(entry);
                 self.processor.identity = id
             }
         }
@@ -270,7 +278,7 @@ impl Machine {
         }
         self.idle_until(deadline)
     }
-    /// [MODEL DFLASH-06] A pending data load holds the instruction at
+    /// [MODEL DFLASH-06] A pending load or fetch holds the instruction at
     /// its original PC. After the controller releases the bus the CPU
     /// retries that instruction, without delivery of a mid-load IRQ.
     pub fn advance_bus_wait(&mut self, deadline: u64) -> Result<Option<Event>, StepError> {
@@ -280,7 +288,7 @@ impl Machine {
         let start = self.cycles();
         let result = self.idle_until(deadline);
         self.wait_ticks += self.cycles() - start;
-        if !self.board.mcu.data_flash_busy() {
+        if !self.board.mcu.flash_busy() {
             self.read_wait = false;
         }
         result
@@ -333,6 +341,7 @@ impl Machine {
         let (result, cost) = if TIMED {
             let estimate = self.estimate.as_mut().unwrap();
             let config = if WAITS {
+                self.board.mcu.sync_flash_buffers(&mut estimate.buffers);
                 self.board.mcu.flash_read_config()
             } else {
                 [0; 2]

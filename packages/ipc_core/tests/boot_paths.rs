@@ -1,26 +1,9 @@
 use e200::{Access, FaultKind, Width};
-use images::{Boot, ImageSet, PBL_SIZE, Slot};
+use images::{Boot, Slot};
 use ipc_core::{Coverage, ExecutionError, Machine};
 
-fn program(ops: &[u32], pc: u32) -> ImageSet {
-    let mut pbl = vec![0xff; PBL_SIZE];
-    pbl[..4].copy_from_slice(&0x005a005au32.to_be_bytes());
-    pbl[4..8].copy_from_slice(&pc.to_be_bytes());
-    for (off, n) in ops.iter().enumerate() {
-        let start = 8 + off * 4;
-        pbl[start..start + 4].copy_from_slice(&n.to_be_bytes())
-    }
-    let mut s = ImageSet::default();
-    s.put(Slot::Pbl, &pbl).unwrap();
-    s
-}
-fn literal(r: u32, value: u32) -> [u32; 2] {
-    let encode = |n: u32| (n >> 11 & 31) << 16 | n & 2047;
-    [
-        0x7000e000 | (r << 21) | encode(value >> 16),
-        0x7000c000 | (r << 21) | encode(value),
-    ]
-}
+mod support;
+use support::{literal, program};
 
 #[test]
 fn bad_reset_vector_is_an_observation_and_never_selects_the_exe() {
@@ -259,81 +242,6 @@ fn boot_window_stores_are_read_only_and_unknown_fetches_are_distinct() {
         panic!("expected missing boot ROM")
     };
     assert_eq!((f.kind, f.access), (FaultKind::MissingImage, Access::Fetch));
-}
-
-#[test]
-fn a_data_array_load_holds_the_cpu_while_external_wires_continue() {
-    use ipc_core::{Channel, Frame, Node, Timing};
-    let mut ops = Vec::new();
-    let controller = 0xc3f8c000;
-    let data = 0x00800000;
-    for (a, v) in [
-        (controller + 4, 0xa1a11111),
-        (controller + 4, 0),
-        (controller + 12, 0xc3c33333),
-        (controller + 12, 0),
-        (controller, 16),
-        (data, 0x1a2b3c4d),
-        (data + 4, 0x12345678),
-        (controller, 17),
-    ] {
-        ops.extend(literal(3, a));
-        ops.extend(literal(4, v));
-        ops.push(0x54830000);
-    }
-    ops.extend(literal(3, data));
-    let before = ops.len() as u64;
-    ops.extend([0x50a30000, 0xe8000000]);
-    let mut input = program(&ops, 8);
-    let mut raw = vec![0xff; images::DATA_FLASH_SIZE];
-    raw[65535] = 0x12;
-    input.put(Slot::DataFlash, &raw).unwrap();
-    for policy in [Timing::Fixed, Timing::Core, Timing::Board] {
-        let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
-        m.set_timing(policy);
-        m.run(before).unwrap();
-        let pc = m.regs().pc;
-        let at = m.cycles();
-        let end = m.board().peripherals().data_flash_due().unwrap();
-        assert_eq!(m.board().peek(data, Width::Word), Some(u32::MAX));
-        assert_eq!(m.board().peek(data + 65535, Width::Byte), Some(0x12));
-        assert!(m.step().unwrap().held_read);
-        let mut reset = m.clone();
-        assert_eq!(m.retired(), before);
-        m.enqueue(Channel::Can1, Node::Vehicle, Frame::new(32, &[]).unwrap());
-        let (n, e) = m.run_to_event(20, end - 1).unwrap();
-        assert_eq!((n, m.cycles()), (0, at + 1));
-        assert!(e.unwrap().traffic.is_empty());
-        assert!(m.waiting_for_bus());
-        assert!(m.run_to_event(20, end - 1).unwrap().1.is_none());
-        assert_eq!(m.regs().pc, pc);
-        assert_eq!(m.retired(), before);
-        assert_eq!(m.board().data_flash_reads(), 0);
-        assert_eq!(m.board().peek(data, Width::Word), Some(u32::MAX));
-        assert_eq!(m.run_to_event(20, end).unwrap().0, 0);
-        assert!(!m.waiting_for_bus());
-        assert_eq!(m.bus_wait_ticks(), end - at);
-        assert_eq!(m.board().peek(data, Width::Word), Some(0x1a2b3c4d));
-        m.step().unwrap();
-        assert_eq!(m.regs().gpr[5], 0x1a2b3c4d);
-        assert_eq!(m.retired(), before + 1);
-        assert_eq!(m.board().data_flash_reads(), 1);
-        assert_eq!(m.board().peripherals().data_flash_activity().waits, 1);
-        m.functional_reset();
-        assert_eq!(m.board().peek(data + 4, Width::Word), Some(0x12345678));
-        reset.functional_reset();
-        assert!(!reset.waiting_for_bus());
-        assert_eq!(reset.board().peek(data + 4, Width::Word), Some(u32::MAX));
-        assert_eq!(
-            reset
-                .board()
-                .peripherals()
-                .data_flash_activity()
-                .interrupted,
-            1
-        );
-    }
-    assert_eq!(input.get(Slot::DataFlash), Some(raw.as_slice()));
 }
 
 #[test]

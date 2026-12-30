@@ -44,6 +44,8 @@ When started with `--session --can-report PATH`, the CLI writes one report of co
 
 The [data flash](data_flash.md) reports `dflashPhase`, `dflashDue` (zero without a scheduled deadline) and `dflashChanged` (latest changed tick, absent until a change). `dflashPrograms` and `dflashErases` count processed double words and writable erased sectors. Check `dflashProtected`, `dflashFailures`, `dflashInterrupted`, `dflashSuspends`, `dflashWaits`, `dflashBlocked` and `dflashUnknown` for exceptions to ordinary completion. `busHeld` and `busWaitTicks` show a held CPU read and cumulative reference ticks spent waiting. Inspect the phase even if the deadline is zero. Staged and suspended operations have no deadline.
 
+[Code arrays](code_flash.md) use the same phase, deadline and activity suffixes with `cflash0` and `cflash1` prefixes. For example `cflash1Waits` counts held reads against the upper code bank and `cflash0Interrupted` counts aborts and resets that interrupted the lower bank. `busWaitTicks` includes instruction fetches and data reads. Code arrays have no `chip` payload. Use a checkpoint to keep all three controllers and the CPU synchronized.
+
 `chipDue` is the write or erase deadline in reference ticks, or zero if idle. `chipCycleUs` gives the timing assumption in microseconds. A snapshot contains only committed contents. See [EEPROM timing](eeprom.md).
 
 When `armed` is present its value names the pending condition. When `stopped` is present execution returned early. A positive run or step resumes. A zero-length query leaves the stop in place. A manual host reset clears an old hit and preserves a pending condition. CPU fields include `r0` through `r31`, `ctr`, `cr`, `xer`, `ivpr`, `srr0`, `srr1`, `csrr0`, `csrr1`, `dear`, `esr` and `mcsr` as decimal values. The last exception supplies `exception`, `exceptionPC` and `exceptionVector`. Only exceptions associated with a bus or operand address supply `exceptionAddress`. `history` is the depth. `recent` contains comma-separated `HEXPC@tick@retired` samples, oldest first. A failed instruction attempt can leave the retirement count unchanged.
@@ -62,7 +64,7 @@ The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [s
 
 The header carries reference ticks, retirements, PC, MSR, link, stack, clocks, exception and reset counters, two bus summaries, signal and chip state. Motor indices 0–3 are speed, fuel, temperature and tach. `m0` is mechanical displacement in phase units, `a0` and `b0` are signed winding duties, and `u0` counts applied vectors. Lamp bits follow [the board pin list](../packages/ipc_core/src/fr33/outputs.rs). CAN rows contain end tick, channel, sender, hex ID, format, DLC, data, result and mailbox (−1 if none). Packets drain the observer log. Use short slices for interactive sessions to bound host memory and latency.
 
-See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint is a deep clone of mutable device state. The read-only program, graphics and data-flash regions share immutable storage. It is not an on-disk save format.
+See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint keeps independent device state in memory. Code and internal data flash share committed bytes until a write. External graphics storage is immutable. Checkpoints include controller phases, pending writes and scheduled deadlines.
 
 ### Adapter bytes
 

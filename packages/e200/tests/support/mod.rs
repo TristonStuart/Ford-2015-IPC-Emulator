@@ -16,7 +16,7 @@ impl Ram {
     }
 }
 impl Bus for Ram {
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
         let i = self.at(a, Width::Half, Access::Fetch)?;
         Ok(u16::from_be_bytes([self.0[i], self.0[i + 1]]))
     }

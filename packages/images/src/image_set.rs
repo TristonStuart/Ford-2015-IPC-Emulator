@@ -19,6 +19,16 @@ pub enum Boot {
     Reset,
     Application,
 }
+impl Boot {
+    /// Byte location of the selected entry word within the complete
+    /// user code image. Re-read this location on subsequent resets.
+    pub const fn entry_offset(self) -> usize {
+        match self {
+            Self::Reset => 4,
+            Self::Application => PROGRAM_SIZE - 12,
+        }
+    }
+}
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Slot {
     Pbl,
@@ -116,12 +126,12 @@ impl ImageSet {
     /// repaired or replaced after an unsuccessful startup.
     pub fn entry(&self, mode: Boot) -> Result<u32, ImageError> {
         let (slot, offset) = match mode {
-            Boot::Reset => (Slot::Pbl, 4),
+            Boot::Reset => (Slot::Pbl, mode.entry_offset()),
             Boot::Application => {
                 if self.get(Slot::Pbl).is_some() {
                     return Err(ImageError::ConflictingMode);
                 }
-                (Slot::Application, Slot::Application.capacity() - 12)
+                (Slot::Application, mode.entry_offset() - PBL_SIZE)
             }
         };
         let data = self.get(slot).ok_or(ImageError::Missing(slot))?;

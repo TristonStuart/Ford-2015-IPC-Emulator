@@ -19,7 +19,7 @@ impl Code {
     }
 }
 impl Bus for Code {
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
         if a == self.at {
             return Ok((self.word >> 16) as u16);
         }

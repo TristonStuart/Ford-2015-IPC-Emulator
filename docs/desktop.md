@@ -74,6 +74,10 @@ Run `./build-mac.command --test` to compile a separate test bundle, launch an of
 
 Open **Signals → Sensors** for independent PCM gauge samples, oil pressure, idle notices and three analog inputs. Watch the live firmware display beside the controls. Option + arrows and Option + Return operate the wheel there. Unmodified arrows remain available to the sliders. The [sensor guide](sensors.md) explains timing, units and why direct fuel inputs can take time to move the needle.
 
+### Inspect flash activity
+
+Use **Hardware monitor** (⌘D). A [flash bank](code_flash.md) with activity shows its phase, programs and erased sectors, protected operations, failures, interruptions, waits and blocked reads. A separate row reports total CPU wait ticks. Take a checkpoint to compare a pending operation with a completed one. Restoring the checkpoint also restores the controller, pending bytes and deadlines. Ending the session discards changes to code flash.
+
 ### Copy internal data flash
 
 **File → Save Virtual Data Flash** saves the committed 64 KiB array at the next worker reply. Choose a new filename. Staged, busy and suspended operations are absent from the copy. To resume an in-progress operation, use a checkpoint. A blank profile starts with erased bytes. Supply an earlier copy in the Data flash field to carry it into another run. [Controller model and limits](data_flash.md).

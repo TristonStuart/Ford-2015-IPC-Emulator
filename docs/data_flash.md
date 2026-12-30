@@ -14,7 +14,7 @@ Use the same board and boot profile for both runs. A short strict boot can resta
 
 ## How the model works
 
-[The bank](../packages/mpc5606s/src/flash/data.rs) owns the bytes. It shares them across checkpoints until a mutation. Access through the guest bus goes through [the peripheral dispatcher](../packages/mpc5606s/src/mmio.rs). A board peek reads the last committed state without advancing clocks, consuming a flag or causing a read conflict.
+[The MCU flash device](../packages/mpc5606s/src/flash.rs) owns the bytes. The [sequencer](../packages/mpc5606s/src/flash/sequencer.rs) implements the timing and command states. It shares them across checkpoints until a mutation. Access through the guest bus goes through [the peripheral dispatcher](../packages/mpc5606s/src/mmio.rs). A board peek reads the last committed state without advancing clocks, consuming a flag or causing a read conflict.
 
 | Event | What to observe |
 | --- | --- |
@@ -34,7 +34,7 @@ Use `machine.board().peripherals().data_flash()` for the committed slice, `data_
 
 ```sh
 cargo test --locked --offline -p mpc5606s --test data_flash
-cargo test --locked --offline -p ipc_core --test boot_paths a_data_array_load
+cargo test --locked --offline -p ipc_core --test flash a_data_array_load
 cargo test --locked --offline -p full_emulator --test session a_user_array_snapshot
 ```
 
@@ -44,4 +44,4 @@ A synthetic VLE program tests a held load while a CAN frame starts, then compare
 
 No real internal data flash dump was supplied for this checkpoint. With a synthetic nonblank bank, the AJ/RH Unused slots run reached its first populated frame with zero CPU or DMA reads from this bank and 52,790 reads from the external graphics window. That result gives no evidence about stored record layouts, wear leveling, or whether other paths depend on this bank.
 
-[DFLASH-01 through DFLASH-06](restrictions.md) identify assumptions at the relevant code sites. The initial locks follow erased nonvolatile defaults because test cells are absent. ECC, production test cells, wear and partial programming pulses remain open. These tests cover the internal user bank only. Code flash and graphics flash updates remain outside this model.
+[DFLASH-01 through DFLASH-06](restrictions.md) identify assumptions at the relevant code sites. The initial locks follow erased nonvolatile defaults because test cells are absent. ECC, production test cells, wear and partial programming pulses remain open. For the two code controllers and the effect on instruction fetches see [code flash](code_flash.md). The external graphics array remains read-only.

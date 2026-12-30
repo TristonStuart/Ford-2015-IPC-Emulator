@@ -5,9 +5,9 @@ use e200::{Access, FaultKind};
 
 impl Peripherals {
     pub const fn data_flash_address(a: u32) -> bool {
-        flash::data::contains(a)
+        matches!(FlashBank::for_address(a), Some(FlashBank::Data))
     }
-    /// Peripheral bridge addresses only. Direct data-array accesses
+    /// Peripheral bridge addresses only. Direct user-array accesses
     /// use the flash timing controls instead.
     pub const fn mapped(a: u32) -> bool {
         matches!(a,0xc3f80000..=0xc3ffffff|0xffe00000..=0xffffffff)
@@ -25,8 +25,8 @@ impl Peripherals {
     }
     /// Passive storage view, including registers with read side effects.
     pub fn peek(&self, a: u32, w: Width) -> Option<u32> {
-        if flash::data::contains(a) {
-            return self.data_flash.peek(a, w);
+        if let Some(bank) = FlashBank::for_address(a) {
+            return self.flash.peek(bank, a, w);
         }
         Self::check(a, w, Access::Read).ok()?;
         if watchdog::Watchdog::contains(a) {
@@ -98,7 +98,7 @@ impl Peripherals {
             first_tick: now,
             ..Hits::default()
         });
-        if access == Access::Read {
+        if access != Access::Write {
             hits.reads += 1;
         } else {
             hits.writes += 1;
@@ -113,26 +113,58 @@ impl Peripherals {
         }
         Ok(())
     }
-    pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
-        if flash::data::contains(a) {
-            return match self.data_flash.read(&mut self.r, &mut self.irq, a, w, now) {
-                Ok(v) => Ok(v),
+    /// Instruction requests use the same array arbitration as CPU
+    /// operands and DMA. The bus fault retains the actual request type.
+    pub fn fetch_flash(&mut self, a: u32, now: u64) -> Result<u16, BusFault> {
+        let bank = FlashBank::for_address(a).ok_or(BusFault {
+            address: a,
+            width: Width::Half,
+            access: Access::Fetch,
+            kind: FaultKind::Unmapped,
+        })?;
+        self.read_flash(bank, a, Width::Half, Access::Fetch, now)
+            .map(|v| v as u16)
+    }
+    fn read_flash(
+        &mut self,
+        bank: FlashBank,
+        a: u32,
+        w: Width,
+        access: Access,
+        now: u64,
+    ) -> Result<u32, BusFault> {
+        if self.flash.active == Some(bank) {
+            match self.flash.banks[bank as usize].check_read(&mut self.r, &mut self.irq, a, now) {
+                Ok(()) => {}
                 Err(FaultKind::TransferError) => {
-                    self.register_fault(a, w, Access::Read, FaultKind::TransferError, now)?;
-                    Ok(0)
+                    self.register_fault(a, w, access, FaultKind::TransferError, now)?;
+                    return Ok(0);
                 }
-                Err(kind) => Err(BusFault {
-                    address: a,
-                    width: w,
-                    access: Access::Read,
-                    kind,
-                }),
-            };
+                Err(kind) => {
+                    return Err(BusFault {
+                        address: a,
+                        width: w,
+                        access,
+                        kind,
+                    });
+                }
+            }
+        }
+        self.flash.peek(bank, a, w).ok_or(BusFault {
+            address: a,
+            width: w,
+            access,
+            kind: FaultKind::Unmapped,
+        })
+    }
+    pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
+        if let Some(bank) = FlashBank::for_address(a) {
+            return self.read_flash(bank, a, w, Access::Read, now);
         }
         if a == ecsm::MIR && w == Width::Byte {
             return Ok(self.r.read(a, w));
         }
-        if flash::data::handles(a, w) {
+        if w == Width::Word && FlashBank::register(a).is_some() {
             return Ok(self.r.word(a));
         }
         // [UNIMPLEMENTED BUS-03] No peripheral-specific three-strobe
@@ -149,9 +181,6 @@ impl Peripherals {
             && let Some(reg) = flash::timing_register(a)
         {
             return Ok(self.r.word(reg));
-        }
-        if matches!(a, flash::FLASH0 | flash::FLASH1) && w == Width::Word {
-            return Ok(self.r.word(a));
         }
         if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
             && gpio::readable(a, w)
@@ -261,8 +290,8 @@ impl Peripherals {
         Ok(self.r.read(a, w))
     }
     pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
-        if flash::data::contains(a) {
-            return match self.data_flash.stage(&self.r, a, w, v) {
+        if let Some(bank) = FlashBank::for_address(a) {
+            return match self.flash.banks[bank as usize].stage(&self.r, a, w, v) {
                 Ok(()) => Ok(()),
                 Err(kind) => self.register_fault(a, w, Access::Write, kind, now),
             };
@@ -271,9 +300,13 @@ impl Peripherals {
             ecsm::clear(&mut self.r, &mut self.irq, v);
             return Ok(());
         }
-        if flash::data::handles(a, w) {
-            self.data_flash.write(&mut self.r, a, v, now);
-            return Ok(());
+        if w == Width::Word
+            && let Some(bank) = FlashBank::register(a)
+        {
+            return match self.flash.write(bank, &mut self.r, a, v, now) {
+                Ok(()) => Ok(()),
+                Err(kind) => self.register_fault(a, w, Access::Write, kind, now),
+            };
         }
         if w == Width::Three {
             Self::check(a, w, Access::Write)?;
@@ -311,12 +344,6 @@ impl Peripherals {
             if w == Width::Word
                 && let Some(reg) = flash::timing_register(a)
                 && flash::timing::set(&mut self.r, reg, v)
-            {
-                return Ok(());
-            }
-            if matches!(a, flash::FLASH0 | flash::FLASH1)
-                && w == Width::Word
-                && flash::write(&mut self.r, a, v)
             {
                 return Ok(());
             }

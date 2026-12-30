@@ -45,6 +45,25 @@ struct Inspector: View {
         if filter.isEmpty { return Array(rows.suffix(160).reversed()) }
         return Array(rows.reversed().filter { $0.localizedCaseInsensitiveContains(filter) }.prefix(160))
     }
+    @ViewBuilder
+    private func flashLine(_ key: String, _ title: String) -> some View {
+        let r = model.reading
+        let phase = r.fields[key + "Phase"] ?? "Idle"
+        let active = ["Programs", "Erases", "Protected", "Failures", "Interrupted", "Waits", "Blocked", "Reads"]
+            .contains { r[key + $0] > 0 }
+        if phase != "Idle" || active {
+            HStack(spacing: 13) {
+                Text(title + "  " + phase).foregroundColor(.primary)
+                if key == "dflash" { Text("Reads  \(r["dflashReads"])") }
+                Text("P / E  \(r[key + "Programs"]) / \(r[key + "Erases"])")
+                Text("Protected  \(r[key + "Protected"])")
+                Text("Failures  \(r[key + "Failures"])")
+                Text("Interrupted  \(r[key + "Interrupted"])")
+                Text("Waits  \(r[key + "Waits"])")
+                Text("Blocked  \(r[key + "Blocked"])")
+            }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+        }
+    }
     var body: some View {
         let r = model.reading
         return VStack(alignment: .leading, spacing: 12) {
@@ -99,16 +118,13 @@ struct Inspector: View {
             if let lights = PanelLighting(r) {
                 LightingReadout(lights: lights)
             }
-            if r["dflashReads"] > 0 || r.fields["dflashChanged"] != nil
-                || r["dflashProtected"] > 0 || r["dflashFailures"] > 0
-                || (r.fields["dflashPhase"] ?? "Idle") != "Idle" {
-                HStack(spacing: 16) {
-                    Text("Data flash  " + (r.fields["dflashPhase"] ?? "Idle"))
-                    Text("R / P / E  \(r["dflashReads"]) / \(r["dflashPrograms"]) / \(r["dflashErases"])")
-                    Text("Protected  \(r["dflashProtected"])")
-                    Text("Failures  \(r["dflashFailures"])")
-                    Text("CPU wait ticks  \(r["busWaitTicks"])")
-                }.font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
+            flashLine("dflash", "Data flash")
+            flashLine("cflash0", "Code flash 0")
+            flashLine("cflash1", "Code flash 1")
+            if r["busHeld"] != 0 || r["busWaitTicks"] > 0 {
+                Text("CPU read  " + (r["busHeld"] != 0 ? "waiting" : "released")
+                    + "    Total wait ticks  \(r["busWaitTicks"])")
+                    .font(.system(size: 11, design: .monospaced)).foregroundColor(.dim)
             }
             if r["sleeps"] > 0 || r["busQuiet"] != 0 {
                 HStack(spacing: 18) {

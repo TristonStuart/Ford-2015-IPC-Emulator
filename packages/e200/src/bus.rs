@@ -53,7 +53,9 @@ pub struct BusFault {
     pub kind: FaultKind,
 }
 pub trait Bus {
-    fn fetch16(&self, address: u32) -> Result<u16, BusFault>;
+    /// An instruction fetch is a live bus transaction. Like a data
+    /// read it may hold the processor or signal a device interrupt.
+    fn fetch16(&mut self, address: u32) -> Result<u16, BusFault>;
     fn read(&mut self, address: u32, width: Width) -> Result<u32, BusFault>;
     fn write(&mut self, address: u32, width: Width, value: u32) -> Result<(), BusFault>;
     /// Optional external reservation logic can remember the address or

@@ -54,7 +54,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Build a custom GUI or automate experiments | [Session protocol](docs/session.md) |
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
-| Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) · [Internal data flash](docs/data_flash.md) |
+| Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) · [Code banks](docs/code_flash.md) · [Internal data flash](docs/data_flash.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
 | Run a named test with assertions and captures | [Plain-text scenarios](docs/scenarios.md) · [In-process Rust client](full_emulator/examples/embedded_session.rs) |

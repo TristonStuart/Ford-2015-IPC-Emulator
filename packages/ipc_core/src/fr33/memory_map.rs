@@ -5,14 +5,13 @@ use images::{BOOT_WINDOW_BASE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot
 use std::sync::Arc;
 #[derive(Clone)]
 pub struct Memory {
-    program: Arc<[u8]>,
     boot_rom: Arc<[u8]>,
     data: Arc<[u8]>,
     ram: Box<[u8]>,
     pixels: Box<[u8]>,
 }
 impl Memory {
-    pub fn new(images: &ImageSet) -> Self {
+    pub fn initial_program(images: &ImageSet) -> Arc<[u8]> {
         // [ASSUMPTION MEM-01] Missing flash and the short DATA tail read
         // erased. Cold SRAM and graphics RAM start at zero.
         let mut program = vec![0xff; PROGRAM_SIZE];
@@ -22,12 +21,14 @@ impl Memory {
         if let Some(p) = images.get(Slot::Application) {
             program[PBL_SIZE..].copy_from_slice(p)
         }
+        program.into()
+    }
+    pub fn new(images: &ImageSet) -> Self {
         let mut data = vec![0xff; DATA_SIZE];
         if let Some(p) = images.get(Slot::Graphics) {
             data[..p.len()].copy_from_slice(p)
         }
         Self {
-            program: program.into(),
             // [MODEL MEM-03] Use only supplied bytes. Do not mirror
             // the lower 8 KiB into the unconfirmed upper half.
             boot_rom: images.get(Slot::BootRom).unwrap_or_default().into(),
@@ -44,7 +45,6 @@ impl Memory {
     // IP commands use the same immutable bytes and a separate timed FIFO.
     pub fn region(&self, a: u32) -> Option<&[u8]> {
         Some(match a {
-            0..=0xfffff => &self.program[a as usize..],
             BOOT_WINDOW_BASE..=u32::MAX => self
                 .boot_rom
                 .get((a - BOOT_WINDOW_BASE) as usize..)
@@ -65,7 +65,7 @@ impl Memory {
         })
     }
     #[inline(always)]
-    pub fn fetch(&self, a: u32) -> Result<u16, BusFault> {
+    pub fn fetch(&self, a: u32, code: &[u8]) -> Result<u16, BusFault> {
         let fail = |kind| BusFault {
             address: a,
             width: Width::Half,
@@ -76,7 +76,7 @@ impl Memory {
             return Err(fail(FaultKind::Alignment));
         }
         let slice = match a {
-            0..=0xffffe => &self.program[a as usize..],
+            0..=0xffffe => &code[a as usize..],
             BOOT_WINDOW_BASE..=u32::MAX => self
                 .region(a)
                 .and_then(|b| b.get(..2))
@@ -93,8 +93,8 @@ impl Memory {
             access: Access::Write,
             kind,
         };
-        // [UNIMPLEMENTED MEM-02] Code and graphics flash mutations are not
-        // modeled in this milestone. A stop here is a coverage gap.
+        // [UNIMPLEMENTED MEM-02] External graphics flash writes are
+        // still a coverage gap. Internal arrays use the MCU controller.
         let bytes = match a {
             0x40000000..=0x4000bfff => &mut self.ram[(a - 0x40000000) as usize..],
             0x60000000..=0x60027fff => &mut self.pixels[(a - 0x60000000) as usize..],

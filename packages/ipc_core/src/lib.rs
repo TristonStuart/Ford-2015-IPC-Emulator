@@ -4,7 +4,7 @@ mod machine;
 mod timing;
 pub use machine::{Checkstop, Event, Machine};
 pub use mpc5606s::{ClockConfig, ClockPhase, Coverage, REFERENCE_HZ, ResetCause};
-pub use mpc5606s::{DataFlashActivity, DataFlashPhase};
+pub use mpc5606s::{DataFlashActivity, DataFlashPhase, FlashActivity, FlashBank, FlashPhase};
 pub use timing::{CycleCounts, Timing};
 /// Reference time, independent of CPU frequency.
 pub const CYCLES_PER_MS: u64 = REFERENCE_HZ / 1000;

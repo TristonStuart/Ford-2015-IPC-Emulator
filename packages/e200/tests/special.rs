@@ -2,7 +2,7 @@
 use e200::{Bus, BusFault, Exception, Identity, Processor, Registers, StepError, Width};
 struct Word(u32);
 impl Bus for Word {
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
         Ok(if a & 2 == 0 {
             (self.0 >> 16) as u16
         } else {

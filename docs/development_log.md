@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Timed code arrays and live reset entries
+
+The [two code arrays](code_flash.md) now have separate scheduled controllers. The processor issues live mutable fetches. A fetch or data operand can wait on one bank while other masters access the other. Each new reset reads the committed vector in its selected boot mode. A copied machine keeps an independent view of pending operations. The CLI, Mac monitor and [session header](session.md) expose phases and per-bank counts. Downstream implementations of `e200::Bus` must change `fetch16` to take `&mut self`.
+
+All 346 tests passed. Synthetic instructions executed freshly committed bytes, continued from the other array, triggered instruction transfer error handling and distinguished a reset before completion from a reset after completion. All 12 code sectors were checked. The five reference screens and bus comparisons matched. Strict AJ still requested a reset on the first disputed channel store. The native LED-pair run verified sensors, lighting, five minutes of virtual standby, wake and the serial adapter. All 3,602 rows from the Mac CAN capture matched the portable replay.
+
+Controller behavior is covered by synthetic tests. No physical timing traces, ECC bits, mask-specific factory settings or OEM SBL sequence were available. Interrupted cells retain their previous bytes by assumption. External graphics storage is still immutable.
+
 ## 2026-12-30 · Text tests and an embedded Rust client
 
 [Seven portable scenarios](scenarios.md) passed 82 checks with the corresponding synthetic or private inputs. They cover the nominal LCD, first strict reset, pressure and supply changes, lighting and EEPROM, acknowledgement loss and restoration, a virtual adapter response, standby and wake. The virtual adapter case also passed with the PBL alone. A deliberate model failure requires an expectation for the affected reply. A regression caught the case where adding `quit` lost that acknowledgement. All 336 workspace tests passed.

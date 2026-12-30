@@ -316,6 +316,11 @@ fn a_user_array_snapshot_is_one_shot_and_distinct_from_eeprom() {
     let fields = std::str::from_utf8(&output[4..4 + n]).unwrap();
     assert!(fields.contains("chipBytes=65536 chipFormat=DataFlash"));
     assert!(fields.contains("dflashPhase=Idle"));
+    for name in ["cflash0", "cflash1"] {
+        assert!(fields.contains(&format!("{name}Phase=Idle {name}Due=0")));
+        assert!(fields.contains(&format!("{name}Waits=0")));
+        assert!(!fields.contains(&format!("{name}Changed=")));
+    }
     assert_eq!(&output[4 + n..4 + n + bytes.len()], bytes.as_slice());
     let rest = packets(&output[4 + n + bytes.len()..]);
     assert_eq!(rest.len(), 1);

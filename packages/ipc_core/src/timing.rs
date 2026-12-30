@@ -39,7 +39,7 @@ pub(crate) struct Estimate {
     pub policy: Timing,
     pub pipeline: Pipeline,
     pub counts: CycleCounts,
-    buffers: ReadBuffers,
+    pub buffers: ReadBuffers,
 }
 impl Estimate {
     pub fn new(policy: Timing) -> Self {
@@ -83,9 +83,11 @@ impl Estimate {
             let beats = ((data.address & 3) + data.bytes).div_ceil(4);
             for beat in 0..beats {
                 let addr = (data.address & !3).wrapping_add(beat * 4);
-                if data.store && Peripherals::data_flash_address(addr) {
-                    self.buffers.invalidate_data();
-                    let delay = config[1] >> 22 & 31;
+                if data.store
+                    && let Some(bank) = mpc5606s::FlashBank::for_address(addr)
+                {
+                    let port = usize::from(bank == mpc5606s::FlashBank::Data);
+                    let delay = config[port] >> 22 & 31;
                     self.counts.flash_wait += u64::from(delay);
                     waits += delay;
                 } else if Peripherals::mapped(addr) && addr < images::BOOT_WINDOW_BASE {

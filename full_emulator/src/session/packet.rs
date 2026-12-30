@@ -1,5 +1,5 @@
 use super::{Runtime, Snapshot};
-use ipc_core::{Channel, Sender};
+use ipc_core::{Channel, FlashBank, Sender};
 use std::io::{self, Write};
 impl Runtime {
     pub(super) fn packet(
@@ -83,27 +83,41 @@ impl Runtime {
                 )?,
             }
         }
-        let flash = p.data_flash_activity();
+        for (bank, key) in [
+            (FlashBank::Data, "dflash"),
+            (FlashBank::Code0, "cflash0"),
+            (FlashBank::Code1, "cflash1"),
+        ] {
+            let flash = p.flash_activity(bank);
+            let due = if p.modifying_bank() == Some(bank) {
+                p.flash_due().unwrap_or(0)
+            } else {
+                0
+            };
+            write!(
+                header,
+                " {key}Phase={:?} {key}Due={due} {key}Programs={} {key}Erases={} {key}Protected={} {key}Failures={} {key}Interrupted={} {key}Suspends={} {key}Waits={} {key}Blocked={} {key}Unknown={}",
+                p.flash_phase(bank),
+                flash.programs,
+                flash.erased_sectors,
+                flash.protected,
+                flash.failures,
+                flash.interrupted,
+                flash.suspends,
+                flash.waits,
+                flash.blocked_reads,
+                flash.indeterminate_reads,
+            )?;
+            if let Some(at) = flash.last_change {
+                write!(header, " {key}Changed={at}")?
+            }
+        }
         write!(
             header,
-            " dflashPhase={:?} dflashDue={} dflashPrograms={} dflashErases={} dflashProtected={} dflashFailures={} dflashInterrupted={} dflashSuspends={} dflashWaits={} dflashBlocked={} dflashUnknown={} busWaitTicks={} busHeld={}",
-            p.data_flash_phase(),
-            p.data_flash_due().unwrap_or(0),
-            flash.programs,
-            flash.erased_sectors,
-            flash.protected,
-            flash.failures,
-            flash.interrupted,
-            flash.suspends,
-            flash.waits,
-            flash.blocked_reads,
-            flash.indeterminate_reads,
+            " busWaitTicks={} busHeld={}",
             m.bus_wait_ticks(),
             u8::from(m.waiting_for_bus())
         )?;
-        if let Some(at) = flash.last_change {
-            write!(header, " dflashChanged={at}")?
-        }
         for (i, mask) in p.peripheral_masks().into_iter().enumerate() {
             write!(header, " ps{i}={mask}")?
         }

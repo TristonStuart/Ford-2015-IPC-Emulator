@@ -68,6 +68,13 @@ pub struct ReadBuffers {
 }
 
 impl ReadBuffers {
+    pub(crate) fn invalidate(&mut self, bank: super::layout::Bank) {
+        match bank {
+            super::layout::Bank::Code0 => self.code[0] = Bank::default(),
+            super::layout::Bank::Code1 => self.code[1] = Bank::default(),
+            super::layout::Bank::Data => self.invalidate_data(),
+        }
+    }
     pub fn invalidate_data(&mut self) {
         self.data = None
     }

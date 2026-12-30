@@ -9,7 +9,7 @@ use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
 use images::{BOOT_WINDOW_BASE, Encoding, ImageSet, Slot};
 use memory_map::Memory;
-use mpc5606s::{Beat, Coverage, Peripherals};
+use mpc5606s::{Beat, Coverage, FlashBank, Peripherals};
 
 #[derive(Clone)]
 pub struct Board {
@@ -36,6 +36,7 @@ impl Board {
             data_reads: 0,
             graphics_reads: 0,
         };
+        assert!(b.mcu.initialize_code_flash(Memory::initial_program(input)));
         b.mcu.attach_graphics(b.mem.graphics());
         if let Some(bytes) = input.get(Slot::DataFlash) {
             b.mcu
@@ -170,6 +171,12 @@ impl Board {
         self.schedule();
         Ok(tick)
     }
+    #[inline(never)]
+    fn fetch_while_modifying(&mut self, a: u32) -> Result<u16, BusFault> {
+        let result = self.mcu.fetch_flash(a, self.now);
+        self.schedule();
+        result
+    }
     // Sample pin levels after any SIUL write. Parallel port writes and pin
     // mux changes must reach exactly the same chip as individual byte writes.
     fn serial(&mut self) {
@@ -184,8 +191,11 @@ impl Board {
 }
 impl Bus for Board {
     #[inline(always)]
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
-        self.mem.fetch(a)
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
+        if self.mcu.modifying_bank().is_some() && a & 1 == 0 && a < images::PROGRAM_SIZE as u32 {
+            return self.fetch_while_modifying(a);
+        }
+        self.mem.fetch(a, self.mcu.code_flash())
     }
     fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
         if a >= BOOT_WINDOW_BASE {
@@ -196,14 +206,15 @@ impl Bus for Board {
                 kind: FaultKind::MissingImage,
             });
         }
-        if Peripherals::mapped(a) || Peripherals::data_flash_address(a) {
+        if Peripherals::mapped(a) || FlashBank::for_address(a).is_some() {
             let result = self.mcu.read(a, w, self.now);
             if Peripherals::data_flash_address(a) {
                 if result.is_ok() {
                     self.data_reads += 1;
                 }
                 self.schedule();
-            } else if ((0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4)
+            } else if (a < images::PROGRAM_SIZE as u32 && self.mcu.modifying_bank().is_some())
+                || ((0xffe30000..0xffe40000).contains(&a) && a & 0x3fff == 4)
                 || (0xffe00180..=0xffe001c0).contains(&a)
             {
                 self.schedule();
@@ -225,7 +236,7 @@ impl Bus for Board {
         Ok(value)
     }
     fn write(&mut self, a: u32, w: Width, v: u32) -> Result<(), BusFault> {
-        if a >= BOOT_WINDOW_BASE || !(Peripherals::mapped(a) || Peripherals::data_flash_address(a))
+        if a >= BOOT_WINDOW_BASE || !(Peripherals::mapped(a) || FlashBank::for_address(a).is_some())
         {
             return self.mem.store(a, w, v);
         }
@@ -255,6 +266,9 @@ impl display::Scanout for Board {
         self.mcu.scan_cursor_visible()
     }
     fn pixels(&self, address: u32) -> Option<&[u8]> {
+        if address < images::PROGRAM_SIZE as u32 {
+            return self.mcu.code_flash().get(address as usize..);
+        }
         if (0x00800000..=0x0080ffff).contains(&address) {
             return self.mcu.data_flash().get((address - 0x00800000) as usize..);
         }

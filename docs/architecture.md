@@ -21,6 +21,8 @@ full_emulator
 
 The [bounded execution loop](performance.md#execution-paths) uses this same slot contract. A decode hit requires the current fetched bits and cannot suppress an access or an exception.
 
+[Internal flash](code_flash.md) can stall an instruction fetch or data read. An attempt can report `held_read` before retirement. While the CPU waits, the next device deadline or host time limit advances the board. The CPU can then reissue at its original PC. A mutable `Bus::fetch16` allows a pending fetch to request this wait, signal a notification or report an instruction-side transfer error. Use `Board::peek` for passive observation.
+
 The core has no host clock. Board deadlines advance on the guest timeline. The host [bench](../full_emulator/src/bench.rs) schedules one vehicle phase per modeled millisecond and samples the display when a scan completes. Host pacing may sleep. It never skips CPU instructions. The [DMA engine](dma.md) interleaves scheduled bus beats with CPU execution. See [assumptions](restrictions.md).
 
 ### Two time units
@@ -64,7 +66,7 @@ The bus represents the byte offset and active count, without an independent AHB 
 ### Starting and resetting
 
 - **Reset** requires a PBL. Read its initial program counter at offset 4. There is no check for a known application, no firmware hash requirement, no code patch and no automatic switch to application-only mode. A damaged vector can produce a fetch stop.
-- **Application** requires the EXE and an explicit host selection. The EXE footer supplies the entry. Low program flash stays erased. Supplying a PBL with this mode is an input error.
+- **Application** requires the EXE and an explicit host selection. The EXE footer supplies the entry. Low program flash starts erased. Supplying a PBL with this mode is an input error.
 - A controller reset returns to the configured entry. A functional reset retains the [unaffected processor registers](processor.md#reset-classes). A watchdog reset or wake from standby initializes a fresh core. Committed chip contents and a provisional area of SRAM survive. Time and total retired instruction counts continue. The last reset source is reported separately from the guest-visible reset latch.
 - Ignition is an external signal. A fresh machine is the current cold-start boundary. [STANDBY and wake](power.md) follow the mode controller and WKPU. Battery power loss and other low-power modes remain open.
 

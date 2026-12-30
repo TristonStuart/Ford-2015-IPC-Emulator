@@ -41,10 +41,13 @@ pub use dcu::Raster;
 pub use dma::Beat;
 use e200::{BusFault, Width};
 pub use emios::ChannelState as EmiosChannel;
-pub use flash::data::{
-    Activity as DataFlashActivity, FIRST as DATA_FLASH_BASE, LENGTH as DATA_FLASH_SIZE,
-    Phase as DataFlashPhase,
+pub use flash::layout::{
+    Bank as FlashBank, CODE_SIZE as CODE_FLASH_SIZE, DATA_BASE as DATA_FLASH_BASE,
+    DATA_SIZE as DATA_FLASH_SIZE,
 };
+pub use flash::sequencer::{Activity as FlashActivity, Phase as FlashPhase};
+pub type DataFlashActivity = FlashActivity;
+pub type DataFlashPhase = FlashPhase;
 pub use flash::timing::ReadBuffers;
 pub use flexcan::Statistics as CanStatistics;
 pub use mode_entry::ClockPhase;
@@ -116,7 +119,7 @@ pub struct Peripherals {
     quad: quadspi::Flash,
     dma: dma::Engine,
     dma_wait: bool,
-    data_flash: flash::data::Array,
+    flash: flash::Flash,
     pub dma_count: u64,
 }
 impl Peripherals {
@@ -162,7 +165,7 @@ impl Peripherals {
             reset_requested: None,
             dma_count: 0,
             dma_wait: false,
-            data_flash: Default::default(),
+            flash: Default::default(),
             i2c: Default::default(),
             spi: Default::default(),
             quad: Default::default(),
@@ -267,26 +270,73 @@ impl Peripherals {
     /// Attach initial bytes while creating a board. Never write
     /// through a caller's buffer or change an active operation.
     pub fn initialize_data_flash(&mut self, input: &[u8; DATA_FLASH_SIZE]) -> bool {
-        if self.data_flash.phase != DataFlashPhase::Idle {
+        if self.data_flash_phase() != FlashPhase::Idle {
             return false;
         }
-        self.data_flash.bytes = std::sync::Arc::from(&input[..]);
+        self.flash.data = std::sync::Arc::from(&input[..]);
         true
     }
     pub fn data_flash(&self) -> &[u8] {
-        &self.data_flash.bytes
+        &self.flash.data
+    }
+    /// Supply both contiguous user code banks on a new MCU. Checkpoints
+    /// and the source keep their own immutable views after a commit.
+    pub fn initialize_code_flash(&mut self, input: std::sync::Arc<[u8]>) -> bool {
+        if input.len() != CODE_FLASH_SIZE
+            || [FlashBank::Code0, FlashBank::Code1]
+                .iter()
+                .any(|&bank| self.flash_phase(bank) != FlashPhase::Idle)
+        {
+            return false;
+        }
+        self.flash.code = input;
+        true
+    }
+    #[inline(always)]
+    pub fn code_flash(&self) -> &[u8] {
+        &self.flash.code
+    }
+    /// Includes a suspended erase. Staging alone does not impede reads.
+    #[inline(always)]
+    pub fn modifying_bank(&self) -> Option<FlashBank> {
+        self.flash.active
+    }
+    pub fn flash_phase(&self, bank: FlashBank) -> FlashPhase {
+        self.flash.banks[bank as usize].phase
+    }
+    pub fn flash_activity(&self, bank: FlashBank) -> FlashActivity {
+        self.flash.banks[bank as usize].stats
+    }
+    pub fn flash_busy(&self) -> bool {
+        self.flash.busy()
+    }
+    pub fn flash_due(&self) -> Option<u64> {
+        self.flash.busy().then_some(self.flash.due())
     }
     pub fn data_flash_phase(&self) -> DataFlashPhase {
-        self.data_flash.phase
+        self.flash_phase(FlashBank::Data)
     }
     pub fn data_flash_activity(&self) -> DataFlashActivity {
-        self.data_flash.stats
+        self.flash_activity(FlashBank::Data)
     }
     pub fn data_flash_busy(&self) -> bool {
-        self.data_flash.busy()
+        self.flash.banks[FlashBank::Data as usize].busy()
     }
     pub fn data_flash_due(&self) -> Option<u64> {
-        self.data_flash.busy().then_some(self.data_flash.due)
+        self.data_flash_busy().then_some(self.flash.due())
+    }
+    /// Consume hardware invalidations once at the next processor
+    /// transfer. Debugger reads do not consume pending events.
+    #[inline]
+    pub fn sync_flash_buffers(&mut self, buffers: &mut ReadBuffers) {
+        if self.flash.invalidate != 0 {
+            for bank in FlashBank::ALL {
+                if self.flash.invalidate & (1 << bank as u8) != 0 {
+                    buffers.invalidate(bank);
+                }
+            }
+            self.flash.invalidate = 0;
+        }
     }
     pub fn flash_read_config(&self) -> [u32; 2] {
         flash::timing::config(&self.r)
@@ -340,10 +390,10 @@ impl Peripherals {
         let disable = self.disable;
         self.motors.release();
         let rotors = self.motors.motors;
-        self.data_flash.reset();
-        let data_flash = self.data_flash.clone();
+        self.flash.reset();
+        let flash = self.flash.clone();
         *self = Self::new(self.mode);
-        self.data_flash = data_flash;
+        self.flash = flash;
         self.motors.motors = rotors;
         for (port, previous) in self.can.iter_mut().zip(links) {
             port.restore_wire(previous, now);
@@ -521,7 +571,7 @@ impl Peripherals {
             return None;
         }
         if self.dma_wait {
-            if self.data_flash.busy() {
+            if self.flash.busy() {
                 return None;
             }
             // Resume this same operand without catching up the time

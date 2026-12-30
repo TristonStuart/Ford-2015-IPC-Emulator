@@ -42,7 +42,7 @@ impl Peripherals {
             .min(self.emios.deadline())
             .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
-            .min(self.data_flash.due)
+            .min(self.flash.due())
             .min(g[gates::RTC].due(self.rtc.deadline()))
             .min(g.quad().due(self.quad.due))
             .min(g[gates::SAMPLER].due(self.sampler.due))
@@ -116,8 +116,8 @@ impl Peripherals {
         if self.in_standby() {
             return self.low_power(time, Vec::new());
         }
-        if self.data_flash.due <= time {
-            self.data_flash.advance(&mut self.r, time)
+        if self.flash.due() <= time {
+            self.flash.advance(&mut self.r, time)
         }
         if self.watchdog.expired(time) {
             self.reset_requested = Some(ResetCause::WatchdogExpired)
@@ -163,7 +163,7 @@ impl Peripherals {
                     self.motors.release();
                     // [ASSUMPTION DFLASH-04] A powered-down array
                     // cannot continue an in-flight operation.
-                    self.data_flash.reset();
+                    self.flash.reset();
                     self.emios
                         .clocks(&mut self.irq, at, [clocks::Clock::OFF; 2], previous_hz);
                     self.sync_can_clocks(at);

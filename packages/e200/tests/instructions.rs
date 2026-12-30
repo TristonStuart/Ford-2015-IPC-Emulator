@@ -162,7 +162,7 @@ fn a_cache_hit_still_fetches_both_halves_and_propagates_bus_termination() {
         fail: bool,
     }
     impl Bus for Port {
-        fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+        fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
             self.reads.set(self.reads.get() + 1);
             if self.fail && a == 2 {
                 return Err(BusFault {

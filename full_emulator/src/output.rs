@@ -60,11 +60,15 @@ pub fn report(bench: &Bench) {
     if let Some((tick, flags)) = m.last_wake() {
         println!("Wake   tick {tick}   WKPU {flags:#08x}");
     }
-    let data = p.data_flash_activity();
-    if data != Default::default() || p.data_flash_phase() != ipc_core::DataFlashPhase::Idle {
+    use ipc_core::FlashBank::{Code0, Code1, Data};
+    for (bank, label) in [(Data, "DFLASH"), (Code0, "CFLASH0"), (Code1, "CFLASH1")] {
+        let data = p.flash_activity(bank);
+        if data == Default::default() && p.flash_phase(bank) == ipc_core::FlashPhase::Idle {
+            continue;
+        }
         println!(
-            "DFLASH {:?}   {} programs   {} erased sectors   {} protected   {} failures   {} interruptions",
-            p.data_flash_phase(),
+            "{label} {:?}   {} programs   {} erased sectors   {} protected   {} failures   {} interruptions",
+            p.flash_phase(bank),
             data.programs,
             data.erased_sectors,
             data.protected,
@@ -72,12 +76,15 @@ pub fn report(bench: &Bench) {
             data.interrupted
         );
         println!(
-            "Array  {} suspends   {} waits   {} stalled CPU ticks   {} read errors   {} indeterminate reads",
-            data.suspends,
-            data.waits,
+            "Array  {} suspends   {} waits   {} read errors   {} indeterminate reads",
+            data.suspends, data.waits, data.blocked_reads, data.indeterminate_reads
+        );
+    }
+    if m.bus_wait_ticks() > 0 || m.waiting_for_bus() {
+        println!(
+            "Bus    {} stalled CPU ticks   held {}",
             m.bus_wait_ticks(),
-            data.blocked_reads,
-            data.indeterminate_reads
+            m.waiting_for_bus()
         );
     }
     if let Some(c) = m.cycle_counts() {

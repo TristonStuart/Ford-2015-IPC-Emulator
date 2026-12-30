@@ -9,7 +9,7 @@ struct Device {
     fault: Option<u32>,
 }
 impl Bus for Device {
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
         Ok(if a & 2 == 0 {
             (self.instruction >> 16) as u16
         } else {

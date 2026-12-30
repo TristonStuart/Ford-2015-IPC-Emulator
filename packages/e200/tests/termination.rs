@@ -20,7 +20,7 @@ fn fault(access: Access) -> BusFault {
     }
 }
 impl Bus for Device {
-    fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, a: u32) -> Result<u16, BusFault> {
         if self.fetch_error {
             return Err(fault(Access::Fetch));
         }

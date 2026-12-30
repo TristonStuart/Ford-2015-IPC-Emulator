@@ -4,8 +4,7 @@ use crate::{interrupts::Interrupts, registers::Registers};
 use e200::Width;
 
 pub(super) const MIR: u32 = 0xfff4_001f;
-const ABORT_1: u32 = 0x20;
-const STALL_1: u32 = 0x10;
+use crate::FlashBank;
 const VECTOR: u16 = 9;
 
 fn set(r: &mut Registers, irq: &mut Interrupts, v: u32) {
@@ -16,9 +15,15 @@ fn set(r: &mut Registers, irq: &mut Interrupts, v: u32) {
         irq.clear(VECTOR)
     }
 }
-pub(super) fn notify_data(r: &mut Registers, irq: &mut Interrupts, abort: bool) {
+pub(super) fn notify_flash(r: &mut Registers, irq: &mut Interrupts, bank: FlashBank, abort: bool) {
     let old = r.read(MIR, Width::Byte);
-    set(r, irq, old | if abort { ABORT_1 } else { STALL_1 })
+    let bit = match (bank, abort) {
+        (FlashBank::Data, true) => 0x20,
+        (FlashBank::Data, false) => 0x10,
+        (_, true) => 0x80,
+        (_, false) => 0x40,
+    };
+    set(r, irq, old | bit)
 }
 pub(super) fn clear(r: &mut Registers, irq: &mut Interrupts, v: u32) {
     set(r, irq, r.read(MIR, Width::Byte) & !v)

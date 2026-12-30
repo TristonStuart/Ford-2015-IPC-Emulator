@@ -16,7 +16,7 @@ struct Memory {
     fault: bool,
 }
 impl Bus for Memory {
-    fn fetch16(&self, addr: u32) -> Result<u16, BusFault> {
+    fn fetch16(&mut self, addr: u32) -> Result<u16, BusFault> {
         Ok(if addr & 2 == 0 {
             (self.op >> 16) as u16
         } else {
