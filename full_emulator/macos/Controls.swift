@@ -213,10 +213,14 @@ struct SignalsView: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: model.sensorPage ? 8 : 14) {
                 HStack {
                     Text("Virtual vehicle").font(.title2.weight(.semibold))
                     Text("CAN1").font(.system(size: 12, design: .monospaced)).foregroundColor(.dim)
+                    Picker("Signal view", selection: $model.sensorPage) {
+                        Text("Modules").tag(false)
+                        Text("Sensors").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 172)
                     Spacer()
                     Text(model.inputs.power.rawValue).foregroundColor(.dim)
                     Button(
@@ -225,90 +229,100 @@ struct SignalsView: View {
                     ) { model.power() }
                     Button("Restore defaults") {
                         for (name, defaultValue) in Inputs(lighting: model.profile.litPanel).values { model.set(name, defaultValue) }
+                        model.updateSensors { $0 = SensorInputs() }
+                        model.updateSensors { $0 = SensorInputs() }
                     }
                 }
                 Divider()
-                HStack(spacing: 12) {
-                    Picker("Send after key-off", selection: value("quietAfter")) {
-                        Text("Stop immediately").tag(0)
-                        Text("5 seconds").tag(5000)
-                        Text("10 seconds").tag(10000)
-                        Text("30 seconds").tag(30000)
-                        Text("Always").tag(-1)
-                    }.fixedSize()
-                    Text("Virtual modules only. Body inputs can restart traffic.")
-                        .font(.caption).foregroundColor(.dim)
+                if model.sensorPage {
+                    SensorsView(model: model)
+                } else {
+                    modules
                 }
-                HStack(alignment: .top, spacing: 26) {
-                    VStack(alignment: .leading, spacing: 19) {
-                        SignalGroup(title: "PCM", subtitle: "Powertrain", active: bool("pcm")) {
-                            slider("Engine speed", "rpm", 0...9000, 50, "RPM")
-                            slider("Road speed", "speed", 0...200, 1, "mph")
-                            slider("Coolant", "coolant", -30...135, 1, "°C")
-                            slider("Intake", "intake", -20...90, 1, "°C")
-                            slider("Air / fuel", "afr", 100...200, 1, "", 10)
-                            slider("Consumption", "consumption", 10...300, 5, "L/100", 10)
-                            Picker("Selector", selection: value("selector")) {
-                                Text("Auto").tag(-1)
-                                ForEach(0..<5, id: \.self) { Text(["P", "R", "N", "D", "S"][$0]).tag($0) }
-                            }.pickerStyle(.segmented)
-                            flags([
-                                ("mil", "Check engine"), ("readiness", "Readiness pending"),
-                                ("stability", "Stability off"), ("pedal", "Brake pedal"),
-                            ])
-                            if model.inputs.power != .running {
-                                Text("RPM request applies after engine start.").font(.caption)
-                                    .foregroundColor(.dim)
-                            }
-                        }
-                        SignalGroup(title: "ABS", subtitle: "Brakes and dynamics", active: bool("abs")) {
-                            slider("Lateral", "lat", -150...150, 1, "g", 100)
-                            slider("Longitudinal", "lon", -150...150, 1, "g", 100)
-                            flags([
-                                ("parkbrake", "Parking brake"), ("absfault", "ABS fault"),
-                                ("brake", "Brake warning"), ("slip", "Wheel slip"), ("high", "High beams"),
-                            ])
-                        }
-                    }
-                    Divider()
-                    VStack(alignment: .leading, spacing: 19) {
-                        SignalGroup(title: "BCM", subtitle: "Body and lighting", active: bool("bcm")) {
-                            slider("Panel dimmer", "dimmer", 0...12, 1, "/ 12")
-                                .help("BCM dimming request. Select LED drivers in the firmware profile for gauge lighting.")
-                            Picker("Indicators", selection: value("turn")) {
-                                Text("Off").tag(0)
-                                Text("Left").tag(1)
-                                Text("Right").tag(2)
-                                Text("Hazard").tag(3)
-                            }.pickerStyle(.segmented)
-                            flags([
-                                ("parking", "Parking lights"), ("fog", "Fog lights"),
-                                ("driver", "Driver door"), ("passenger", "Passenger door"),
-                                ("hood", "Hood open"), ("charging", "Charging"),
-                                ("holdDimmer", "Hold dimmer at key-off"),
-                            ])
-                            Divider()
-                            Text("Tire pressure").fontWeight(.medium)
-                            slider("Left front", "lf", 70...350, 1, "kPa")
-                            slider("Right front", "rf", 70...350, 1, "kPa")
-                            slider("Left rear", "lr", 70...350, 1, "kPa")
-                            slider("Right rear", "rr", 70...350, 1, "kPa")
-                        }
-                        SignalGroup(title: "RCM", subtitle: "Restraints", active: bool("rcm")) {
-                            flags([("belt", "Belt fastened"), ("airbag", "Airbag fault")])
-                        }
-                        SignalGroup(title: "SCCM", subtitle: "Steering wheel", active: bool("sccm")) {
-                            HStack {
-                                ForEach(["left", "up", "ok", "down", "right"], id: \.self) { k in
-                                    Button(k == "ok" ? "OK" : k.capitalized) { model.tap(k) }.disabled(
-                                        !model.canDrive)
-                                }
-                            }
-                        }
-                    }
-                }
-            }.padding(.horizontal, 30).padding(.vertical, 20)
+            }.padding(.horizontal, 30).padding(.vertical, model.sensorPage ? 12 : 20)
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel).font(.system(size: 13))
             .tint(.signal)
+    }
+
+    @ViewBuilder private var modules: some View {
+        HStack(spacing: 12) {
+            Picker("Send after key-off", selection: value("quietAfter")) {
+                Text("Stop immediately").tag(0)
+                Text("5 seconds").tag(5000)
+                Text("10 seconds").tag(10000)
+                Text("30 seconds").tag(30000)
+                Text("Always").tag(-1)
+            }.fixedSize()
+            Text("Virtual modules only. Body inputs can restart traffic.")
+                .font(.caption).foregroundColor(.dim)
+        }
+        HStack(alignment: .top, spacing: 26) {
+            VStack(alignment: .leading, spacing: 19) {
+                SignalGroup(title: "PCM", subtitle: "Powertrain", active: bool("pcm")) {
+                    slider("Engine speed", "rpm", 0...9000, 50, "RPM")
+                    slider("Road speed", "speed", 0...200, 1, "mph")
+                    slider("Coolant", "coolant", -30...135, 1, "°C")
+                    slider("Intake", "intake", -20...90, 1, "°C")
+                    slider("Air / fuel", "afr", 100...200, 1, "", 10)
+                    slider("Consumption", "consumption", 10...300, 5, "L/100", 10)
+                    Picker("Selector", selection: value("selector")) {
+                        Text("Auto").tag(-1)
+                        ForEach(0..<5, id: \.self) { Text(["P", "R", "N", "D", "S"][$0]).tag($0) }
+                    }.pickerStyle(.segmented)
+                    flags([
+                        ("mil", "Check engine"), ("readiness", "Readiness pending"),
+                        ("stability", "Stability off"), ("pedal", "Brake pedal"),
+                    ])
+                    if model.inputs.power != .running {
+                        Text("RPM request applies after engine start.").font(.caption)
+                            .foregroundColor(.dim)
+                    }
+                }
+                SignalGroup(title: "ABS", subtitle: "Brakes and dynamics", active: bool("abs")) {
+                    slider("Lateral", "lat", -150...150, 1, "g", 100)
+                    slider("Longitudinal", "lon", -150...150, 1, "g", 100)
+                    flags([
+                        ("parkbrake", "Parking brake"), ("absfault", "ABS fault"),
+                        ("brake", "Brake warning"), ("slip", "Wheel slip"), ("high", "High beams"),
+                    ])
+                }
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 19) {
+                SignalGroup(title: "BCM", subtitle: "Body and lighting", active: bool("bcm")) {
+                    slider("Panel dimmer", "dimmer", 0...12, 1, "/ 12")
+                        .help("BCM dimming request. Select LED drivers in the firmware profile for gauge lighting.")
+                    Picker("Indicators", selection: value("turn")) {
+                        Text("Off").tag(0)
+                        Text("Left").tag(1)
+                        Text("Right").tag(2)
+                        Text("Hazard").tag(3)
+                    }.pickerStyle(.segmented)
+                    flags([
+                        ("parking", "Parking lights"), ("fog", "Fog lights"),
+                        ("driver", "Driver door"), ("passenger", "Passenger door"),
+                        ("hood", "Hood open"), ("charging", "Charging"),
+                        ("holdDimmer", "Hold dimmer at key-off"),
+                    ])
+                    Divider()
+                    Text("Tire pressure").fontWeight(.medium)
+                    slider("Left front", "lf", 70...350, 1, "kPa")
+                    slider("Right front", "rf", 70...350, 1, "kPa")
+                    slider("Left rear", "lr", 70...350, 1, "kPa")
+                    slider("Right rear", "rr", 70...350, 1, "kPa")
+                }
+                SignalGroup(title: "RCM", subtitle: "Restraints", active: bool("rcm")) {
+                    flags([("belt", "Belt fastened"), ("airbag", "Airbag fault")])
+                }
+                SignalGroup(title: "SCCM", subtitle: "Steering wheel", active: bool("sccm")) {
+                    HStack {
+                        ForEach(["left", "up", "ok", "down", "right"], id: \.self) { k in
+                            Button(k == "ok" ? "OK" : k.capitalized) { model.tap(k) }.disabled(
+                                !model.canDrive)
+                        }
+                    }
+                }
+            }
+        }
     }
 }

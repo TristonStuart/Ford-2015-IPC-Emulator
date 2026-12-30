@@ -3,6 +3,8 @@
 //! of the running firmware. No physical CAN back end.
 mod abs;
 mod bcm;
+mod gauges;
+pub use gauges::{Gauges, IdleStatus, Temperatures};
 mod network;
 mod pcm;
 pub use network::Network;
@@ -25,6 +27,7 @@ pub struct Vehicle {
     pub network: Network,
     pub selector: Option<u8>,
     pub turn: u8,
+    pub gauges: Gauges,
     pub coolant_c: i16,
     pub intake_c: i16,
     pub afr_tenths: u16,
@@ -69,6 +72,7 @@ impl Default for Vehicle {
             network: Default::default(),
             selector: None,
             turn: 0,
+            gauges: Default::default(),
             coolant_c: 90,
             intake_c: 25,
             afr_tenths: 147,

@@ -1,3 +1,4 @@
+use crate::gauges::encode_celsius;
 use crate::{Vehicle, sample};
 use can::Frame;
 impl Vehicle {
@@ -13,7 +14,6 @@ impl Vehicle {
         } else {
             (0, 0)
         };
-        let coolant = (i32::from(self.coolant_c) + 60).clamp(0, 190) as u32;
         Some(match phase {
             1 | 21 => sample(0x204, 5, 0x40 | (rpm >> 8), rpm << 24),
             2 | 22 => sample(
@@ -26,13 +26,22 @@ impl Vehicle {
                 },
                 0x40000000 | speed,
             ),
-            3 | 23 => sample(
-                0x156,
+            3 | 23 => {
+                let temperatures = self.temperatures();
+                sample(
+                    0x156,
+                    8,
+                    (encode_celsius(temperatures.coolant_c) << 24)
+                        | (encode_celsius(temperatures.engine_oil_c) << 16),
+                    0x03000000,
+                )
+            }
+            6 | 26 => sample(
+                0x421,
                 8,
-                (coolant << 24) | ((coolant + 2) << 16),
-                0x03000000,
+                (self.mil_request(ms) << 26) | self.gauges.requests(),
+                0,
             ),
-            6 | 26 => sample(0x421, 8, self.mil_request(ms) << 26, 0),
             7 | 27 => sample(
                 0x179,
                 8,
@@ -47,7 +56,8 @@ impl Vehicle {
                 0x43e,
                 8,
                 self.afr_tenths.into(),
-                ((coolant + 5) << 24) | (0x814 << 11),
+                (encode_celsius(self.temperatures().cylinder_head_c) << 24)
+                    | (self.gauges.pressure_field() << 11),
             ),
             17 => sample(
                 0x42d,
@@ -55,7 +65,12 @@ impl Vehicle {
                 (((i32::from(self.intake_c) + 128).clamp(0, 255) as u32) * 4) << 8,
                 0,
             ),
-            18 => sample(0x470, 8, 0x4000 | coolant.saturating_sub(6), 0),
+            18 => sample(
+                0x470,
+                8,
+                0x4000 | encode_celsius(self.temperatures().transmission_c),
+                0,
+            ),
             28 => sample(0x171, 3, 0x04000000 | (u32::from(self.gear() & 7) << 21), 0),
             _ => return None,
         })

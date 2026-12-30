@@ -112,6 +112,10 @@ func startTest(_ app: App) {
             model.page = 2
             try await settle()
             try capture("signals")
+            model.sensorPage = true
+            try await settle()
+            try capture("sensors")
+            model.sensorPage = false
             model.page = 0
             window.setContentSize(NSSize(width: 960, height: 645))
             try await settle()
@@ -192,6 +196,63 @@ func startTest(_ app: App) {
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
 
+            if args.contains("--sensors") && profile.boot == .reset {
+                let gauge = try Session(profile: profile, executable: engine)
+                defer { gauge.close() }
+                var car = Inputs(lighting: profile.litPanel)
+                car.power = .on
+                _ = try gauge.exchange(car.initial + ["run 3600"])
+                _ = try gauge.exchange(["set rpm 850", "set belt 1", "tap ok", "run 1900"])
+                let initial = try gauge.exchange(["tap right", "tap down", "tap down", "run 2750"])
+                _ = try gauge.exchange(["save", "run 0"])
+                model.page = 2
+                model.sensorPage = true
+                model.paused = false
+                car.power = .running
+                car.sensors.pressure = -600
+                car.sensors.temperatures["head"] = 80
+                let vacuum = try gauge.exchange(car.sensors.commands + ["run 1600"])
+                guard initial["headC"] == 95, vacuum["headC"] == 80, vacuum["boost"] == -600 else {
+                    throw LinkError.issue("Independent PCM inputs failed")
+                }
+                model.inputs = car
+                model.reading = vacuum
+                try await settle()
+                try capture("sensor-vacuum")
+                car.sensors.oilLow = true
+                _ = try gauge.exchange(["set rpm 2200", "run 2600"])
+                let warning = try gauge.exchange(car.sensors.commands + ["run 5000"])
+                guard warning.image != nil, warning["oilLow"] == 1 else {
+                    throw LinkError.issue("Low pressure input failed")
+                }
+                model.inputs = car
+                model.reading = warning
+                try await settle()
+                try capture("sensor-warning")
+                car.sensors = SensorInputs()
+                car.sensors.temperatures["oil"] = 20
+                car.sensors.temperatures["trans"] = 55
+                car.sensors.supply = 690
+                let down = Array(repeating: "tap down", count: 7)
+                let info = try gauge.exchange(["restore"] + car.sensors.commands + down + ["run 4800"])
+                guard info.image != nil, info["headC"] == 95, info["oilC"] == 20, info["transC"] == 55 else {
+                    throw LinkError.issue("Sensor checkpoint or manual temperatures failed")
+                }
+                model.inputs = car
+                model.reading = info
+                try await settle()
+                try capture("sensor-voltage")
+                let dark = try gauge.exchange(["analog 36 350", "run 2400"])
+                let back = try gauge.exchange(["analog 36 600", "run 3800"])
+                guard dark.image == nil, dark["hz"] > 0, back.image != nil,
+                    back["resets"] == info["resets"] else {
+                    throw LinkError.issue("Expected panel suspension and recovery with the CPU running")
+                }
+                model.inputs = Inputs(lighting: profile.litPanel)
+                model.sensorPage = false
+                model.page = 0
+                print("PASS PCM gauge inputs, low pressure, supply loss and scan recovery")
+            }
             if args.contains("--lighting") && profile.boot == .reset {
                 var illuminated = profile
                 illuminated.i2cMode = .leds

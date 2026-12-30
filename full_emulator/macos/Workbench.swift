@@ -11,6 +11,7 @@ enum Power: String {
 
 struct Inputs {
     var power = Power.off
+    var sensors = SensorInputs()
     var values: [String: Int] = [
         "rpm": 800, "speed": 0, "coolant": 90, "intake": 25, "afr": 147, "consumption": 100,
         "turn": 0, "lat": 0, "lon": 0, "lf": 220, "rf": 225, "lr": 235, "rr": 230, "selector": -1,
@@ -33,7 +34,7 @@ struct Inputs {
         return "set \(key) \(v)"
     }
     var initial: [String] {
-        ["set ignition \(power == .off ? 0 : 1)"] + values.keys.sorted().map(command)
+        ["set ignition \(power == .off ? 0 : 1)"] + values.keys.sorted().map(command) + sensors.commands
     }
 }
 
@@ -72,6 +73,7 @@ final class Workbench: ObservableObject {
         inputs = Inputs(lighting: profile.litPanel)
     }
     @Published var page = 0
+    @Published var sensorPage = false
     @Published var gt350 = false
     @Published var speed = 1.0
     @Published var selection = false
@@ -258,6 +260,14 @@ final class Workbench: ObservableObject {
     func set(_ name: String, _ value: Int) {
         inputs.values[name] = value
         if connected && profile.boot != .pattern { pending.append(inputs.command(name)) }
+    }
+    func updateSensors(_ change: (inout SensorInputs) -> Void) {
+        let before = inputs.sensors.commands
+        change(&inputs.sensors)
+        guard connected, profile.boot != .pattern, !profile.replayOnly else { return }
+        for (previous, current) in zip(before, inputs.sensors.commands) where previous != current {
+            pending.append(current)
+        }
     }
     func tap(_ k: String) {
         guard canDrive else { return }

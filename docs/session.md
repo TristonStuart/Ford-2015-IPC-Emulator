@@ -14,6 +14,9 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
 | `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
+| `set head 85`, `set oil 90`, `set trans 55` | Independent PCM temperatures in °C, −60 through 195. Use `auto` instead of a number to resume following coolant. |
+| `set boost -600` | Relative manifold pressure in tenths of kPa. The encoded interval is −2068 through 6123. |
+| `set oilLow 1`, `set idleStatus 1` | Low-pressure switch (0/1) and PCM idle notice (0 clear, 1 countdown, 2 shut off). |
 | `set dimmer 12` | Set the virtual BCM panel request byte. Values 0 through 255 are accepted. The firmware determines the response. |
 | `set holdDimmer 1` | Hold the requested level when the key and parking lights are off. Set to zero for the usual key-off behavior. |
 | `chip dflash` | Request the 64 KiB committed internal data flash once. Use `run 0` for the current boundary. This shares the chip payload slot with EEPROM export. |
@@ -62,6 +65,10 @@ See [the encoder](../full_emulator/src/session/packet.rs) and [the session regre
 ### Adapter bytes
 
 Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
+
+### Sensor inputs
+
+The [sensor guide](sensors.md) separates board ADC readings from CAN messages. `headC`, `oilC`, `transC`, `boost`, `oilLow` and `idleStatus` are effective virtual sender settings whenever that vehicle exists. They do not indicate that a message was accepted or displayed. `analog 36 600` restores the default supply code. Fuel channels 33 and 34 each start at 300.
 
 ### CPU identity and register snapshot
 

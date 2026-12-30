@@ -166,3 +166,64 @@ fn dimmer_request_tracks_power_without_rewriting_the_selected_level() {
     car.ignition = true;
     assert_eq!(car.frame(12060).unwrap().data()[3], 181);
 }
+
+#[test]
+fn independent_gauge_temperatures_preserve_the_automatic_baseline_and_other_lanes() {
+    let mut v = Vehicle::default();
+    assert_eq!(v.frame(3).unwrap().data(), [150, 152, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(
+        v.frame(16).unwrap().data(),
+        [0, 0, 0, 147, 155, 0x40, 0xa0, 0]
+    );
+    assert_eq!(v.frame(18).unwrap().data(), [0, 0, 0x40, 144, 0, 0, 0, 0]);
+    v.gauges.cylinder_head_c = Some(80);
+    v.gauges.engine_oil_c = Some(20);
+    v.gauges.transmission_c = Some(55);
+    v.coolant_c = 135;
+    assert_eq!(v.frame(23).unwrap().data(), [195, 80, 0, 0, 3, 0, 0, 0]);
+    assert_eq!(v.frame(16).unwrap().data()[4], 140);
+    assert_eq!(v.frame(18).unwrap().data()[3], 115);
+    v.gauges.cylinder_head_c = None;
+    assert_eq!(v.frame(16).unwrap().data()[4], 200);
+    v.coolant_c = i16::MAX;
+    assert_eq!(v.frame(16).unwrap().data()[4], 255);
+    v.coolant_c = i16::MIN;
+    assert_eq!(v.frame(3).unwrap().data()[0], 0);
+}
+#[test]
+fn manifold_pressure_is_signed_and_never_corrupts_head_or_afr() {
+    let mut v = Vehicle::default();
+    for (request, raw) in [
+        (i16::MIN, 0),
+        (-600, 1468),
+        (0, 2068),
+        (500, 2568),
+        (3000, 5068),
+        (i16::MAX, 8191),
+    ] {
+        v.gauges.manifold_deci_kpa = request;
+        let f = v.frame(16).unwrap();
+        assert_eq!(&f.data()[..5], &[0, 0, 0, 147, 155]);
+        assert_eq!(u16::from_be_bytes([f.data()[5], f.data()[6]]), raw << 3);
+        assert_eq!(f.data()[7], 0);
+    }
+}
+#[test]
+fn status_signals_coexist_with_the_mil_and_do_not_stop_the_virtual_engine() {
+    let mut v = Vehicle {
+        rpm: 870,
+        mil_fault: true,
+        ..Default::default()
+    };
+    let rpm = v.frame(1).unwrap();
+    v.gauges.oil_pressure_low = true;
+    for (mode, byte) in [
+        (vehicle::IdleStatus::Clear, 0),
+        (vehicle::IdleStatus::Countdown, 1),
+        (vehicle::IdleStatus::Stopped, 2),
+    ] {
+        v.gauges.idle = mode;
+        assert_eq!(v.frame(6).unwrap().data(), [4, byte, 4, 0, 0, 0, 0, 0]);
+        assert_eq!(v.frame(1).unwrap(), rpm);
+    }
+}

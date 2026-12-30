@@ -63,11 +63,16 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 | Timing controls and CAN playback | [TimingSettings.swift](../full_emulator/macos/TimingSettings.swift) · [Playback.swift](../full_emulator/macos/Playback.swift) |
 | Private CAN and chip outputs | [VirtualCapture.swift](../full_emulator/macos/VirtualCapture.swift) · [ChipCopy.swift](../full_emulator/macos/ChipCopy.swift) |
 | Debug display and bus viewer | [Inspector.swift](../full_emulator/macos/Inspector.swift) |
+| Live assignments, analog codes and firmware preview | [Sensors.swift](../full_emulator/macos/Sensors.swift) |
 | GUI timing and interaction | [Workbench.swift](../full_emulator/macos/Workbench.swift) |
 | Image choices and process framing | [Session.swift](../full_emulator/macos/Session.swift) |
 | Reusable Rust session endpoint | [session](../full_emulator/src/session/mod.rs) and [protocol notes](session.md) |
 
 Run `./build-mac.command --test` to compile a separate test bundle, launch an offscreen window and capture the synthetic test under `target/mac`. Pass a private AJ/RH profile as the second argument for the development-board scenario. Captures can contain personal data and must stay out of version control. The app is locally signed for development. Distribution signing and notarization are separate release work.
+
+### Sensors
+
+Open **Signals → Sensors** for independent PCM gauge samples, oil pressure, idle notices and three analog inputs. Watch the live firmware display beside the controls. Option + arrows and Option + Return operate the wheel there. Unmodified arrows remain available to the sliders. The [sensor guide](sensors.md) explains timing, units and why direct fuel inputs can take time to move the needle.
 
 ### Copy internal data flash
 

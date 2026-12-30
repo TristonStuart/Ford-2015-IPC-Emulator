@@ -146,6 +146,18 @@ impl Runtime {
             u8::from(self.bench.generated_can && self.bench.vehicle.is_some())
         )?;
         if let Some(car) = &self.bench.vehicle {
+            let t = car.temperatures();
+            write!(
+                header,
+                " headC={} oilC={} transC={} boost={} oilLow={} idleStatus={}",
+                t.cylinder_head_c,
+                t.engine_oil_c,
+                t.transmission_c,
+                car.gauges.manifold_deci_kpa,
+                u8::from(car.gauges.oil_pressure_low),
+                car.gauges.idle as u8
+            )?;
+
             write!(
                 header,
                 " dimmer={} panelRequest={}",

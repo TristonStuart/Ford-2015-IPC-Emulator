@@ -321,3 +321,40 @@ fn a_user_array_snapshot_is_one_shot_and_distinct_from_eeprom() {
     assert_eq!(rest.len(), 1);
     assert!(!rest[0].0.contains("chipBytes"));
 }
+
+#[test]
+fn sensor_values_round_trip_and_auto_follows_future_coolant_changes() {
+    let script=b"set coolant 70\nset head 65\nset oil 20\nset trans 55\nset boost -600\nset oilLow 1\nset idleStatus 2\nsave\nrun 0\nset head auto\nset oil auto\nset trans auto\nset coolant 80\nset boost 500\nset oilLow 0\nset idleStatus 0\nrun 0\nrestore\nrun 0\nquit\n";
+    let mut out = Vec::new();
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut out).unwrap();
+    let rows = packets(&out);
+    assert!(
+        rows[0]
+            .0
+            .contains("headC=65 oilC=20 transC=55 boost=-600 oilLow=1 idleStatus=2")
+    );
+    assert!(
+        rows[1]
+            .0
+            .contains("headC=85 oilC=82 transC=74 boost=500 oilLow=0 idleStatus=0")
+    );
+    assert_eq!(rows[0], rows[2]);
+}
+#[test]
+fn out_of_field_sensor_values_are_reported_to_the_session_host() {
+    for command in [
+        "set head -61",
+        "set oil 196",
+        "set trans -80",
+        "set boost -2069",
+        "set boost 6124",
+        "set oilLow 2",
+        "set idleStatus 3",
+        "set boost auto",
+        "analog 36 1024",
+    ] {
+        let script = format!("{command}\nrun 0\n");
+        let result = session::serve(make(&synthetic::pattern()), script.as_bytes(), Vec::new());
+        assert!(result.is_err(), "{command}");
+    }
+}

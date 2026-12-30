@@ -62,6 +62,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Check instruction and exception coverage | [Processor package](docs/processor.md) |
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |
 | Trace display timing and layer selection | [Color LCD and scanout](docs/display.md) |
+| Adjust temperatures, manifold pressure, supply and fuel senders | [Sensors and warning inputs](docs/sensors.md) |
 | Follow color changes from the BCM through both I²C drivers | [Gauge lighting and MyColor](docs/lighting.md) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
 | Reuse just one part | [Packages and API](docs/use_packages.md) |

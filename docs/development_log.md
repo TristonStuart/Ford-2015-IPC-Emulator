@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Gauge inputs and supply behavior
+
+Added [independent PCM and board inputs](sensors.md) alongside live hardware scanout on the Signals page. All 331 tests passed. Raw ADC 36 changes stopped and restored panel scans while the CPU ran. The firmware interpreted both fuel senders independently. Five cold trials changed the reported range and winding position consistently. The guest produced the low-oil-pressure warning, the separate acknowledgement state, the temperature readings, and the two idle notices. Both overpressure and vacuum used the guest gauge. No graphic, text or warning is injected.
+
+The sender defaults retain the original parked behavior. The former 130 °C coolant cap was an implementation choice. Samples now respect the field width, so previously clipped high inputs can change behavior. Hardware calibration remains unverified.
+
 ## 2026-12-30 · Special registers and conditional transfers
 
 The [register model](processor.md#register-access-and-identity) now distinguishes invalid selectors, read-only references, optional identity inputs and known debug coverage gaps. Added scratch and debug-save register pairs, power-state controls, a gated debug return, the remaining memory-barrier hints and [load-reserve / store-conditional](processor.md#reservations). PIR, PVR and SVR can be supplied explicitly. Missing version reads stop at the original PC. The Mac debugger now exposes the additional state.

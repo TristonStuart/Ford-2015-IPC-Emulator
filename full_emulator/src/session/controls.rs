@@ -52,6 +52,15 @@ fn switch(v: i32) -> Result<bool, String> {
         _ => Err("expected switch value 0 or 1".into()),
     }
 }
+fn temperature(car: &mut Vehicle, name: &str, value: Option<i16>) -> Result<(), String> {
+    match name {
+        "head" => car.gauges.cylinder_head_c = value,
+        "oil" => car.gauges.engine_oil_c = value,
+        "trans" => car.gauges.transmission_c = value,
+        _ => return Err("only head, oil and trans can follow coolant".into()),
+    }
+    Ok(())
+}
 fn set_signal(s: &mut Vehicle, name: &str, v: i32) -> Result<(), String> {
     let invalid = || format!("invalid {name} value");
     match name {
@@ -61,6 +70,19 @@ fn set_signal(s: &mut Vehicle, name: &str, v: i32) -> Result<(), String> {
         "quietAfter" if v >= -1 => s.quiet_after_ms = u32::try_from(v).ok(),
         "rpm" => s.rpm = v.try_into().map_err(|_| invalid())?,
         "speed" => s.speed_centi_kph = v.try_into().map_err(|_| invalid())?,
+        "boost" if (-2068..=6123).contains(&v) => s.gauges.manifold_deci_kpa = v as i16,
+        "oilLow" => s.gauges.oil_pressure_low = switch(v)?,
+        "idleStatus" => {
+            s.gauges.idle = match v {
+                0 => vehicle::IdleStatus::Clear,
+                1 => vehicle::IdleStatus::Countdown,
+                2 => vehicle::IdleStatus::Stopped,
+                _ => return Err(invalid()),
+            }
+        }
+        "head" | "oil" | "trans" if (-60..=195).contains(&v) => {
+            temperature(s, name, Some(v as i16))?
+        }
         "coolant" => s.coolant_c = v.try_into().map_err(|_| invalid())?,
         "intake" => s.intake_c = v.try_into().map_err(|_| invalid())?,
         "afr" => s.afr_tenths = v.try_into().map_err(|_| invalid())?,
@@ -116,6 +138,7 @@ impl Runtime {
     }
     pub(super) fn command(&mut self, parts: &[&str]) -> Result<bool, String> {
         match parts {
+            ["set", name, "auto"] => temperature(self.car()?, name, None)?,
             ["set", name, v] => set_signal(
                 self.car()?,
                 name,
