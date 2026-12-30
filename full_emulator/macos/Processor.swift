@@ -104,6 +104,9 @@ struct ProcessorView: View {
     private var status: String {
         if let fault = r.error { return fault }
         if let stopped = r.fields["stopped"] {
+            if stopped == "exception", let kind = r.fields["exception"] {
+                return kind + " at 0x" + r.hex("exceptionPC")
+            }
             if stopped == "reset", let cause = r.fields["reset"] {
                 return "Stopped after \(cause) reset"
             }

@@ -113,6 +113,8 @@ fn failed_update_load_does_not_retire_or_modify_base() {
 fn unsupported_word_and_truncated_fetch_stop_at_instruction() {
     let mut cpu = Processor::new(62);
     let mut m = Ram([0; 64]);
+    // A decoder gap must remain distinct from the defined se_illegal.
+    m.write(62, Width::Half, 0x000a).unwrap();
     assert!(matches!(
         cpu.step(&mut m),
         Err(StepError::UnknownInstruction { bytes: 2, .. })
@@ -148,12 +150,15 @@ fn interrupt_entry_and_rfi_restore_state() {
 fn software_vector_entry_uses_the_common_offset_and_saves_the_interrupted_pc() {
     let mut cpu = Processor::new(0x10202);
     cpu.regs.ivpr = 0x80000;
-    cpu.regs.msr = Registers::EXTERNAL_ENABLE | 1;
+    cpu.regs.msr = Registers::EXTERNAL_ENABLE | Registers::PROBLEM_STATE | 2;
     cpu.software_vectored_interrupt();
     assert_eq!(cpu.regs.pc, 0x80040);
-    assert_eq!(cpu.regs.msr, 1);
+    assert_eq!(cpu.regs.msr, 2);
     assert_eq!(cpu.regs.srr0, 0x10202);
-    assert_eq!(cpu.regs.srr1, Registers::EXTERNAL_ENABLE | 1);
+    assert_eq!(
+        cpu.regs.srr1,
+        Registers::EXTERNAL_ENABLE | Registers::PROBLEM_STATE | 2
+    );
 }
 
 #[test]
@@ -180,10 +185,13 @@ fn cached_execution_observes_guest_stores_and_instruction_length_changes() {
     assert_eq!((cpu.regs.pc, cpu.regs.gpr[3]), (18, 15));
     cpu.step_cached(&mut m, &mut cache).unwrap();
     assert_eq!(cpu.regs.pc, 16);
-    m.write(16, Width::Half, 0).unwrap();
+    m.write(16, Width::Half, 0x000a).unwrap();
     assert!(matches!(
         cpu.step_cached(&mut m, &mut cache),
-        Err(StepError::UnknownInstruction { bits: 0, bytes: 2 })
+        Err(StepError::UnknownInstruction {
+            bits: 0x000a,
+            bytes: 2
+        })
     ));
     assert_eq!(cpu.regs.pc, 16)
 }

@@ -19,6 +19,7 @@ pub struct Registers {
 
 impl Registers {
     pub const EXTERNAL_ENABLE: u32 = 0x8000;
+    pub const PROBLEM_STATE: u32 = 0x4000;
     pub const MACHINE_CHECK_ENABLE: u32 = 0x1000;
     pub const CARRY: u32 = 1 << 29;
     pub fn flag(&self, bit: u8) -> bool {

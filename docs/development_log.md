@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Software exceptions
+
+Implemented [program and system-call entry](architecture.md#program-exceptions-and-system-calls), including precise resume state, privileged instruction checks on recognized operations and all trap-word predicates. The exception record now uses an optional bus fault. The desktop shows the instruction address and cause at an exception stop. External entry now clears problem state while preserving the original MSR for return.
+
+233 tests passed including every trap-word selector on signed, unsigned and equal examples. The baseline AJ/RH first menu, MMIO, PWM and CAN reports agreed. CPU-05 distinguishes modeled software causes from unknown words. Extra debug-unit returns, full serialization and incomplete instruction classes remain open.
+
 ## 2026-12-30 · Instruction and board timing alternatives
 
 The [timing selection](timing.md) separates core issue costs, demand flash reads and peripheral bridge waits from fixed four-clock execution. The new millisecond CLI budget and session carry over instruction-boundary rounding. Standalone tests inspect timing terms, dependency stalls, buffer replacement, cold reset, checkpoint replay and split versus continuous time. A distinct profile page on the Mac adds the timing model and EEPROM cycle. Save panels check selected image paths.

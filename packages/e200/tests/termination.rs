@@ -72,7 +72,7 @@ fn precise_storage_exception_precedes_machine_check_and_preserves_failed_destina
         let entry = cpu.step_event(&mut bus).unwrap().unwrap();
         assert_eq!(
             (entry.kind, entry.fault, entry.pc),
-            (Exception::DataStorage, fault(access), PC)
+            (Exception::DataStorage, Some(fault(access)), PC)
         );
         assert_eq!((cpu.regs.pc, cpu.retired), (TABLE + 0x20, 0));
         assert_eq!((cpu.regs.dear, cpu.regs.esr), (DATA, syndrome));

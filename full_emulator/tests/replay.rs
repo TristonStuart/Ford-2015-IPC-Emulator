@@ -288,3 +288,43 @@ fn timed_slot_budget_stops_at_the_display_and_supports_continuation() {
     b.run(1, false).unwrap();
     assert_eq!(b.machine.cycle_counts().unwrap().total(), previous + 3)
 }
+
+#[test]
+fn system_call_and_illegal_instruction_have_different_retirement_rules() {
+    use images::{ImageSet, PBL_SIZE, Slot};
+    let mut p = vec![0xff; PBL_SIZE];
+    p[..4].copy_from_slice(&0x005a005au32.to_be_bytes());
+    p[4..8].copy_from_slice(&8u32.to_be_bytes());
+    p[8..12].copy_from_slice(&[0, 2, 0, 0]); // se_sc then se_illegal
+    p[0x80..0x82].copy_from_slice(&[0, 8]); // se_rfi
+    let mut set = ImageSet::default();
+    set.put(Slot::Pbl, &p).unwrap();
+    let mut b = Bench::new(Machine::new(&set, Boot::Reset, Coverage::Strict).unwrap());
+    b.debug.arm(Some(debugger::Target::Exception));
+    b.regions = Some(Default::default());
+    assert_eq!(b.run(10, false).unwrap(), Progress::Stopped);
+    assert_eq!(
+        (
+            b.machine.retired(),
+            b.machine.exceptions(),
+            b.machine.regs().pc
+        ),
+        (1, 1, 0x80)
+    );
+    b.debug.arm(Some(debugger::Target::Exception));
+    assert_eq!(b.run(10, false).unwrap(), Progress::Stopped);
+    assert_eq!(
+        (
+            b.machine.retired(),
+            b.machine.exceptions(),
+            b.machine.regs().pc
+        ),
+        (2, 2, 0x60)
+    );
+    assert_eq!(
+        b.machine.last_exception().unwrap().kind,
+        ipc_core::Exception::IllegalInstruction
+    );
+    let a = b.regions.unwrap().rows()[0];
+    assert_eq!((a.attempts, a.retired), (3, 2))
+}

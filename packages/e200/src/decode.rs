@@ -67,6 +67,14 @@ pub enum Condition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Instruction {
     Nop,
+    Synchronize,
+    Illegal,
+    SystemCall,
+    TrapWord {
+        options: u8,
+        left: u8,
+        right: u8,
+    },
     Arithmetic {
         op: Alu,
         dst: u8,
@@ -212,6 +220,9 @@ pub fn short(w: u16) -> Option<Instruction> {
     let imm = |op, rhs| arithmetic(op, x, Reg(x), Imm(rhs), false);
     let unary = |op| arithmetic(op, x, Reg(x), Imm(0), false);
     Some(match w {
+        0 => Illegal,
+        1 => Synchronize,
+        2 => SystemCall,
         4..=7 => Branch {
             target: if w < 6 { Target::Link } else { Target::Counter },
             condition: Condition::Always,
@@ -405,6 +416,11 @@ pub fn long(w: u32) -> Option<Instruction> {
             let logic = |op| arithmetic(op, a, Reg(t), Reg(b), rc);
             let unary = |op| arithmetic(op, a, Reg(t), Imm(0), rc);
             match l {
+                0x008 => TrapWord {
+                    options: t,
+                    left: a,
+                    right: b,
+                },
                 0x214 | 0x215 => tri(Add),
                 0x50 | 0x51 => tri(ReverseSub),
                 0x3d6 | 0x3d7 => tri(Div),
@@ -490,7 +506,7 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0x124 => WriteSpecial(Special::Msr, t),
                 0x26 => ReadSpecial(t, Special::Cr),
                 0xa6 => ReadSpecial(t, Special::Msr),
-                0x6ac if w == 0x7c0006ac => Nop,
+                0x4ac | 0x6ac if matches!(w, 0x7c0004ac | 0x7c0006ac) => Synchronize,
                 _ => return None,
             }
         }

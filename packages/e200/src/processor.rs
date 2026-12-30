@@ -47,7 +47,9 @@ impl Processor {
         let r = &mut self.regs;
         r.srr0 = r.pc;
         r.srr1 = r.msr;
-        r.msr &= !Registers::EXTERNAL_ENABLE;
+        // Table 5-12 saves all of MSR, including the interrupted
+        // privilege state. The handler enters supervisor state.
+        r.msr &= crate::exceptions::SAVED_MSR_BITS;
         r.pc = (r.ivpr & 0xfffff000).wrapping_add(offset);
     }
 
@@ -62,8 +64,8 @@ impl Processor {
         self.checkstop
     }
 
-    /// An exception entry consumes an execution slot without retiring the
-    /// faulting instruction. Retrying a latched checkstop never touches MMIO.
+    /// A fault consumes a slot without retiring. A system call completes
+    /// at its next PC. Retrying a latched checkstop never touches MMIO.
     #[inline]
     pub fn step_event(&mut self, bus: &mut impl Bus) -> Result<Option<ExceptionEntry>, StepError> {
         self.step_inner(bus, None, None)
@@ -105,7 +107,7 @@ impl Processor {
             return Err(StepError::Checkstop(fault));
         }
         match self.execute_one(bus, cache, pipeline) {
-            Ok(()) => Ok(None),
+            Ok(entry) => Ok(entry),
             Err(StepError::Bus(fault)) if fault.kind == FaultKind::OperandAlignment => {
                 Ok(Some(self.alignment_error(fault)))
             }
@@ -121,7 +123,7 @@ impl Processor {
         bus: &mut impl Bus,
         cache: Option<&mut crate::DecodeCache>,
         pipeline: Option<&mut crate::timing::Pipeline>,
-    ) -> Result<(), StepError> {
+    ) -> Result<Option<ExceptionEntry>, StepError> {
         let pc = self.regs.pc;
         let hi = bus.fetch16(pc)?;
         let (bits, bytes) = if decode::is_long(hi) {
@@ -138,8 +140,10 @@ impl Processor {
         if let Some(pipeline) = pipeline {
             pipeline.issue(&self.regs, insn, bytes)
         }
-        self.execute(bus, insn, pc.wrapping_add(u32::from(bytes)))?;
-        self.retired += 1;
-        Ok(())
+        let entry = self.execute(bus, insn, pc.wrapping_add(u32::from(bytes)))?;
+        if entry.is_none_or(ExceptionEntry::completed) {
+            self.retired += 1
+        }
+        Ok(entry)
     }
 }

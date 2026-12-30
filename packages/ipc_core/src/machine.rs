@@ -235,8 +235,9 @@ impl Machine {
         if let Some(entry) = exception {
             self.exceptions += 1;
             self.last_exception = Some(entry);
-        } else {
-            self.retired += 1;
+        }
+        if exception.is_none_or(crate::ExceptionEntry::completed) {
+            self.retired += 1
         }
         let tick = self.board.tick(cost)?;
         let reset = self.board.mcu.reset_requested;

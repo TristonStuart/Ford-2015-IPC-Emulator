@@ -61,7 +61,19 @@ impl Pipeline {
         // cycle, and a split transfer occupies one extra bus beat.
         let base = match op {
             Branch { condition, .. } => 1 + u32::from(r.branch_taken(condition)),
-            ReturnFromCritical | ReturnFromInterrupt => 3,
+            ReturnFromCritical | ReturnFromInterrupt | SystemCall => 3,
+            TrapWord {
+                options,
+                left,
+                right,
+            } if crate::execute::should_trap(
+                options,
+                r.gpr[left as usize],
+                r.gpr[right as usize],
+            ) =>
+            {
+                3
+            }
             SetInterrupts(_) | WriteSpecial(Special::Msr, _) => 2,
             Transfer {
                 load,

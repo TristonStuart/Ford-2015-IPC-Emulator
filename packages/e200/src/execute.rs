@@ -1,5 +1,6 @@
 use crate::decode::{Alu, Condition, Instruction, Operand, Special, Target};
 use crate::{Access, Bus, BusFault, FaultKind, Processor, Registers, StepError, Width, transfer};
+use crate::{Exception, ExceptionEntry};
 
 impl Registers {
     pub(crate) fn operand(&self, src: Operand) -> u32 {
@@ -70,6 +71,25 @@ impl Registers {
     }
 }
 
+impl Instruction {
+    fn privileged(self) -> bool {
+        use Instruction::*;
+        use Special::*;
+        match self {
+            SetInterrupts(_) | ReturnFromInterrupt | ReturnFromCritical => true,
+            ReadSpecial(_, reg) | WriteSpecial(reg, _) => !matches!(reg, Cr | Lr | Ctr | Xer),
+            _ => false,
+        }
+    }
+}
+pub(crate) fn should_trap(options: u8, x: u32, y: u32) -> bool {
+    (options & 16 != 0 && (x as i32) < (y as i32))
+        || (options & 8 != 0 && (x as i32) > (y as i32))
+        || (options & 4 != 0 && x == y)
+        || (options & 2 != 0 && x < y)
+        || (options & 1 != 0 && x > y)
+}
+
 impl Processor {
     #[inline]
     pub(crate) fn execute(
@@ -77,11 +97,34 @@ impl Processor {
         bus: &mut impl Bus,
         insn: Instruction,
         mut next: u32,
-    ) -> Result<(), StepError> {
+    ) -> Result<Option<ExceptionEntry>, StepError> {
         use Instruction::*;
+        if self.regs.msr & Registers::PROBLEM_STATE != 0 && insn.privileged() {
+            return Ok(Some(
+                self.program_entry(Exception::PrivilegedInstruction, next),
+            ));
+        }
         let r = &mut self.regs;
         match insn {
             Nop => {}
+            // [MODEL CPU-05] The host executes in order and re-fetches
+            // each instruction. No speculative bytes need discarding.
+            Synchronize => {}
+            Illegal => {
+                return Ok(Some(
+                    self.program_entry(Exception::IllegalInstruction, next),
+                ));
+            }
+            SystemCall => return Ok(Some(self.program_entry(Exception::SystemCall, next))),
+            TrapWord {
+                options,
+                left,
+                right,
+            } => {
+                if should_trap(options, r.gpr[left as usize], r.gpr[right as usize]) {
+                    return Ok(Some(self.program_entry(Exception::Trap, next)));
+                }
+            }
             Arithmetic {
                 op,
                 dst,
@@ -226,6 +269,6 @@ impl Processor {
             SetEq(yes) => r.cr = (r.cr & !0x20000000) | if yes { 0x20000000 } else { 0 },
         }
         r.pc = next;
-        Ok(())
+        Ok(None)
     }
 }

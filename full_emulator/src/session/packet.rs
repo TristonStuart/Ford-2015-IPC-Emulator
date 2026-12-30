@@ -160,9 +160,12 @@ impl Runtime {
         if let Some(entry) = m.last_exception() {
             write!(
                 header,
-                " exception={:?} exceptionPC={} exceptionAddress={} exceptionVector={}",
-                entry.kind, entry.pc, entry.fault.address, entry.vector
+                " exception={:?} exceptionPC={} exceptionVector={}",
+                entry.kind, entry.pc, entry.vector
             )?;
+            if let Some(fault) = entry.fault {
+                write!(header, " exceptionAddress={}", fault.address)?
+            }
         }
         if let Some((_, cause)) = m.last_reset() {
             write!(header, " reset={cause:?}")?;
