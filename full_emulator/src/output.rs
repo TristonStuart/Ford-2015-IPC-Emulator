@@ -33,8 +33,17 @@ pub fn report(bench: &Bench) {
         chip.counts.erases,
         chip.busy_until().is_some()
     );
+    println!(
+        "Clock  {} Hz, {:?}, {} completed mode transitions",
+        p.system_hz(),
+        p.clock_phase(),
+        p.mode_transitions()
+    );
+    if p.system_hz() > 64_000_000 {
+        println!("Warning: nominal clock exceeds the profile's 64 MHz range. Timing unverified.")
+    }
     if let Some((cycles, cause)) = m.last_reset() {
-        println!("Reset  {cause:?} at cycle {cycles} (most recent)");
+        println!("Reset  {cause:?} at reference tick {cycles} (most recent)");
     }
     if let Some(trace) = &bench.trace {
         for v in &trace.visits {

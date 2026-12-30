@@ -34,7 +34,7 @@ impl ScanClock {
         self.phase += 1;
         r.put(DCU + 0x1ec, r.word(DCU + 0x1ec) | flag);
         if r.word(DCU + 0x1f0) & flag == 0 {
-            irq.raise(184)
+            irq.pulse(184)
         }
         if draw {
             self.scans += 1

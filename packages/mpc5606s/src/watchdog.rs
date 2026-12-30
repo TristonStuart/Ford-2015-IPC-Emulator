@@ -19,6 +19,8 @@ pub(crate) struct Watchdog {
     deadline: u64,
     configuration_first: bool,
     service_first: bool,
+    interrupt: bool,
+    second: bool,
 }
 impl Default for Watchdog {
     fn default() -> Self {
@@ -30,6 +32,8 @@ impl Default for Watchdog {
             deadline: u64::MAX,
             configuration_first: false,
             service_first: false,
+            interrupt: false,
+            second: false,
         }
     }
 }
@@ -39,6 +43,21 @@ impl Watchdog {
     }
     pub(crate) fn deadline(&self) -> u64 {
         self.deadline
+    }
+    pub(crate) fn irq(&self) -> bool {
+        self.interrupt
+    }
+    pub(crate) fn expired(&mut self, time: u64) -> bool {
+        if self.deadline == u64::MAX || time < self.deadline {
+            return false;
+        }
+        if self.second || self.control & INTERRUPT_FIRST == 0 {
+            return true;
+        }
+        self.second = true;
+        self.interrupt = true;
+        self.reload(self.deadline);
+        time >= self.deadline
     }
     fn reload(&mut self, now: u64) {
         self.deadline = now + TICK * u64::from(self.period.max(256))
@@ -50,6 +69,7 @@ impl Watchdog {
         let offset = a - BASE;
         let value = match offset & !3 {
             0 => self.control,
+            4 => u32::from(self.interrupt),
             8 => self.period,
             12 => self.window,
             20 if self.control & ENABLE == 0 => self.frozen,
@@ -72,6 +92,7 @@ impl Watchdog {
             access: Access::Write,
             kind,
         };
+        // [UNIMPLEMENTED SWT-02] Partial writes and debugger freeze are unsupported.
         if w != Width::Word || a & 3 != 0 {
             return Err(fail(FaultKind::UnsupportedRegister));
         }
@@ -89,10 +110,8 @@ impl Watchdog {
         }
         match offset {
             0 => {
-                // [UNIMPLEMENTED SWT-02] Do not silently assume an interrupt
-                // route for the optional first-expiry interrupt.
-                if v & INTERRUPT_FIRST != 0 {
-                    return Err(fail(FaultKind::UnsupportedRegister));
+                if v & ENABLE == 0 {
+                    self.second = false
                 }
                 if on && v & ENABLE == 0 {
                     self.frozen = self.remaining(now);
@@ -102,7 +121,11 @@ impl Watchdog {
                 }
                 self.control = v & 0xf00001ff;
             }
-            4 => {}
+            4 => {
+                if v & 1 != 0 {
+                    self.interrupt = false
+                }
+            }
             8 => self.period = v,
             12 => self.window = v,
             16 => match v as u16 {
@@ -116,6 +139,7 @@ impl Watchdog {
                         return invalid();
                     }
                     if v as u16 == 0xb480 && self.service_first && on {
+                        self.second = false;
                         self.reload(now)
                     }
                     self.service_first = v as u16 == 0xa602

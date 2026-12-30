@@ -143,3 +143,15 @@ fn interrupt_entry_and_rfi_restore_state() {
     assert_eq!(cpu.regs.pc, 14);
     assert_eq!(cpu.regs.msr, Registers::EXTERNAL_ENABLE);
 }
+
+#[test]
+fn software_vector_entry_uses_the_common_offset_and_saves_the_interrupted_pc() {
+    let mut cpu = Processor::new(0x10202);
+    cpu.regs.ivpr = 0x80000;
+    cpu.regs.msr = Registers::EXTERNAL_ENABLE | 1;
+    cpu.software_vectored_interrupt();
+    assert_eq!(cpu.regs.pc, 0x80040);
+    assert_eq!(cpu.regs.msr, 1);
+    assert_eq!(cpu.regs.srr0, 0x10202);
+    assert_eq!(cpu.regs.srr1, Registers::EXTERNAL_ENABLE | 1);
+}

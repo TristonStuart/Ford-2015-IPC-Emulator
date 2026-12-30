@@ -24,9 +24,17 @@ pub struct Machine {
 }
 impl Machine {
     pub fn new(images: &ImageSet, boot: Boot, coverage: Coverage) -> Result<Self, ImageError> {
+        Self::with_clocks(images, boot, coverage, crate::ClockConfig::default())
+    }
+    pub fn with_clocks(
+        images: &ImageSet,
+        boot: Boot,
+        coverage: Coverage,
+        profile: crate::ClockConfig,
+    ) -> Result<Self, ImageError> {
         let entry = images.entry(boot)?;
         Ok(Self {
-            board: Board::new(images, coverage),
+            board: Board::new(images, coverage, profile),
             processor: Processor::new(entry),
             entry,
             retired: 0,
@@ -43,6 +51,7 @@ impl Machine {
     pub fn regs(&self) -> &Registers {
         &self.processor.regs
     }
+    /// Counts fixed reference ticks for external devices and host timestamps.
     pub fn cycles(&self) -> u64 {
         self.board.cycles()
     }
@@ -61,6 +70,11 @@ impl Machine {
     pub fn received(&self) -> u64 {
         self.received
     }
+    /// Set an analog level prior to sampling. On the FR33 board, a change
+    /// to the external selector pin updates channel 37 again.
+    pub fn drive_analog(&mut self, channel: u8, level: u16) -> bool {
+        self.board.set_analog_input(channel, level)
+    }
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
         self.board.set_input_pin(pin, high)
     }
@@ -78,7 +92,7 @@ impl Machine {
     fn reset(&mut self, cause: ResetCause) {
         self.last_reset = Some((self.cycles(), cause));
         self.resets += 1;
-        self.board.reset();
+        self.board.reset(cause);
         self.processor = Processor::new(self.entry);
     }
     /// Advance a single guest instruction, then service newly due devices.
@@ -88,7 +102,7 @@ impl Machine {
         self.processor.step(&mut self.board)?;
         self.retired += 1;
         let mut event = Event::default();
-        // [ASSUMPTION CLOCK-01] 64 MHz, fixed four clocks per instruction.
+        // [ASSUMPTION CLOCK-01] Four active system clocks per instruction.
         if let Some(tick) = self.board.tick(4) {
             event.scan = tick.frame_due;
             event.transmitted = tick.transmitted;
@@ -100,7 +114,11 @@ impl Machine {
         } else if self.processor.regs.msr & Registers::EXTERNAL_ENABLE != 0
             && let Some(n) = self.board.mcu.interrupt()
         {
-            self.processor.external_interrupt(n);
+            if self.board.mcu.hardware_vectors() {
+                self.processor.external_interrupt(n)
+            } else {
+                self.processor.software_vectored_interrupt()
+            }
             event.interrupt = Some(n);
             self.interrupts += 1;
         }

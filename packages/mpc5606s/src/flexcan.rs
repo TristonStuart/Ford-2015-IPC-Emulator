@@ -49,7 +49,7 @@ impl FlexCan {
             r.put(p + 12, u32::from_be_bytes(bytes[4..].try_into().unwrap()));
             r.put(flags, r.word(flags) | bit);
             if enable {
-                irq.raise(if i < 32 { 88 } else { 93 })
+                irq.pulse(if i < 32 { 88 } else { 93 })
             }
             return true;
         }
@@ -113,7 +113,7 @@ impl FlexCan {
             let flags = BASE + if i < 32 { 48 } else { 44 };
             r.put(flags, r.word(flags) | bit);
             if r.word(flags - 8) & bit != 0 {
-                irq.raise(if i < 32 { 88 } else { 93 })
+                irq.pulse(if i < 32 { 88 } else { 93 })
             }
             false
         });

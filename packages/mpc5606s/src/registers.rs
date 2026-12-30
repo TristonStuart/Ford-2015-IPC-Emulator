@@ -13,8 +13,12 @@ pub(crate) struct Registers(Box<[u8]>);
 impl Registers {
     pub(crate) fn cold() -> Self {
         let mut r = Self(vec![0; 0x280000].into());
-        r.set(CGM + 0x4002, Width::Byte, 0x80);
-        r.put(ME, 0x30000030);
+        r.set(crate::reset::DES, Width::Half, crate::reset::POR);
+        crate::mode_entry::initialize(&mut r);
+        crate::flash::initialize(&mut r);
+        crate::adc::initialize(&mut r);
+        r.put(crate::timers::CONTROL, 2);
+        r.put(INTC + 8, 15);
         r.put(DCU + 0x1f0, u32::MAX);
         r
     }

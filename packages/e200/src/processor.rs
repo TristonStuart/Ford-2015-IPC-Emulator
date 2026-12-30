@@ -31,11 +31,18 @@ impl Processor {
 
     /// Hardware-vectored interrupt entry for the modeled interrupt controller.
     pub fn external_interrupt(&mut self, vector: u16) {
+        self.enter_external(0x800 + u32::from(vector) * 4)
+    }
+    /// Software-vector mode uses the common external input exception.
+    pub fn software_vectored_interrupt(&mut self) {
+        self.enter_external(0x40)
+    }
+    fn enter_external(&mut self, offset: u32) {
         let r = &mut self.regs;
         r.srr0 = r.pc;
         r.srr1 = r.msr;
         r.msr &= !Registers::EXTERNAL_ENABLE;
-        r.pc = (r.ivpr & 0xfffff000).wrapping_add(0x800 + u32::from(vector) * 4);
+        r.pc = (r.ivpr & 0xfffff000).wrapping_add(offset);
     }
 
     /// Fetch every instruction from current memory. An unsupported word stops

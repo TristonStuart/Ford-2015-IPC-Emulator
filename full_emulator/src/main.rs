@@ -4,7 +4,7 @@ mod output;
 use debugger::{AJ_SYMBOLS, Trace};
 use full_emulator::{Bench, Pacing, Progress, synthetic};
 use images::{Boot, Encoding, ImageSet, Slot};
-use ipc_core::{CYCLES_PER_MS, Coverage, ExecutionError, Machine};
+use ipc_core::{ClockConfig, Coverage, ExecutionError, Machine, REFERENCE_HZ};
 use std::{env, path::PathBuf, process::ExitCode, time::Instant};
 use vehicle::{Button, Vehicle};
 
@@ -20,6 +20,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --compat                 Count unmodeled register accesses and use storage fallback
                            Strict mode stops at the first unknown register by default
   --silent                 No virtual vehicle
+  --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
+  --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
+  --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
   --steps N                Initial instruction budget (default 64 million)
   --until-screen           End the initial run at the first populated frame
@@ -34,6 +37,8 @@ Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
 fn run() -> Result<(), String> {
     let mut args = env::args_os().skip(1);
     let mut images = ImageSet::default();
+    let mut clocks = ClockConfig::default();
+    let mut trace_clocks = false;
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
     let mut coverage = Coverage::Strict;
@@ -69,6 +74,21 @@ fn run() -> Result<(), String> {
             }
             "--compat" => {
                 coverage = Coverage::Compatibility;
+                continue;
+            }
+            "--crystal-hz" => {
+                let hz = number()?
+                    .parse::<u32>()
+                    .map_err(|_| "invalid crystal frequency")?;
+                clocks.crystal_hz = std::num::NonZeroU32::new(hz);
+                continue;
+            }
+            "--pll-lock-us" => {
+                clocks.lock_us = number()?.parse().map_err(|_| "invalid lock interval")?;
+                continue;
+            }
+            "--trace-clocks" => {
+                trace_clocks = true;
                 continue;
             }
             "--trace-aj" => {
@@ -152,7 +172,17 @@ fn run() -> Result<(), String> {
             }
         }
     }
-    let mut bench = Bench::new(Machine::new(&images, mode, coverage).map_err(|e| e.to_string())?);
+    let mut bench = Bench::new(
+        Machine::with_clocks(&images, mode, coverage, clocks).map_err(|e| e.to_string())?,
+    );
+    if trace_clocks {
+        bench.observe_clock = Some(|tick, c| {
+            println!(
+                "Clock  {:>12} ticks   {:?}   {} Hz   {} transitions",
+                tick, c.phase, c.system_hz, c.completed
+            )
+        });
+    }
     if !silent {
         bench.vehicle = Some(Vehicle::default())
     }
@@ -162,7 +192,12 @@ fn run() -> Result<(), String> {
     if let Some(rate) = rate {
         bench.pacing = Pacing::paced(rate, 0)?
     }
-    println!("Mode   {mode:?} / {coverage:?}   [CLOCK-01] 64 MHz, four cycles per instruction");
+    println!("Mode   {mode:?} / {coverage:?}   [CLOCK-01] four SYSCLK cycles per instruction");
+    println!(
+        "Timing [CLOCK-02] Crystal {} Hz, modeled PLL acquisition {} µs",
+        clocks.crystal_hz.map_or(0, |v| v.get()),
+        clocks.lock_us
+    );
     let start = Instant::now();
     let result = (|| -> Result<Progress, ExecutionError> {
         let initial = bench.run(budget, until)?;
@@ -171,25 +206,25 @@ fn run() -> Result<(), String> {
         }
         if idle > 0 {
             bench.vehicle.as_mut().unwrap().rpm = 800;
-            bench.run(u64::from(idle) * CYCLES_PER_MS / 4, false)?;
+            bench.run_ms(idle)?;
         }
         // [ASSUMPTION HOST-01] CLI tap lengths are a test stimulus.
         // Vehicle::button can be driven independently by another host.
         for button in keys {
             bench.vehicle.as_mut().unwrap().button = Some(button);
-            bench.run(160 * CYCLES_PER_MS / 4, false)?;
+            bench.run_ms(160)?;
             bench.vehicle.as_mut().unwrap().button = None;
             let release = if matches!(button, Button::Down | Button::Up) {
                 220
             } else {
                 320
             };
-            bench.run(release * CYCLES_PER_MS / 4, false)?;
+            bench.run_ms(release)?;
         }
         Ok(initial)
     })();
     let wall = start.elapsed().as_secs_f64();
-    let modeled = bench.machine.cycles() as f64 / 64e6;
+    let modeled = bench.machine.cycles() as f64 / REFERENCE_HZ as f64;
     output::report(&bench);
     println!(
         "Host   {wall:.4} s   {:.2}x modeled real time   {:.2} MIPS",

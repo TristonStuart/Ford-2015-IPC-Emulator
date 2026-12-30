@@ -1,16 +1,27 @@
 //! Provisional MPC5606S-family peripherals. Register access is big endian.
 //! The CPU and vehicle are separate and never inspected by a peripheral.
+mod adc;
+mod clocks;
 mod dcu;
 mod dma;
+mod flash;
 mod flexcan;
+mod gpio;
 mod interrupts;
+mod mode_entry;
 mod registers;
+mod reset;
 mod stepper;
+mod stm;
 mod timers;
+mod wakeup;
 mod watchdog;
+
 use can::Frame;
+pub use clocks::{ClockConfig, REFERENCE_HZ};
 pub use dma::Transfer;
 use e200::{Access, BusFault, FaultKind, Width};
+pub use mode_entry::ClockPhase;
 use registers::*;
 use std::collections::BTreeMap;
 
@@ -42,9 +53,12 @@ pub struct Tick {
 
 pub struct Peripherals {
     r: Registers,
+    clocks: mode_entry::ModeEntry,
     watchdog: watchdog::Watchdog,
     irq: interrupts::Interrupts,
     timers: timers::Timers,
+    stm: stm::SystemTimer,
+    adc: adc::Adc,
     display: dcu::ScanClock,
     stepper: stepper::Stepper,
     can: flexcan::FlexCan,
@@ -55,11 +69,17 @@ pub struct Peripherals {
 }
 impl Peripherals {
     pub fn new(mode: Coverage) -> Self {
+        Self::with_clocks(mode, ClockConfig::default())
+    }
+    pub fn with_clocks(mode: Coverage, profile: ClockConfig) -> Self {
         Self {
             r: Registers::cold(),
+            clocks: mode_entry::ModeEntry::new(profile, 0),
             watchdog: Default::default(),
             irq: Default::default(),
             timers: Default::default(),
+            stm: Default::default(),
+            adc: Default::default(),
             display: Default::default(),
             stepper: Default::default(),
             can: Default::default(),
@@ -69,15 +89,39 @@ impl Peripherals {
             dma_count: 0,
         }
     }
+    pub fn system_hz(&self) -> u32 {
+        self.clocks.domain.hz()
+    }
+    pub fn clock_phase(&self) -> ClockPhase {
+        self.clocks.phase()
+    }
+    pub fn mode_transitions(&self) -> u64 {
+        self.clocks.transitions
+    }
+    pub fn clock_profile(&self) -> ClockConfig {
+        self.clocks.profile
+    }
+    pub fn ticks_for_cpu(&mut self, cycles: u32) -> u64 {
+        self.clocks.domain.elapsed_ticks(cycles)
+    }
     pub fn functional_reset(&mut self) {
+        self.reset_at(ResetCause::Host, 0)
+    }
+    pub fn reset_at(&mut self, cause: ResetCause, now: u64) {
+        let (functional, destructive) = reset::latches(&self.r, cause);
+        let profile = self.clocks.profile;
+        let transitions = self.clocks.transitions;
         let counts = std::mem::take(&mut self.unmodeled);
         let dma = self.dma_count;
+        let analog = self.adc.inputs;
         *self = Self::new(self.mode);
+        self.adc.inputs = analog;
         self.unmodeled = counts;
         self.dma_count = dma;
-        // [ASSUMPTION RESET-01] Provisional functional-reset cause latch.
-        self.r.set(CGM + 0x4002, Width::Half, 0);
-        self.r.set(CGM + 0x4000, Width::Half, 4);
+        self.clocks = mode_entry::ModeEntry::new(profile, now);
+        self.clocks.transitions = transitions;
+        self.r.set(reset::FES, Width::Half, functional);
+        self.r.set(reset::DES, Width::Half, destructive);
     }
     pub const fn mapped(a: u32) -> bool {
         matches!(a,0xc3f80000..=0xc3ffffff|0xffe00000..=0xffffffff)
@@ -101,22 +145,40 @@ impl Peripherals {
         }
         Some(self.r.read(a, w))
     }
+    /// Observe the current board tick without acknowledging interrupts,
+    /// clearing result flags or advancing any device. PIT and STM counters
+    /// are derived from time. Other registers use their storage view.
+    pub fn peek_at(&self, a: u32, w: Width, now: u64) -> Option<u32> {
+        if timers::handles(a, w) {
+            Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
+        } else if a == STM + 4 && w == Width::Word {
+            Some(self.stm.count(&self.r, self.clocks.domain.at(now)))
+        } else {
+            self.peek(a, w)
+        }
+    }
     fn coverage(&mut self, a: u32, w: Width, access: Access) -> Result<(), BusFault> {
         Self::check(a, w, access)?;
         // [MODEL REG-01] These modeled blocks have partial register semantics.
         // Access elsewhere either stops or is counted as a compatibility fallback.
-        let known = matches!(a,
-          0xc3f90400..=0xc3f909ff | 0xc3fdc000..=0xc3fdc00f |
-          0xc3fe00a0 | 0xc3fe00c0 | 0xc3fe4000..=0xc3fe4003 |
-          0xc3ff0000 | 0xc3ff0100..=0xc3ff013f |
-          0xffe00100..=0xffe001ff | 0xffe60020..=0xffe6002f |
-          0xffe61000..=0xffe63fff | 0xffe7c000..=0xffe7ffff |
-          0xfff3c000..=0xfff3c007 | 0xfff4401c..=0xfff4401f |
-          0xfff44024 | 0xfff45000..=0xfff453ff | 0xfff48008 |
-          0xfff48018 | 0xfff48040..=0xfff481ff |
-          0xfffa8104 | 0xfffa815c | 0xfffa8160 |
-          0xfffc0000 | 0xfffc0020 | 0xfffc4000..=0xfffc4013 |
-          0xfffc4020..=0xfffc4033 | 0xfffc4080..=0xfffc447f | 0xfffc4880..=0xfffc497f);
+        let known = matches!(
+            a,
+            0xffe60020..=0xffe6002f
+                | 0xffe61000..=0xffe63fff
+                | 0xffe7c000..=0xffe7ffff
+                | 0xfff4401c..=0xfff4401f
+                | 0xfff44024
+                | 0xfff45000..=0xfff453ff
+                | 0xfffa8104
+                | 0xfffa815c
+                | 0xfffa8160
+                | 0xfffc0000
+                | 0xfffc0020
+                | 0xfffc4000..=0xfffc4013
+                | 0xfffc4020..=0xfffc4033
+                | 0xfffc4080..=0xfffc447f
+                | 0xfffc4880..=0xfffc497f
+        );
         if !known {
             let hits = self.unmodeled.entry(a).or_default();
             if access == Access::Read {
@@ -135,16 +197,78 @@ impl Peripherals {
         }
         Ok(())
     }
+    /// Set a physical input in 10-bit ADC codes. Invalid channels and
+    /// out-of-range levels return false and leave the level unchanged.
+    pub fn drive_analog(&mut self, channel: u8, value: u16) -> bool {
+        self.adc.drive(channel, value)
+    }
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
-        self.r
-            .set(0xc3f90800 + u32::from(pin), Width::Byte, high.into())
+        if self.r.read(0xc3f90800 + u32::from(pin), Width::Byte) != u32::from(high) {
+            wakeup::edge(&mut self.r, &mut self.irq, pin, high);
+        }
+        gpio::drive(&mut self.r, &mut self.irq, pin, high);
+    }
+    pub fn wakeup_requested(&self) -> bool {
+        wakeup::request(&self.r)
+    }
+    fn sync_clock_irqs(&mut self) {
+        let asserted = self.r.word(ME + 12) & self.r.word(ME + 16);
+        let crystal = self.r.word(CGM);
+        for (n, active) in [
+            (52, asserted & 1 != 0),
+            (53, asserted & 4 != 0),
+            (54, asserted & 8 != 0),
+            (57, crystal & 0x8080 == 0x8080),
+        ] {
+            if active {
+                self.irq.raise(n)
+            } else {
+                self.irq.clear(n)
+            }
+        }
     }
     pub fn output_pin(&self, pin: u8) -> bool {
-        self.r.read(0xc3f90600 + u32::from(pin), Width::Byte) & 1 != 0
+        gpio::output(&self.r, pin)
     }
     pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
         if watchdog::Watchdog::contains(a) {
             return self.watchdog.read(a, w);
+        }
+        if matches!(a, flash::FLASH0 | flash::FLASH1) && w == Width::Word {
+            return Ok(self.r.word(a));
+        }
+        if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
+            && gpio::readable(a, w)
+            && (a & 3) + w as u32 <= 4
+        {
+            return Ok(self.r.read(a, w));
+        }
+        if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a) && wakeup::readable(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        let aligned = (a & 3) + w as u32 <= 4;
+        if aligned
+            && ((ME..ME + 0x4000).contains(&a) && mode_entry::readable(a, w)
+                || (CGM..CGM + 0x4000).contains(&a) && clocks::readable(a & !3)
+                || (reset::FES..reset::FES + 4).contains(&a))
+        {
+            return Ok(self.r.read(a, w));
+        }
+        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
+            return Ok(self.irq.read(&mut self.r, a, w));
+        }
+        if stm::handles(a, w) {
+            return Ok(if a == STM + 4 {
+                self.stm.count(&self.r, self.clocks.domain.at(now))
+            } else {
+                self.r.word(a)
+            });
+        }
+        if (adc::BASE..adc::BASE + 0x4000).contains(&a) && adc::handles(a, w) {
+            return Ok(adc::read(&mut self.r, a));
+        }
+        if timers::handles(a, w) {
+            return Ok(self.timers.read(&self.r, a, self.clocks.domain.at(now)));
         }
         self.coverage(a, w, Access::Read)?;
         let raw = self.r.read(a, w);
@@ -154,7 +278,7 @@ impl Peripherals {
         if w == Width::Half && (0xffe61000..0xffe64000).contains(&a) && a & 2047 <= 4 {
             return Ok(self.stepper.status(&mut self.r, a, now));
         }
-        Ok(self.timers.read(&self.r, a, now, raw))
+        Ok(raw)
     }
     pub fn write(
         &mut self,
@@ -167,6 +291,78 @@ impl Peripherals {
             if self.watchdog.write(a, w, v, now)? {
                 self.reset_requested = Some(ResetCause::WatchdogAccess)
             }
+            if !self.watchdog.irq() {
+                self.irq.clear(28)
+            }
+            return Ok(None);
+        }
+        if (a & 3) + w as u32 <= 4 {
+            if matches!(a, flash::FLASH0 | flash::FLASH1)
+                && w == Width::Word
+                && flash::write(&mut self.r, a, v)
+            {
+                return Ok(None);
+            }
+            if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
+                && gpio::write(&mut self.r, &mut self.irq, a, w, v)
+            {
+                return Ok(None);
+            }
+            if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
+                && wakeup::write(&mut self.r, &mut self.irq, a, w, v)
+            {
+                return Ok(None);
+            }
+            if (ME..ME + 0x4000).contains(&a) {
+                match self.clocks.write(&mut self.r, a, w, v, now) {
+                    mode_entry::Write::Accepted => {
+                        self.sync_clock_irqs();
+                        return Ok(None);
+                    }
+                    mode_entry::Write::Reset => {
+                        self.reset_requested = Some(ResetCause::Software);
+                        return Ok(None);
+                    }
+                    mode_entry::Write::Unsupported => {}
+                }
+            }
+            if (CGM..CGM + 0x4000).contains(&a) {
+                let shift = 8 * (4 - w as u32 - (a & 3));
+                if clocks::write(
+                    &mut self.r,
+                    a & !3,
+                    w.mask() << shift,
+                    (v & w.mask()) << shift,
+                ) {
+                    self.sync_clock_irqs();
+                    return Ok(None);
+                }
+            }
+            if (reset::FES..reset::FES + 4).contains(&a) {
+                reset::clear(&mut self.r, a, w, v);
+                return Ok(None);
+            }
+        }
+        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
+            self.irq.write(&mut self.r, a, w, v);
+            return Ok(None);
+        }
+        if stm::handles(a, w) {
+            self.stm
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            return Ok(None);
+        }
+        if (adc::BASE..adc::BASE + 0x4000).contains(&a)
+            && adc::handles(a, w)
+            && self
+                .adc
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
+        {
+            return Ok(None);
+        }
+        if timers::handles(a, w) {
+            self.timers
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
             return Ok(None);
         }
         self.coverage(a, w, Access::Write)?;
@@ -176,18 +372,8 @@ impl Peripherals {
         if (0xffe61000..0xffe64000).contains(&a) && w == Width::Half {
             self.stepper.write(r, a, v, old, now)
         }
-        if a == ME + 4 && w == Width::Word && v & 0xffff == 0xa50f {
-            if v >> 28 == 0 {
-                self.reset_requested = Some(ResetCause::Software)
-            } else {
-                // [ASSUMPTION CLOCK-01] Mode and lock transitions complete
-                // without a calibrated oscillator delay.
-                r.put(ME, (v & 0xf0000000) | (r.word(ME + 0x30) & 15) | 0x30);
-                r.put(ME + 12, r.word(ME + 12) | 1);
-            }
-        }
-        if [ME + 12, CGM + 0x4000, CGM + 0x4002, 0xc3f90014, DCU + 0x1ec].contains(&a) {
-            r.set(a, w, old & !v)
+        if a == DCU + 0x1ec {
+            r.set(a, w, old & !v);
         }
         // [MODEL QSPI-01] The initial identification operation completes
         // immediately. No timed serial flash command sequencer yet.
@@ -197,9 +383,7 @@ impl Peripherals {
         if a == 0xfffa8160 && w == Width::Word && v & 0x10000 != 0 {
             r.put(0xfffa815c, r.word(0xfffa815c) & !0x10000)
         }
-        if a == CGM + 0xa0 || a == CGM + 0xc0 {
-            r.put(a, v | 8)
-        }
+
         if a == 0xfffc0000 || a == 0xfffc4000 {
             let mut ctl = r.word(a) & !0x02000000;
             if ctl & 0x80000000 != 0 {
@@ -223,7 +407,6 @@ impl Peripherals {
         if (0xfffc4080..0xfffc4480).contains(&a) && a & 15 == 0 {
             self.can.start(r, a, now)
         }
-        self.timers.write(r, &mut self.irq, a, v, old, now);
         if (TCD..TCD + 0x400).contains(&a) && (a + w as u32 - TCD) % 32 == 0 && v & 1 != 0 {
             return Transfer::start(r, ((a - TCD) >> 5) as u8).map(Some);
         }
@@ -237,9 +420,6 @@ impl Peripherals {
         if a == DMA + 31 && w == Width::Byte {
             let p = TCD + 32 * (v & 31) + 30;
             r.set(p, Width::Half, r.half(p) & !128)
-        }
-        if a == INTC + 24 {
-            self.irq.end(r)
         }
         if a == DCU + 0x1d0 {
             self.display.mode(v, now)
@@ -257,7 +437,7 @@ impl Peripherals {
         r.set(a + 30, Width::Half, (csr & !65) | 128);
         if csr & 2 != 0 {
             r.put(DMA + 0x24, r.word(DMA + 0x24) | (1 << ch));
-            self.irq.raise(11 + u16::from(ch))
+            self.irq.pulse(11 + u16::from(ch))
         }
         self.dma_count += 1;
     }
@@ -265,21 +445,35 @@ impl Peripherals {
         self.can.accept(&mut self.r, &mut self.irq, f, now)
     }
     pub fn deadline(&self) -> u64 {
-        self.timers
-            .next()
+        self.clocks
+            .domain
+            .time_of(self.timers.next().min(self.stm.next()).min(self.adc.due))
+            .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
             .min(self.can.deadline())
             .min(self.display.deadline())
+    }
+    pub fn hardware_vectors(&self) -> bool {
+        interrupts::hardware_vectors(&self.r)
     }
     pub fn interrupt(&mut self) -> Option<u16> {
         self.irq.next(&mut self.r)
     }
     pub fn advance(&mut self, time: u64) -> Tick {
-        if time >= self.watchdog.deadline() {
+        if self.watchdog.expired(time) {
             self.reset_requested = Some(ResetCause::WatchdogExpired)
+        } else if self.watchdog.irq() {
+            self.irq.raise(28)
+        }
+        if time >= self.clocks.deadline() {
+            self.clocks.advance(&mut self.r, time);
+            self.sync_clock_irqs();
         }
         let transmitted = self.can.advance(&mut self.r, &mut self.irq, time);
-        self.timers.advance(&mut self.r, &mut self.irq, time);
+        let sysclk = self.clocks.domain.at(time);
+        self.timers.advance(&mut self.r, &mut self.irq, sysclk);
+        self.stm.advance(&mut self.r, &mut self.irq, sysclk);
+        self.adc.advance(&mut self.r, &mut self.irq, sysclk);
         let frame_due = self.display.advance(&mut self.r, &mut self.irq, time);
         Tick {
             frame_due,

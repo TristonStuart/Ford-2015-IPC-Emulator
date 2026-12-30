@@ -17,10 +17,10 @@ pub struct Board {
     pub(crate) data_reads: u64,
 }
 impl Board {
-    pub(crate) fn new(input: &ImageSet, coverage: Coverage) -> Self {
+    pub(crate) fn new(input: &ImageSet, coverage: Coverage, profile: crate::ClockConfig) -> Self {
         let mut b = Self {
             mem: Memory::new(input),
-            mcu: Peripherals::new(coverage),
+            mcu: Peripherals::with_clocks(coverage, profile),
             chip: Eeprom::new(
                 input
                     .get(Slot::Eeprom(Encoding::Physical))
@@ -32,6 +32,18 @@ impl Board {
             data_reads: 0,
         };
         b.initialize_pins();
+        // [ASSUMPTION PIN-01] Nominal parked analog inputs in 10-bit
+        // codes. ADC0 samples these only when the guest requests it.
+        for channel in (32..=41).chain(43..=48) {
+            let level = match channel {
+                36 => 600,
+                37 => 400,
+                40 => 658,
+                33 | 34 => 300,
+                _ => 512,
+            };
+            b.mcu.drive_analog(channel, level);
+        }
         b
     }
     fn initialize_pins(&mut self) {
@@ -43,7 +55,7 @@ impl Board {
     pub fn peek(&self, address: u32, width: Width) -> Option<u32> {
         self.mem
             .peek(address, width)
-            .or_else(|| self.mcu.peek(address, width))
+            .or_else(|| self.mcu.peek_at(address, width, self.now))
     }
     pub fn cycles(&self) -> u64 {
         self.now
@@ -54,12 +66,19 @@ impl Board {
     pub fn eeprom(&self) -> &Eeprom {
         &self.chip
     }
+    pub fn set_analog_input(&mut self, channel: u8, value: u16) -> bool {
+        self.mcu.drive_analog(channel, value)
+    }
     pub fn set_input_pin(&mut self, pin: u8, high: bool) {
         self.mcu.drive_pin(pin, high)
     }
-    pub(crate) fn reset(&mut self) {
+    pub(crate) fn reset(&mut self, cause: crate::ResetCause) {
         self.mem.reset_ram();
-        self.mcu.functional_reset();
+        let was_selected = self.mcu.output_pin(0x1c);
+        self.mcu.reset_at(cause, self.now);
+        if was_selected {
+            self.mcu.drive_analog(37, 400);
+        }
         self.chip.select(false, self.now);
         self.chip.clock(false, false, self.now);
         self.initialize_pins();
@@ -71,8 +90,8 @@ impl Board {
             .deadline()
             .min(self.chip.busy_until().unwrap_or(u64::MAX))
     }
-    pub(crate) fn tick(&mut self, cycles: u64) -> Option<mpc5606s::Tick> {
-        self.now += cycles;
+    pub(crate) fn tick(&mut self, cycles: u32) -> Option<mpc5606s::Tick> {
+        self.now += self.mcu.ticks_for_cpu(cycles);
         if self.now < self.next {
             return None;
         }
@@ -84,13 +103,15 @@ impl Board {
         self.schedule();
         Some(tick)
     }
-    fn serial(&mut self, addr: u32, v: u32) {
-        if addr == 0xc3f90629 {
-            self.chip.select(v & 1 != 0, self.now)
-        } else {
-            self.chip
-                .clock(v & 1 != 0, self.mcu.output_pin(0x2b), self.now)
-        }
+    // Sample pin levels after any SIUL write. Parallel port writes and pin
+    // mux changes must reach exactly the same chip as individual byte writes.
+    fn serial(&mut self) {
+        self.chip.select(self.mcu.output_pin(0x29), self.now);
+        self.chip.clock(
+            self.mcu.output_pin(0x2a),
+            self.mcu.output_pin(0x2b),
+            self.now,
+        );
         self.mcu.drive_pin(0x2c, self.chip.data_out());
     }
     fn transfer(&mut self, mut t: Transfer) -> Result<(), BusFault> {
@@ -134,24 +155,6 @@ impl Bus for Board {
     }
     fn read(&mut self, a: u32, w: Width) -> Result<u32, BusFault> {
         if Peripherals::mapped(a) {
-            // [ASSUMPTION PIN-01] Nominal parked board voltages, independent
-            // of the selected firmware revision and EEPROM contents.
-            if (0xffe00100..0xffe00200).contains(&a) && w == Width::Word {
-                return Ok(0x80000
-                    | match (a - 0xffe00100) / 4 {
-                        36 => 600,
-                        37 => {
-                            if self.mcu.output_pin(0x1c) {
-                                100
-                            } else {
-                                400
-                            }
-                        }
-                        40 => 658,
-                        33 | 34 => 300,
-                        _ => 512,
-                    });
-            }
             return self.mcu.read(a, w, self.now);
         }
         if a == 0x87fffffc {
@@ -171,9 +174,15 @@ impl Bus for Board {
         if !Peripherals::mapped(a) {
             return self.mem.store(a, w, v);
         }
+        let siul = (0xc3f90000..0xc3f91000).contains(&a);
+        let selected = siul && self.mcu.output_pin(0x1c);
         let dma = self.mcu.write(a, w, v, self.now)?;
-        if matches!(a, 0xc3f90629 | 0xc3f9062a) {
-            self.serial(a, v)
+        if siul {
+            // [ASSUMPTION PIN-01] Channel 37 changes with the selector pin.
+            if self.mcu.output_pin(0x1c) != selected {
+                self.mcu.drive_analog(37, if selected { 400 } else { 100 });
+            }
+            self.serial()
         }
         if let Some(t) = dma {
             if self.dma_busy {

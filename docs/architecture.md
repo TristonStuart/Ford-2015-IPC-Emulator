@@ -19,6 +19,19 @@ full_emulator
 
 The core has no host clock. Board deadlines advance on the guest timeline. The host [bench](../full_emulator/src/bench.rs) schedules one vehicle phase per modeled millisecond and samples the display when a scan completes. Host pacing may sleep. It never skips CPU instructions. DMA is currently synchronous. See [assumptions](restrictions.md).
 
+### Two time units
+
+- **Reference ticks** measure elapsed board time at `ipc_core::REFERENCE_HZ` (64 million per second). `Machine::cycles()`, event deadlines returned by `Peripherals::deadline()`, traces, EEPROM write time and host pacing use this unit. Existing callers can keep their timestamps.
+- **System cycles** drive instruction cost, PIT, STM and ADC. The model begins on the internal 16 MHz source in DRUN. The [mode controller](../packages/mpc5606s/src/mode_entry.rs) latches the requested mode on the second matching control write. It schedules oscillator stabilization, PLL acquisition and switching independently of firmware polling. Missing sources can keep the board waiting.
+- [Clock conversion](../packages/mpc5606s/src/clocks.rs) preserves elapsed whole system cycles at each transition and carries fractional tick remainders between instructions at a fixed frequency. A timer with 100 cycles remaining still has 100 cycles to run after the switch. The corresponding reference deadline changes. Four modeled CPU cycles take 16 reference ticks at reset and four ticks at 64 MHz.
+- `Bench::run_ms` advances to the first instruction boundary at or beyond the requested virtual duration. `Bench::run` counts retired instructions. Setting `--speed` changes host pacing only. The LCD and CAN models currently keep their own nominal timing across source changes.
+
+### Physical inputs and observation
+
+The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT and STM counts and never acknowledge a pending interrupt.
+
+The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the highest enabled priority above the current threshold, breaking ties by vector number. In software vector mode a guest read of the acknowledge register saves the prior priority. Hardware vector mode acknowledges at entry. After end-of-interrupt a level request can be selected again if the guest has yet to clear its source. Pulse-only devices are listed under INTC-01 in the [ledger](restrictions.md).
+
 ### Starting and resetting
 
 - **Reset** requires a PBL. Read its initial program counter at offset 4. There is no check for a known application, no firmware hash requirement, no code patch and no automatic switch to application-only mode. A damaged vector can produce a fetch stop.

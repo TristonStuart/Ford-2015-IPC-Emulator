@@ -1,6 +1,6 @@
 # Ford-2015-IPC-Emulator
 
-A Rust emulator for the 2015 Mustang FR33 instrument cluster. The first milestone is a **headless bench**. It executes PowerPC VLE instructions, advances a virtual board, runs a parked vehicle model and captures the firmware's actual display layers. The future desktop UI will live under `full_emulator`.
+A Rust emulator for the 2015 Mustang FR33 instrument cluster. The current build is a **headless bench**. It executes PowerPC VLE instructions, advances a virtual board, runs a parked vehicle model and captures the firmware's actual display layers. The future desktop UI will live under `full_emulator`.
 
 ## First run
 
@@ -18,7 +18,7 @@ Supply your own local files. No firmware, vehicle data, saved captures or prebui
 
 ```sh
 # A full reset. Strict register coverage is the default.
-cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj
+cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj --trace-clocks
 
 # Run the same reset in explicit compatibility mode with a logical EEPROM.
 cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv
@@ -27,8 +27,9 @@ cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --ee
 cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-built IPC.abt --compat --until-screen --frame application.bmp
 ```
 
-**Important for interpretation.** The original FR33 test set currently stops in strict mode on an unsupported register read at `0xC3FE0000`. Compatibility mode permits provisional register storage and records the addresses. It reached the first screen on the local AJ/RH set with 923 unmodeled addresses. Matching the LCD is a useful regression check. Hardware equivalence remains inconclusive.
+**Current boot coverage.** The local FR33 PBL reaches AJ application entry and main in strict mode. Execution stops at an unimplemented eMIOS0 register write (`0xC3FA0000`) before the LCD starts. With `--compat`, the first menu renders using provisional storage at 627 distinct register addresses. The [validation notes](docs/validate_accuracy.md) explain exactly what was checked.
 
+- `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
 - Without `--until-screen`, the host runs to the instruction budget, including when the LCD stays black. Use `--steps 16000000` to set that budget explicitly.
 - Add `--idle-ms 500 --keys right,down,down` after `--until-screen` to visit Gauge Detail on the tested configuration. The guest determines where each switch leads.
 - Use `--speed 1` for real-time pacing or `--speed 2` for double speed. The default is unrestricted. Clock and device timing are provisional.

@@ -1,37 +1,65 @@
+//! Periodic interrupt timers, PXD10RM ch. 27. All timestamps in SYSCLK edges.
 use crate::{
     interrupts::Interrupts,
-    registers::{PIT, Registers, STM},
+    registers::{PIT, Registers},
 };
 use e200::Width;
+pub(super) const CONTROL: u32 = PIT - 256;
+const DISABLE: u32 = 2;
+const NEVER: u64 = u64::MAX;
+// Table 21-10 assigns channel 3 separately. Vector 62 belongs to ADC0.
+const VECTORS: [u16; 4] = [59, 60, 61, 127];
+pub(super) fn handles(a: u32, w: Width) -> bool {
+    w == Width::Word && a & 3 == 0 && (a == CONTROL || (PIT..PIT + 64).contains(&a))
+}
 pub(crate) struct Timers {
     due: [u64; 4],
-    start: u64,
+    remaining: [u64; 4],
 }
 impl Default for Timers {
     fn default() -> Self {
         Self {
-            due: [u64::MAX; 4],
-            start: 0,
+            due: [NEVER; 4],
+            remaining: [0; 4],
         }
+    }
+}
+fn sync(r: &Registers, irq: &mut Interrupts, i: usize) {
+    let ch = PIT + 16 * i as u32;
+    if r.word(ch + 8) & 2 != 0 && r.word(ch + 12) & 1 != 0 {
+        irq.raise(VECTORS[i])
+    } else {
+        irq.clear(VECTORS[i])
     }
 }
 impl Timers {
     pub(crate) fn next(&self) -> u64 {
         *self.due.iter().min().unwrap()
     }
-    pub(crate) fn read(&self, r: &Registers, a: u32, now: u64, raw: u32) -> u32 {
-        if a == STM + 4 && r.word(STM) & 1 != 0 {
-            let divider = (r.word(STM) >> 8 & 255) + 1;
-            return raw.wrapping_add(((now - self.start) / u64::from(divider)) as u32);
+    pub(crate) fn read(&self, r: &Registers, a: u32, now: u64) -> u32 {
+        if a == CONTROL || a & 15 != 4 {
+            return r.word(a);
         }
-        if (PIT..PIT + 64).contains(&a) && a & 15 == 4 {
-            let deadline = self.due[((a - PIT) / 16) as usize];
-            if deadline == u64::MAX {
-                return 0;
+        let i = ((a - PIT) / 16) as usize;
+        let cycles = if self.due[i] == NEVER {
+            self.remaining[i]
+        } else {
+            self.due[i].saturating_sub(now)
+        };
+        cycles.saturating_sub(1) as u32
+    }
+    fn gate(&mut self, now: u64, disable: bool) {
+        // [MODEL PIT-01] Freeze outstanding intervals at module clock
+        // disable, then resume with the same number of source cycles.
+        for (due, left) in self.due.iter_mut().zip(&mut self.remaining) {
+            if disable && *due != NEVER {
+                *left = due.saturating_sub(now);
+                *due = NEVER;
+            } else if !disable && *left != 0 {
+                *due = now.saturating_add(*left);
+                *left = 0;
             }
-            return deadline.saturating_sub(now + 1) as u32;
         }
-        raw
     }
     pub(crate) fn write(
         &mut self,
@@ -39,41 +67,49 @@ impl Timers {
         irq: &mut Interrupts,
         a: u32,
         v: u32,
-        old: u32,
         now: u64,
     ) {
-        if a == STM || a == STM + 4 {
-            self.start = now
-        }
-        if a == PIT - 256 && v & 2 != 0 {
-            self.due.fill(u64::MAX)
-        }
-        if !(PIT..PIT + 64).contains(&a) {
+        if a == CONTROL {
+            if (r.word(CONTROL) ^ v) & DISABLE != 0 {
+                self.gate(now, v & DISABLE != 0)
+            }
+            r.put(CONTROL, v & 3);
             return;
         }
         let i = ((a - PIT) / 16) as usize;
         match a & 15 {
-            8 if v & 1 == 0 => self.due[i] = u64::MAX,
-            8 if old & 1 == 0 => self.due[i] = now + u64::from(r.word(a - 8)) + 1,
-            12 => {
-                r.set(a, Width::Word, old & !v);
-                if v & 1 != 0 {
-                    irq.clear(59 + i as u16)
+            0 => r.put(a, v),
+            4 => {} // CVAL is read-only.
+            8 => {
+                if v & 1 == 0 {
+                    self.due[i] = NEVER;
+                    self.remaining[i] = 0;
+                } else if r.word(a) & 1 == 0 {
+                    let period = u64::from(r.word(a - 8)) + 1;
+                    if r.word(CONTROL) & DISABLE != 0 {
+                        self.remaining[i] = period;
+                    } else {
+                        self.due[i] = now.saturating_add(period);
+                    }
                 }
+                r.put(a, v & 3);
+                sync(r, irq, i);
             }
-            _ => {}
+            12 => {
+                r.put(a, r.word(a) & !v);
+                sync(r, irq, i);
+            }
+            _ => unreachable!(),
         }
     }
     pub(crate) fn advance(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) {
         for (i, deadline) in self.due.iter_mut().enumerate() {
-            if *deadline <= now {
+            if *deadline != NEVER && *deadline <= now {
                 let a = PIT + 16 * i as u32;
                 let period = u64::from(r.word(a)) + 1;
-                *deadline += ((now - *deadline) / period + 1) * period;
+                *deadline = now.saturating_add(period - (now - *deadline) % period);
                 r.put(a + 12, 1);
-                if r.word(a + 8) & 2 != 0 {
-                    irq.raise(59 + i as u16)
-                }
+                sync(r, irq, i)
             }
         }
     }

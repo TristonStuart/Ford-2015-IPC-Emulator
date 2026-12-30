@@ -6,20 +6,24 @@ use mpc5606s::{Coverage, Peripherals};
 fn pit_priority_acknowledgement_and_deadline() {
     let mut m = Peripherals::new(Coverage::Strict);
     let pit = 0xc3ff0100;
+    m.write(0xfff48000, Word, 1, 0).unwrap();
+    m.write(0xfff48008, Word, 0, 0).unwrap();
     m.write(0xfff48040 + 59, Byte, 5, 0).unwrap();
+    m.write(0xc3ff0000, Word, 0, 0).unwrap();
     m.write(pit, Word, 9, 0).unwrap();
     m.write(pit + 8, Word, 3, 0).unwrap();
-    assert_eq!(m.deadline(), 10);
-    m.advance(9);
+    // At reset, ten 16 MHz system cycles take forty 64 MHz reference ticks.
+    assert_eq!(m.deadline(), 40);
+    m.advance(39);
     assert_eq!(m.interrupt(), None);
-    m.advance(10);
+    m.advance(40);
     assert_eq!(m.interrupt(), Some(59));
     assert_eq!(m.peek(pit + 12, Word), Some(1));
-    m.write(pit + 12, Word, 1, 10).unwrap();
+    m.write(pit + 12, Word, 1, 40).unwrap();
     assert_eq!(m.peek(pit + 12, Word), Some(0));
-    m.write(0xfff48018, Word, 0, 10).unwrap();
+    m.write(0xfff48018, Word, 0, 40).unwrap();
     assert_eq!(m.peek(0xfff48008, Word), Some(0));
-    assert_eq!(m.deadline(), 20);
+    assert_eq!(m.deadline(), 80);
 }
 #[test]
 fn normal_telemetry_obeys_guest_mailbox_and_payload_length() {
@@ -64,7 +68,37 @@ fn boundary_errors_are_returned_without_host_panics() {
     );
     assert_eq!(m.peek(0xc3ffffff, Word), None);
     assert_eq!(
-        m.read(0xc3fe0000, Word, 0).unwrap_err().kind,
+        m.read(0xc3fe0020, Word, 0).unwrap_err().kind,
         FaultKind::UnsupportedRegister
     );
+}
+
+#[test]
+fn pit_waits_for_the_module_clock_and_reasserts_uncleared_flags() {
+    let mut m = Peripherals::new(Coverage::Strict);
+    let pit = 0xc3ff0100;
+    let mcr = pit - 256;
+    m.write(0xfff48000, Word, 1, 0).unwrap();
+    m.write(0xfff48008, Word, 0, 0).unwrap();
+    m.write(0xfff48040 + 59, Byte, 5, 0).unwrap();
+    m.write(pit, Word, 9, 0).unwrap();
+    m.write(pit + 8, Word, 1, 0).unwrap();
+    assert_eq!(m.deadline(), u64::MAX);
+    m.advance(400);
+    assert_eq!(m.peek(pit + 12, Word), Some(0));
+    m.write(mcr, Word, 0, 400).unwrap();
+    assert_eq!(m.deadline(), 440);
+    m.write(mcr, Word, 2, 420).unwrap();
+    assert_eq!(m.read(pit + 4, Word, 600).unwrap(), 4);
+    m.write(mcr, Word, 0, 600).unwrap();
+    assert_eq!(m.deadline(), 620);
+    m.advance(620);
+    assert_eq!(m.interrupt(), None);
+    m.write(pit + 8, Word, 3, 620).unwrap();
+    for _ in 0..2 {
+        assert_eq!(m.interrupt(), Some(59));
+        m.write(0xfff48018, Word, 0, 620).unwrap();
+    }
+    m.write(pit + 12, Word, 1, 620).unwrap();
+    assert_eq!(m.interrupt(), None);
 }

@@ -22,16 +22,53 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | --- | --- |
 | [MODEL REG-01] | `mpc5606s/lib.rs`. Strict mode stops on an access outside the modeled register ranges. Compatibility mode records each fallback and uses a storage model. A known address range can still have incomplete field semantics. The CSV counts unmodeled addresses, not every approximate operation. |
 | [UNIMPLEMENTED CPU-01] | `e200/processor.rs`. Instructions outside the supported subset, undefined division and unhandled bus faults stop with an error. Guest exception delivery for these cases remains incomplete. Earlier writes in a multiple transfer may have occurred. |
-| [ASSUMPTION CLOCK-01] | `ipc_core/machine.rs` and `mpc5606s/lib.rs`. Fixed 64 MHz, four cycles per instruction. Mode transitions and lock responses complete without a calibrated delay. Virtual performance ratios depend on these assumptions. |
-| [ASSUMPTION RESET-01] | `ipc_core/fr33/memory_map.rs` and `mpc5606s/lib.rs`. Modeled resets retain 8 KiB of SRAM, restart peripherals and retain the external chip. The same provisional hardware status latch is used for each cause. The host separately reports the detected cause. Application-only mode restarts at the selected application entry. |
+
+### Clock and mode entry
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [ASSUMPTION CLOCK-01] | `ipc_core/machine.rs`. Each instruction costs four cycles of the selected system clock. The machine timeline uses 64 million reference ticks per second. No instruction-specific costs, pipeline or flash wait states. |
+| [ASSUMPTION CLOCK-02] | `mpc5606s/clocks.rs`. External crystal provisionally 4 MHz, estimated PLL acquisition 200 µs for both PLLs. The board frequency is inferred from a programmed ratio and the expected system rate. Override either parameter. Zero crystal frequency models an absent source. The CLI accepts experimental rates without validating silicon ratings. |
+| [MODEL CLOCK-03] | `mpc5606s/clocks.rs`. Nominal frequencies, ideal oscillator startup, selected divider and clock monitor register fields. No jitter, spread spectrum, monitor failure events, continuous lock tracking or complete electrical range checks. Reprogramming an active source may require a new mode request before the calculated rate changes. |
+| [MODEL CLOCK-04] | `mpc5606s/mode_entry.rs` and `clocks.rs`. Use one reference tick for the source switch. When selected, progressive switching counts 8, 16 and 32 raw PLL output periods at successive division stages. Discard fractional phase on frequency changes. Instructions crossing a change use their starting rate. A host trace can miss a short stage. |
+| [UNIMPLEMENTED MODE-01] | `mpc5606s/mode_entry.rs`. Start at DRUN, with no prior on-chip boot ROM or analog power sequence. Model reset, DRUN and RUN0–3. Enabled but unsupported mode requests such as sleep reach the register coverage handler. There is no successful low-power exit sequence. |
+| [MODEL MODE-02] | `mpc5606s/mode_entry.rs`. Mode entry latches configured run masks for status reads. Full peripheral gating and auxiliary clock routing remain incomplete. A peripheral may run while its mode status reports disabled. |
+
+### Reset, interrupts and timers
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [ASSUMPTION RESET-01] | `ipc_core/fr33/memory_map.rs`. Modeled resets retain 8 KiB of SRAM, restart peripherals and retain the external chip. Application-only mode restarts at the selected application entry. Exact retention domains remain unverified. |
+| [ASSUMPTION RESET-02] | `mpc5606s/reset.rs`. Use software reset status for the host reset button. Guest-visible functional and destructive causes have separate sticky flags for software, power-on and watchdog events. The host tracks the actual reason separately. Other reset sources remain open. |
 | [ASSUMPTION SWT-01] | `mpc5606s/watchdog.rs`. Shadow configuration is missing. Start with watchdog enable clear. Nominal 128 kHz and immediate synchronization are provisional. A firmware-configured timer can still expire. |
-| [UNIMPLEMENTED SWT-02] | `mpc5606s/watchdog.rs`. Interrupt-first mode and partial service writes stop as unsupported. Debug freeze and low-power mode transitions are missing. |
+| [UNIMPLEMENTED SWT-02] | `mpc5606s/watchdog.rs`. Partial writes stop as unsupported. Debug freeze and low-power interactions remain incomplete. An interrupt-first timeout is modeled separately from the following reset. |
+| [MODEL INTC-01] | `mpc5606s/interrupts.rs` and `e200/processor.rs`. Arbitrate by priority then lowest vector at instruction boundaries. Software vectors acknowledge on guest IACK read. DMA, display and CAN use pulses, which may miss retriggering of an uncleared condition. No exception latency or hardware stack overflow model. |
+| [MODEL PIT-01] | `mpc5606s/timers.rs`. Four periodic timers running on system clock edges, with a period of LDVAL + 1. Module disable freezes residual cycles. Trigger outputs, debugger freeze, and clock synchronization delays remain open. |
+| [MODEL STM-01] | `mpc5606s/stm.rs`. Compare on increment, including rollover. A target equal to the current count waits one wrap. Counter writes and changes to enable or prescale restart the prescaler. Debug freeze is stored only. |
+
+### Pins, wake and analog inputs
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [MODEL GPIO-01] | `mpc5606s/gpio.rs`. Shared 133-pad profile, common pin configuration mask, output-enable check and coherent individual, parallel and masked latches. Exact package, pad-specific mux rules, pull resistors and external electrical loading are unverified. |
+| [ASSUMPTION GPIO-02] | `mpc5606s/gpio.rs`. External edges update the input latch and eligible interrupt flags immediately. No filter delay or bounce model. |
+| [MODEL WK-01] | `mpc5606s/wakeup.rs`. Assume all 19 mapped external sources exist. Wake requests and interrupts have separate masks. Filter and pull configuration has no electrical effect. |
+| [UNIMPLEMENTED WK-02] | `mpc5606s/wakeup.rs`. NMI status and overrun can latch. NMI exception delivery, RTC and periodic internal wake sources and CPU sleep exit are pending. |
+| [MODEL ADC-01] | `mpc5606s/adc.rs`. Internal software-started one-shot and scan chains, data validity and overwrite handling. Combine conversion and end-of-chain requests on one line using channel and global masks. Power-down entry waits for a running chain. Exit delay and analog error flags remain open. |
+| [ASSUMPTION ADC-02] | `mpc5606s/adc.rs`. Sample ideal 10-bit inputs in ascending order at the end of the sample interval. Derive timing from the programmed sample and comparison fields and direct or half system rate. Round the sample point up to a system edge. No analog settling, noise, voltage offset correction or pin loading. |
+| [UNIMPLEMENTED ADC-03] | `mpc5606s/adc.rs`. Internal channels 32–41 and 43–48 only. Inactive configuration can be initialized. Enabling external, injected or hardware-triggered conversions, ADC DMA or threshold actions reaches the coverage handler. Invalid timing settings and unsupported writes also use that path. |
+
+### Storage, display and vehicle
+
+| Marker | Owner and consequence |
+| --- | --- |
+| [MODEL FLASH-01] | `mpc5606s/flash.rs`. Idle status and clearable error flags on two code flash arrays. No ECC generation, access latency or successful programming model. Flash commands reach the coverage handler. See MEM-02. |
 | [ASSUMPTION MEM-01] | `ipc_core/fr33/memory_map.rs`. Absent flash and a short DATA tail read erased. Cold RAM and graphics storage start at zero. These bytes are not measurements. |
 | [UNIMPLEMENTED MEM-02] | `ipc_core/fr33/memory_map.rs`. Flash region stores stop at the bus boundary. Erase/program controller effects and persistence are incomplete, so flash-update or interrupted-update outcomes cannot be validated. |
 | [MODEL QSPI-01] | `mpc5606s/lib.rs` and `ipc_core/fr33/mod.rs`. Fixed external flash identification value, immediate completion for the observed operation and direct mapped DATA reads. Serial bus timing and device variations are incomplete. |
 | [ASSUMPTION EEPROM-01] | `ipc_core/fr33/eeprom.rs`. A complete chip write or erase takes two modeled milliseconds. A controller reset does not remove power from the chip. Wear, power interruption and torn writes remain unmodeled. |
 | [MODEL INPUT-02] | `images/forscan.rs`. Only six option blocks come from As-Built. Other words are erased. This input cannot reproduce a real complete chip. |
-| [ASSUMPTION PIN-01] | `ipc_core/fr33/mod.rs`. Provisional idle pins, power sense and ADC readings including mid-level fuel senders. The same values apply regardless of EEPROM presence. |
+| [ASSUMPTION PIN-01] | `ipc_core/fr33/mod.rs`. Provisional idle pins, power sense and analog levels including mid-level fuel senders. GPIO 28 selects the assumed level on channel 37. These are external stimuli, independent of EEPROM presence. The guest must perform a conversion to obtain a reading. |
 | [MODEL DMA-02] | `ipc_core/fr33/mod.rs`. DMA is synchronous. It cannot reproduce all interleavings with CPU and peripheral activity. |
 | [ASSUMPTION LCD-01] | `mpc5606s/dcu.rs`. Two phases per nominal 60 Hz scan. The host samples the buffer before the next instruction. |
 | [MODEL LCD-03] | `display/compositor.rs`. Selected palettes, RGB and alpha modes only. 16 layers up to 1024 × 512. Unsupported or out-of-bounds layers are skipped and counted. Rare blends and rounding need verification. |

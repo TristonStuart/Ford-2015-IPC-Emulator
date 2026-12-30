@@ -1,5 +1,33 @@
 # Development log
 
+## 2026-12-29 · Strict PBL handoff and timed peripherals
+
+**Boot result.** Replayed the original reset path with the local PBL, AJ application, RH graphics and logical EEPROM. Internal data flash was absent. At `a28dfac`, strict coverage ended at the clock block after 15,463 instructions. It now reaches application main without a fallback. The next unsupported operation is an eMIOS0 write. The host stops there, before LCD initialization.
+
+| Strict observation | Instruction number (one-based) | PC |
+| --- | ---: | --- |
+| PBL main | 15,340 | `0x00004B90` |
+| Handoff routine | 413,418 | `0x00004902` |
+| Application entry | 413,444 | `0x0000DC00` |
+| Application main | 630,168 | `0x000921C6` |
+| Unsupported word write to `0xC3FA0000` | 635,695 | `0x000884A8` |
+
+**What changed**
+
+- Separated reference ticks from system cycles. Mode entry requires a complete matching control sequence, including for software reset. Added oscillator wait, PLL acquisition, progressive switching, reset flags and watchdog interrupt-first behavior. The 4 MHz crystal and 200 µs acquisition interval are provisional and configurable.
+- Added pin configuration and coherent GPIO latches, edge and wake masks, idle code flash status, interrupt nesting, PIT clock control and four STM compare channels. Corrected PIT channel 3 to vector 127. Vector 62 belongs to ADC0.
+- Moved parked analog defaults from a read-time shortcut to the board inputs. The ADC samples at its scheduled deadline, tracks busy and valid flags, and protects unread results. Its physical input levels still need independent measurements.
+- Added 25 synthetic tests for 59 total, including ordered events, invalid requests, rollover, missing-source behavior, passive observation, and firmware-independent stimulus timing. Existing reset tests now send both required control writes.
+
+**Recorded checks**
+
+- The PBL without an application completed 16 million strict instructions with no unknown register accesses, resets or LCD. Removing the external crystal on the full input set produced a 16 MHz startup wait for the one million instruction observation. Neither outcome establishes diagnostic availability or recovery behavior.
+- In compatibility mode, the first populated scan used 11,644 fallback accesses at 627 addresses, down from 20,600 at 923 addresses. It had 11 layers, 22,697 foreground pixels and no skipped layers. The guest made 715 external EEPROM reads and two writes. These were in-memory chip operations. Source files stayed unchanged.
+- The first menu, Gauge Detail, Track Apps and Driver Assist BMPs each matched the previous Rust build byte-for-byte. The first menu and MMIO counts also matched with clock and AJ tracing enabled. Pacing at 1× preserved the first menu. Separate AK/RJ VBF application-only runs using text and XML As-Built inputs produced identical frames matching the earlier Rust build.
+- See [validation](validate_accuracy.md#repeat-the-startup-checks), [timing](performance.md) and [implementation limits](restrictions.md). No physical cluster was used.
+
+**Next target.** The two [eMIOS blocks](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=71) account for 342 distinct fallback addresses and 6,794 accesses through the first populated scan. Model their counters, channel modes, pin routing and flags. Then recheck strict execution, remaining DMA registers and the difference between observed pin edges and firmware-visible status.
+
 ## 2026-12-29 · First Rust bench
 
 **Goal.** Execute the original FR33 reset path, isolate the CPU and inspect a real firmware frame without a GUI dependency. Development is local. The JavaScript checkout stays separate as a reference.

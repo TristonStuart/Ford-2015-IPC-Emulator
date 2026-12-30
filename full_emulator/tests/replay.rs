@@ -39,3 +39,20 @@ fn first_populated_frame_is_an_explicit_host_condition() {
     assert!(b.machine.scans() > 1);
     assert_eq!(b.first_lcd, Some(cycle));
 }
+
+#[test]
+fn millisecond_budgets_track_reference_time_with_or_without_clock_observation() {
+    let input = synthetic::pattern();
+    let build = || Bench::new(Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap());
+    let mut a = build();
+    let mut b = build();
+    b.observe_clock = Some(|_, state| assert_eq!(state.system_hz, 16_000_000));
+    a.run_ms(2).unwrap();
+    b.run_ms(1).unwrap();
+    assert_eq!(b.machine.retired(), 4000);
+    b.run_ms(1).unwrap();
+    assert_eq!(a.machine.cycles(), 128000);
+    assert_eq!(b.machine.cycles(), a.machine.cycles());
+    assert_eq!(a.machine.regs(), b.machine.regs());
+    assert_eq!(a.machine.retired(), b.machine.retired());
+}

@@ -65,6 +65,8 @@ fn guest_requested_reset_reenters_vector_and_preserves_only_standby_ram() {
     ops.extend(literal(4, 123));
     ops.extend([0x54830000, 0x54832000]);
     ops.extend(literal(3, 0xc3fdc000));
+    ops.extend(literal(4, 0x5af0));
+    ops.push(0x54830004);
     ops.extend(literal(4, 0xa50f));
     ops.push(0x54830004);
     let mut m = Machine::new(&program(&ops, 8), Boot::Reset, Coverage::Strict).unwrap();

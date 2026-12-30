@@ -1,15 +1,17 @@
 # Timing and performance
 
-One guest timeline advances independently of the host. The assumed clock is 64 MHz with a provisional four cycles per retired instruction. One modeled second therefore requires 16 million instructions. This assumption is not a measurement of a real IPC.
+The [timeline](architecture.md#two-time-units) runs at 64 million reference ticks per modeled second. CPU execution starts on the provisional 16 MHz internal source. At four system cycles per retired instruction the model requires 4 million instructions per second then 16 million once AJ reaches 64 MHz. These costs are estimates. Speed relative to modeled time alone cannot validate execution speed on the cluster.
 
-`full_emulator` reports wall time for the execution interval, including CPU, virtual modules, display composition and any pacing delay. File reads, checksum calculation, compilation, printing and writing output files are outside that interval. Use a release build. Debug speed is not representative.
+`full_emulator` reports wall time spent executing the CPU, virtual modules, display composition and any pacing delay. Input loading, compilation, printing the final report and writing files are outside that interval. Keep optional tracing off for throughput comparisons.
 
-| Local benchmark | Result |
-| --- | --- |
-| AJ/RH reset with full logical EEPROM to first populated screen | 3.097 modeled seconds, 0.860 wall seconds, 3.60× |
-| Same reset plus 10 seconds at 800 rpm, three runs | 4.149, 4.085, 4.087 wall seconds for 13.097 modeled seconds, about 3.19× |
-| First screen with requested 1× pacing | 3.099 wall seconds, 1.00×, identical BMP |
+| Apple Silicon, release build, compatibility | Modeled seconds | Wall seconds | Relative speed |
+| --- | ---: | ---: | ---: |
+| AJ/RH reset with logical EEPROM through first populated scan | 3.1153 | 0.8911 | 3.50× |
+| Same reset plus 10 s of idle, three runs | 13.1153 | 4.1849, 4.1484, 4.1430 | 3.13–3.17× |
+| First populated scan with requested 1× pacing | 3.1153 | 3.1167 | 1.00× |
 
-These are single-host observations on an Apple Silicon Mac in compatibility mode, rendering every scan, with no live UI or external adapter. They are not a comparison of complete implementations at equivalent hardware fidelity. The earlier JavaScript measurements involved a different scheduler and some different device models.
+All three idle runs produced the same final BMP. The paced and unpaced first screens matched exactly. The host composed every scan. No desktop GUI, physical adapter or live bus was involved. A single host and a partial board model limit how far these measurements generalize.
+
+The first Rust checkpoint (`a28dfac`) used fixed 64 MHz and immediate oscillator readiness. Its first screen took 3.097 modeled seconds, about 18 ms less than this checkpoint. Both builds produced identical first-screen BMPs.
 
 To repeat, use the reset example in [validation](validate_accuracy.md). Leave tracing off, then add `--idle-ms 10000`. To test pacing, use `--speed 1` or `--speed 2`. The pacer delays the host when ahead. A requested speed is a target. Events are never dropped to meet it. External real-time clients are outside this milestone.
