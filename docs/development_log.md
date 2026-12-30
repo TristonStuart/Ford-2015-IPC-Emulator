@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Integer exception flags and reversed transfers
+
+Moved integer operations into [alu.rs](../packages/e200/src/alu.rs). Implemented carrying and extended add/subtract families, overflow-enabled forms and sticky SO, CR0 recording order, `mcrxr`, and indexed byte-reversed data operations. Added a [processor guide](processor.md) for extension and regression checks.
+
+246 tests passed. Widened reference arithmetic covered 4,536 edge and flag combinations plus zero, minus-one, negation and sticky overflow cases. Reversed loads and stores covered all word offsets. AJ/RH first-screen, CAN, PWM and register reports agreed. Invalid division still stops at the host as documented under CPU-01.
+
 ## 2026-12-30 · VLE comparisons and branch control
 
 Replaced the special case for clearing or setting CR0.EQ with the eight condition-register logical operations. Added field moves, halfword compares, nonzero comparison result fields, all 16 conditional branch inputs, both decrement-and-branch conditions with link, all 32 integer-select bits, scaled carry and record forms, rotate and signed halfword update forms. The same branch predicate feeds execution and the instruction estimate.

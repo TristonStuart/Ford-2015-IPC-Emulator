@@ -176,6 +176,7 @@ mod tests {
             width: Width::Word,
             signed: false,
             update: false,
+            reverse: false,
         }
     }
     #[test]
@@ -265,6 +266,7 @@ mod tests {
                     left: Imm(x),
                     right: Imm(y),
                     record: false,
+                    overflow: false,
                 },
                 4,
             );

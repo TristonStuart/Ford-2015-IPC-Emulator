@@ -59,6 +59,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
+| Check instruction and exception coverage | [Processor package](docs/processor.md) |
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |
 | Trace display timing and layer selection | [Color LCD and scanout](docs/display.md) |
 | Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |

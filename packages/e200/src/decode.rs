@@ -12,7 +12,8 @@ use Operand::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Alu {
     Add,
-    AddZeroExtended,
+    AddExtended,
+    SubExtended,
     AddWithCarry,
     Sub,
     ReverseSub,
@@ -85,6 +86,7 @@ pub enum Instruction {
         left: Operand,
         right: Operand,
         record: bool,
+        overflow: bool,
     },
     Compare {
         field: u8,
@@ -112,6 +114,7 @@ pub enum Instruction {
         width: Width,
         signed: bool,
         update: bool,
+        reverse: bool,
     },
     Multiple {
         load: bool,
@@ -145,6 +148,7 @@ pub enum Instruction {
         left: u8,
         right: u8,
     },
+    MoveXer(u8),
     MoveField {
         dst: u8,
         src: u8,
@@ -168,6 +172,7 @@ fn arithmetic(op: Alu, dst: u8, left: Operand, right: Operand, record: bool) -> 
         left,
         right,
         record,
+        overflow: false,
     }
 }
 fn unsigned_load(dst: u8, value: u32) -> Instruction {
@@ -229,6 +234,7 @@ fn transfer(
         width,
         signed,
         update,
+        reverse: false,
     })
 }
 
@@ -337,6 +343,35 @@ fn mask(start: u32, end: u32) -> u32 {
     }
 }
 
+/// XO-form arithmetic has independent OE (signed overflow) and Rc
+/// (CR0 update) bits. Unary and extended forms require a zero RB field.
+fn xo(code: u32, dst: u8, left: u8, b: u8) -> Option<Instruction> {
+    let (op, right) = match code & 0x3fe {
+        0x010 => (SubFromWithCarry, Reg(b)),
+        0x014 => (AddWithCarry, Reg(b)),
+        0x050 => (ReverseSub, Reg(b)),
+        0x0d0 if b == 0 => (ReverseSub, Imm(0)),
+        0x110 => (SubExtended, Reg(b)),
+        0x114 => (AddExtended, Reg(b)),
+        0x190 if b == 0 => (SubExtended, Imm(0)),
+        0x194 if b == 0 => (AddExtended, Imm(0)),
+        0x1d0 if b == 0 => (SubExtended, Imm(u32::MAX)),
+        0x1d4 if b == 0 => (AddExtended, Imm(u32::MAX)),
+        0x1d6 => (Mul, Reg(b)),
+        0x214 => (Add, Reg(b)),
+        0x396 => (DivUnsigned, Reg(b)),
+        0x3d6 => (Div, Reg(b)),
+        _ => return None,
+    };
+    Some(Arithmetic {
+        op,
+        dst,
+        left: Reg(left),
+        right,
+        record: code & 1 != 0,
+        overflow: code & 0x400 != 0,
+    })
+}
 pub fn long(w: u32) -> Option<Instruction> {
     if !is_long((w >> 16) as u16) {
         return None;
@@ -450,20 +485,29 @@ pub fn long(w: u32) -> Option<Instruction> {
             rc,
         ),
         31 => {
+            if let Some(op) = xo(l, t, a, b) {
+                return Some(op);
+            }
             let tri = |op| arithmetic(op, t, Reg(a), Reg(b), rc);
             let logic = |op| arithmetic(op, a, Reg(t), Reg(b), rc);
             let unary = |op| arithmetic(op, a, Reg(t), Imm(0), rc);
             match l {
+                0x400 if t & 3 == 0 && a == 0 && b == 0 => MoveXer(t >> 2),
+                0x42c | 0x52c | 0x62c | 0x72c => Transfer {
+                    load: l & 0x100 == 0,
+                    reg: t,
+                    base: base(a),
+                    offset: Reg(b),
+                    width: if l & 0x200 == 0 { Word } else { Half },
+                    signed: false,
+                    update: false,
+                    reverse: true,
+                },
                 0x008 => TrapWord {
                     options: t,
                     left: a,
                     right: b,
                 },
-                0x214 | 0x215 => tri(Add),
-                0x50 | 0x51 => tri(ReverseSub),
-                0x3d6 | 0x3d7 => tri(Div),
-                0x396 | 0x397 => tri(DivUnsigned),
-                0x1d6 | 0x1d7 => tri(Mul),
                 0x96 | 0x97 => tri(MulHigh),
                 0x16 | 0x17 => tri(MulHighUnsigned),
                 0x38 | 0x39 => logic(And),
@@ -490,8 +534,6 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0x34 | 0x35 if b == 0 => unary(CountZeros),
                 0x734 | 0x735 if b == 0 => unary(ExtendHalf),
                 0x774 | 0x775 if b == 0 => unary(ExtendByte),
-                0x194 | 0x195 if b == 0 => arithmetic(AddZeroExtended, t, Reg(a), Imm(0), rc),
-                0xd0 | 0xd1 if b == 0 => arithmetic(ReverseSub, t, Reg(a), Imm(0), rc),
                 0xae | 0xee | 0x2ae | 0x2ee | 0x22e | 0x26e | 0x2e | 0x6e | 0x1ae | 0x1ee
                 | 0x32e | 0x36e | 0x12e | 0x16e => {
                     let signed = matches!(l, 0x2ae | 0x2ee);

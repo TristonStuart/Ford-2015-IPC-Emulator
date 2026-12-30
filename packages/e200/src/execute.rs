@@ -1,4 +1,4 @@
-use crate::decode::{Alu, Condition, Instruction, Operand, Special, Target};
+use crate::decode::{Condition, Instruction, Operand, Special, Target};
 use crate::{Access, Bus, BusFault, FaultKind, Processor, Registers, StepError, Width, transfer};
 use crate::{Exception, ExceptionEntry};
 
@@ -25,56 +25,6 @@ impl Registers {
             Special::Mcsr => &mut self.mcsr,
             Special::Ivpr => &mut self.ivpr,
         }
-    }
-    #[inline]
-    fn calculate(&mut self, op: Alu, x: u32, y: u32) -> Result<u32, StepError> {
-        use Alu::*;
-        Ok(match op {
-            Add => x.wrapping_add(y),
-            AddWithCarry => {
-                let (sum, carry) = x.overflowing_add(y);
-                self.set_carry(carry);
-                sum
-            }
-            AddZeroExtended => {
-                let (sum, carry) = x.overflowing_add(u32::from(self.xer & Self::CARRY != 0));
-                self.set_carry(carry);
-                sum
-            }
-            Sub => x.wrapping_sub(y),
-            ReverseSub => y.wrapping_sub(x),
-            SubFromWithCarry => {
-                self.set_carry(y >= x);
-                y.wrapping_sub(x)
-            }
-            Mul => x.wrapping_mul(y),
-            MulHigh => ((i64::from(x as i32) * i64::from(y as i32)) >> 32) as u32,
-            MulHighUnsigned => ((u64::from(x) * u64::from(y)) >> 32) as u32,
-            Div => (x as i32)
-                .checked_div(y as i32)
-                .ok_or(StepError::UndefinedDivision)? as u32,
-            DivUnsigned => x.checked_div(y).ok_or(StepError::UndefinedDivision)?,
-            And => x & y,
-            Or => x | y,
-            Xor => x ^ y,
-            AndNot => x & !y,
-            OrNot => x | !y,
-            Nor => !(x | y),
-            Nand => !(x & y),
-            Equivalent => !(x ^ y),
-            Shl => x.checked_shl(y & 63).unwrap_or(0),
-            Shr => x.checked_shr(y & 63).unwrap_or(0),
-            ShrSigned => {
-                let count = y & 63;
-                let lost = x & 1u32.checked_shl(count).unwrap_or(0).wrapping_sub(1) != 0;
-                self.set_carry((x as i32) < 0 && lost);
-                ((x as i32) >> count.min(31)) as u32
-            }
-            Rotate => x.rotate_left(y),
-            CountZeros => x.leading_zeros(),
-            ExtendByte => x as i8 as u32,
-            ExtendHalf => x as i16 as u32,
-        })
     }
 }
 
@@ -138,8 +88,9 @@ impl Processor {
                 left,
                 right,
                 record,
+                overflow,
             } => {
-                let v = r.calculate(op, r.operand(left), r.operand(right))?;
+                let v = r.calculate(op, r.operand(left), r.operand(right), overflow)?;
                 r.gpr[dst as usize] = v;
                 if record {
                     r.compare(0, (v as i32).cmp(&0))
@@ -203,13 +154,28 @@ impl Processor {
                 width,
                 signed,
                 update,
+                reverse,
             } => {
+                let convert = |value: u32| {
+                    if !reverse {
+                        value
+                    } else if width == Width::Word {
+                        value.swap_bytes()
+                    } else {
+                        u32::from((value as u16).swap_bytes())
+                    }
+                };
                 let address = r.operand(base).wrapping_add(r.operand(offset));
                 if load {
-                    let v = transfer::read(bus, address, width)?;
+                    let v = convert(transfer::read(bus, address, width)?);
                     r.gpr[reg as usize] = if signed { v as i16 as u32 } else { v };
                 } else {
-                    transfer::write(bus, address, width, r.gpr[reg as usize] & width.mask())?
+                    transfer::write(
+                        bus,
+                        address,
+                        width,
+                        convert(r.gpr[reg as usize] & width.mask()),
+                    )?
                 }
                 if update && let Operand::Reg(i) = base {
                     r.gpr[i as usize] = address
@@ -284,8 +250,13 @@ impl Processor {
             } => {
                 let x = u32::from(r.flag(left));
                 let y = u32::from(r.flag(right));
-                let bit = r.calculate(op, x, y)? & 1;
+                let bit = r.calculate(op, x, y, false)? & 1;
                 r.cr = (r.cr & !(1 << (31 - dst))) | bit << (31 - dst);
+            }
+            MoveXer(dst) => {
+                let shift = 28 - 4 * dst;
+                r.cr = (r.cr & !(15 << shift)) | ((r.xer >> 28) << shift);
+                r.xer &= 0x0fffffff;
             }
             MoveField { dst, src } => {
                 let field = (r.cr >> (28 - 4 * src)) & 15;

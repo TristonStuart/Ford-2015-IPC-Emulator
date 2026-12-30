@@ -22,6 +22,15 @@ impl Registers {
     pub const PROBLEM_STATE: u32 = 0x4000;
     pub const MACHINE_CHECK_ENABLE: u32 = 0x1000;
     pub const CARRY: u32 = 1 << 29;
+    pub const OVERFLOW: u32 = 1 << 30;
+    pub const SUMMARY_OVERFLOW: u32 = 1 << 31;
+    pub(crate) fn record_overflow(&mut self, set: bool) {
+        if set {
+            self.xer |= Self::OVERFLOW | Self::SUMMARY_OVERFLOW
+        } else {
+            self.xer &= !Self::OVERFLOW
+        }
+    }
     pub fn flag(&self, bit: u8) -> bool {
         self.cr & (0x8000_0000 >> bit) != 0
     }
