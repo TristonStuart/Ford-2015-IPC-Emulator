@@ -118,6 +118,23 @@ func startTest(_ app: App) {
                 }
                 print("PASS CAN ACK loss, reconnect and replay")
             }
+            let logical = try pipe.exchange(["chip logical", "run 0"])
+            let physical = try pipe.exchange(["chip physical", "run 0"])
+            guard let a = logical.chip, let b = physical.chip, a.count == 2048, b.count == 2048,
+                  zip(a, b).allSatisfy({ $0 ^ $1 == 255 }), logical["tick"] == physical["tick"] else {
+                throw LinkError.issue("Chip snapshots disagree")
+            }
+            if profile.boot == .pattern {
+                let file = dir.appendingPathComponent("synthetic-logical.bin")
+                let copy = ChipCopy(format: .logical, destination: file)
+                try copy.save(logical)
+                var protected = false
+                do { try copy.save(logical) } catch { protected = true }
+                guard protected, try Data(contentsOf: file) == a else {
+                    throw LinkError.issue("Snapshot was overwritten")
+                }
+            }
+            print("PASS chip polarity and snapshot timing")
             let boundary = try pipe.exchange(["history 48", "break scan", "run 60"])
             let one = try pipe.exchange(["step 1"])
             guard boundary.fields["stopped"] == "scan", boundary.fields["recent"] != nil,

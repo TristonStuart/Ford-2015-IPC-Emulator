@@ -1,0 +1,50 @@
+# Virtual Microwire EEPROM
+
+The [chip model](../packages/ipc_core/src/fr33/eeprom.rs) contains 1,024 sixteen-bit words, in physical polarity. The [board](../packages/ipc_core/src/fr33/mod.rs) connects select, clock, data-in and data-out to the assumed SIUL pins. Firmware clocks commands onto these pins. Loading a file initializes the chip only. There is no patch to application memory.
+
+## Save and reuse a run
+
+On the Mac, start a session, then choose **File → Save Virtual EEPROM (Logical)** or **File → Save Virtual EEPROM (Physical)**. Choose a new destination. To reproduce a specific point, pause the machine or [arm a stop](debugger.md) before saving. Select the corresponding polarity when reloading in Firmware Profile. The saved file can contain personal vehicle data.
+
+From the CLI, give output files new names. These commands use the provisional [Unused slots](board_profiles.md) profile.
+
+```sh
+cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical original.bin --assume-unused-writes --until-screen --eeprom-report activity.csv --save-logical after.bin --save-physical chip.bin
+
+cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-physical chip.bin --assume-unused-writes --until-screen
+```
+
+Both snapshots contain exactly 2,048 bytes. Logical polarity complements each physical byte once. The chip copy excludes uncommitted changes and preserves the last completed words. It contains no command shifter, pending write, processor, RAM or peripheral state. Use a live checkpoint to continue a partially completed operation. The emulator never writes back to an input automatically. The output writer creates files exclusively.
+
+The local session can return a copy explicitly using `chip logical` or `chip physical` followed by `run 0`. A file path is never sent to the core. See [packet framing](session.md). Only the simulated chip is available through this mechanism.
+
+## Observe pin-level activity
+
+`--eeprom-report` enables an ordered CSV. Each row has a reference tick, operation, phase, word index when applicable and changed word count. A read records the word load, including a sequential load after wrapping at the end of the chip. Values are omitted. The index is zero-based in words. The changed count is meaningful at commit.
+
+| Phase | Meaning |
+| --- | --- |
+| Read | A word entered the outgoing shift register. |
+| Latch | The write-enable latch changed or was set again. |
+| Disabled | The host observed a complete write or erase command while writes were disabled. |
+| Start | Chip select fell after a complete, enabled write or erase. |
+| Commit | The assumed internal cycle elapsed. The operation count increases even if no stored word changed. |
+
+For library use, enable `machine.trace_eeprom(true)`. Read `machine.board().eeprom().transactions()` or use `machine.drain_eeprom()` periodically to limit retained history. An untraced run stores no event log. `Eeprom::snapshot` is a passive copy of committed contents. `Eeprom::busy_until` reports the current deadline. The trace and observation controls never change pin state.
+
+## Timing experiment
+
+EEPROM-01 assumes a two-millisecond write or erase cycle. Use `--eeprom-cycle-us N` to vary it. Zero completes on deselection. One duration applies to single-word and whole-array operations. An already scheduled operation retains its original deadline. A controller reset leaves chip power applied. A complete machine restart reads the selected input again. This does not model wear, torn writes or removal of chip power.
+
+The AJ/RH run with the supplied logical image and Unused slots reached the same first menu at each setting below. All four made 715 reads.
+
+| Cycle | Completed writes | Busy at capture | Changed words from input |
+| ---: | ---: | --- | ---: |
+| 0 µs | 3 | No | 1 |
+| 2,000 µs | 3 | No | 1 |
+| 5,000 µs | 2 | Yes | 0 |
+| 10,000 µs | 2 | Yes | 0 |
+
+At 2,000 µs the first two writes repeated existing values. The third started at tick 199,908,812 and completed at 200,036,812. Loading the resulting physical snapshot in a new machine produced the same first BMP. This does not measure the real chip's timing or validate the semantics of individual stored values.
+
+See the [synthetic pin tests](../packages/ipc_core/tests/eeprom.rs) for enable, disable, wrapping reads, pending work, full-array operations and snapshot behavior.

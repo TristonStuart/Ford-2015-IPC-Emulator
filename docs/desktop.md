@@ -36,6 +36,8 @@ The [virtual FT adapter](adapter.md) is available through **Open serial** in the
 
 The CAN selector also chooses the wire for **peer ACK**. Clear the checkbox to withhold acknowledgement from the cluster’s transmissions. The transmit error counter (TEC), missed attempts and receive FIFO losses are shown beside it. Select the checkbox again to let transmissions complete. A [repeatable peer-loss test](can.md#test-a-missing-acknowledgement) explains what this changes.
 
+**File → Save Virtual EEPROM** creates a [local chip copy](eeprom.md) in either polarity. Only completed changes are saved. The desktop requires a new filename. Do not publish files containing personal vehicle data.
+
 A checkpoint captures the guest RAM, CPU, timers, chip including pending work, wire queues, vehicle, wheel and display. Restore pauses at the saved position. It clears the monitor history and releases a physical key held while restoring. It cannot rewind external processes. Only the current session holds a checkpoint.
 
 ## Source layout

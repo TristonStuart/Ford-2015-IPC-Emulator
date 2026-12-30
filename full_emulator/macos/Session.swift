@@ -104,6 +104,7 @@ struct Reading {
     var image: CGImage?
     var traffic: [String] = []
     var serial = Data()
+    var chip: Data?
     subscript(_ name: String) -> Int { Int(fields[name] ?? "") ?? 0 }
     var ms: Double { Double(self["tick"]) / 64000 }
     func hex(_ name: String) -> String { String(format: "%08X", self[name]) }
@@ -215,6 +216,12 @@ final class Session: @unchecked Sendable {
                 throw LinkError.issue("Could not display this framebuffer.")
             }
             last = frame
+        }
+        if result.fields["chipBytes"] != nil {
+            guard result["chipBytes"] == 2048 else {
+                throw LinkError.issue("Invalid virtual EEPROM length.")
+            }
+            result.chip = try readBytes(2048)
         }
         result.image = last
         return result

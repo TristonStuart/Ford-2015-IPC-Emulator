@@ -16,6 +16,10 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --as-built FILE          12 IPC As-Built rows from a .abt or .ab file
   --eeprom-logical FILE    Firmware-facing words (complemented once)
   --eeprom-physical FILE   Bytes in physical chip order
+  --eeprom-cycle-us N      Word and array write or erase time (default 2000)
+  --eeprom-report PATH     Record Microwire command timing and commit counts
+  --save-logical PATH      Save committed virtual EEPROM in logical polarity
+  --save-physical PATH     Save committed virtual EEPROM in chip polarity
   --dflash FILE            64 KiB internal data flash
   --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
   --compat                 Log unknown MMIO and keep running through transfer errors
@@ -49,6 +53,9 @@ fn run() -> Result<(), String> {
     let mut images = ImageSet::default();
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
+    let mut cycle = None;
+    let mut chip_log = None;
+    let mut chip_outputs = Vec::new();
     let mut session = false;
     let mut target = None;
     let mut history = 0;
@@ -169,6 +176,27 @@ fn run() -> Result<(), String> {
                 can_log = Some(PathBuf::from(value()?));
                 continue;
             }
+            "--eeprom-cycle-us" => {
+                cycle = Some(
+                    number()?
+                        .parse::<u32>()
+                        .map_err(|_| "expected an EEPROM cycle in microseconds")?,
+                );
+                continue;
+            }
+            "--eeprom-report" => {
+                chip_log = Some(PathBuf::from(value()?));
+                continue;
+            }
+            "--save-logical" | "--save-physical" => {
+                let fmt = if flag == "--save-logical" {
+                    Encoding::Logical
+                } else {
+                    Encoding::Physical
+                };
+                chip_outputs.push((fmt, PathBuf::from(value()?)));
+                continue;
+            }
             "--break" => {
                 if target.is_some() {
                     return Err("specify one stop condition".into());
@@ -263,6 +291,18 @@ fn run() -> Result<(), String> {
     if session && history > full_emulator::session::HISTORY_LIMIT {
         return Err("session history supports up to 4096 instruction positions".into());
     }
+    if session && (!chip_outputs.is_empty() || chip_log.is_some()) {
+        return Err(
+            "use the chip command for a session snapshot. File reports are standalone options"
+                .into(),
+        );
+    }
+    if let Some(us) = cycle {
+        bench.machine.set_eeprom_cycle_us(us)
+    }
+    if chip_log.is_some() {
+        bench.machine.trace_eeprom(true)
+    }
     bench.debug.arm(target);
     bench.debug.set_depth(history);
     for (index, address) in peers {
@@ -355,6 +395,23 @@ fn run() -> Result<(), String> {
         modeled / wall,
         bench.machine.retired() as f64 / 1e6 / wall
     );
+    if let Some(us) = cycle {
+        println!("EEPROM [EEPROM-01] Assumed write and erase cycle {us} µs")
+    }
+    if let Some(path) = chip_log {
+        output::eeprom_report(&bench, &path).map_err(|e| format!("EEPROM timing report: {e}"))?;
+    }
+    for (format, path) in chip_outputs {
+        output::save_chip(&bench, format, &path)
+            .map_err(|e| format!("virtual EEPROM snapshot: {e}"))?;
+        println!(
+            "EEPROM Saved committed {format:?} words at tick {}",
+            bench.machine.cycles()
+        );
+        if let Some(end) = bench.machine.board().eeprom().busy_until() {
+            println!("EEPROM Pending operation due at tick {end} is absent from the saved copy");
+        }
+    }
     if let Some(path) = can_log {
         output::can(&bench, &path).map_err(|e| format!("CAN report: {e}"))?
     }

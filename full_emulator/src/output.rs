@@ -361,3 +361,41 @@ pub fn debug(bench: &Bench) {
         println!();
     }
 }
+
+/// Write a new local artifact. Never reopen an existing path for a
+/// snapshot, even if it is a different spelling of an input path.
+pub fn save_chip(bench: &Bench, format: images::Encoding, path: &Path) -> io::Result<()> {
+    let mut options = File::options();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let data = bench.machine.board().eeprom().snapshot(format);
+    let mut output = options.open(path)?;
+    output.write_all(&data)?;
+    output.sync_all()
+}
+pub fn eeprom_report(bench: &Bench, path: &Path) -> io::Result<()> {
+    let mut out = BufWriter::new(File::create_new(path)?);
+    writeln!(out, "tick,operation,phase,word_index,changed_words")?;
+    for event in bench
+        .machine
+        .board()
+        .eeprom()
+        .transactions()
+        .unwrap_or_default()
+    {
+        write!(
+            out,
+            "{},{:?},{:?},",
+            event.tick, event.operation, event.phase
+        )?;
+        if let Some(n) = event.word {
+            write!(out, "{n}")?
+        }
+        writeln!(out, ",{}", event.changed)?;
+    }
+    out.flush()
+}

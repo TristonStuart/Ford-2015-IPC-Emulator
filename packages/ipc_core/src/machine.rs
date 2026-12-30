@@ -119,6 +119,15 @@ impl Machine {
         self.board.mcu.enqueue(bus, source, f, self.board.now);
         self.board.schedule();
     }
+    pub fn set_eeprom_cycle_us(&mut self, us: u32) {
+        self.board.chip.set_cycle_us(us)
+    }
+    pub fn trace_eeprom(&mut self, on: bool) {
+        self.board.chip.set_tracing(on)
+    }
+    pub fn drain_eeprom(&mut self) -> impl Iterator<Item = crate::fr33::eeprom::Transaction> + '_ {
+        self.board.chip.drain_transactions()
+    }
     pub fn set_peer_ack(&mut self, bus: can::Channel, present: bool) {
         self.board.mcu.set_peer_ack(bus, present)
     }

@@ -72,6 +72,7 @@ final class Workbench: ObservableObject {
     @Published var key = ""
     let log = MonitorLog()
     private let serial = VirtualSerial()
+    private var chipCopy: ChipCopy?
     private var serialEpoch = 0
     @Published var serialPath = ""
     @Published var serialDetail = ""
@@ -153,6 +154,7 @@ final class Workbench: ObservableObject {
         busy = false
         connected = false
         checkpoint = nil
+        chipCopy = nil
         reading = Reading()
         inputs.power = .off
         paused = false
@@ -284,6 +286,18 @@ final class Workbench: ObservableObject {
     func send(bus: Int, format: String, id: String, data: String) {
         if connected { pending.append("send \(bus) \(format) \(id) \(data)") }
     }
+    func saveChip(_ format: ChipEncoding) {
+        guard connected, chipCopy == nil else {
+            NSSound.beep()
+            return
+        }
+        let token = generation
+        guard let request = ChipCopy.choose(format, tick: reading["tick"]),
+              connected, token == generation else { return }
+        chipCopy = request
+        pending.append(format.command)
+        poll()
+    }
     func exportLCD() {
         guard let image = reading.image else { return }
         let panel = NSSavePanel()
@@ -338,6 +352,20 @@ final class Workbench: ObservableObject {
                 switch response {
                 case .success(let frame):
                     if self.waitingForFiles { self.waitingForFiles = false }
+                    if frame.chip != nil, let copy = self.chipCopy {
+                        self.chipCopy = nil
+                        do {
+                            try copy.save(frame)
+                            if frame["chipDue"] != 0 {
+                                let note = NSAlert()
+                                note.messageText = "Saved committed EEPROM words"
+                                note.informativeText = "An internal write or erase was still in progress. Its result is absent from this copy."
+                                note.runModal()
+                            }
+                        } catch {
+                            self.fault = error.localizedDescription
+                        }
+                    }
                     self.serial.enqueue(frame.serial, session: client)
                     self.log.append(frame.traffic)
                     let time = ProcessInfo.processInfo.systemUptime

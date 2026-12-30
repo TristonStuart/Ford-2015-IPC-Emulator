@@ -13,6 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
+| `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
 | `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
 | `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
 | `save`, `restore` | Replace or restore one in-memory checkpoint. Explicit restore resends the LCD. |
@@ -22,17 +23,20 @@ Signal units are integers. `speed` is hundredths of km/h, `rpm` is revolutions p
 
 Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switches are `ignition belt hood driver passenger parking high fog brake parkbrake pedal airbag absfault slip stability mil readiness charging`. The sender implementation lives in [vehicle](../packages/vehicle/src/lib.rs).
 
-When `armed` is present its value names the pending condition. When `stopped` is present execution returned early. A positive run or step resumes. A zero-length query leaves the stop in place. A manual host reset clears an old hit and preserves a pending condition. CPU fields include `r0` through `r31`, `ctr`, `cr`, `xer`, `ivpr`, `srr0`, `srr1`, `csrr0`, `csrr1`, `dear`, `esr` and `mcsr` as decimal values. When available the last exception is reported as `exception`, `exceptionPC`, `exceptionAddress` and `exceptionVector`. `history` is the depth. `recent` contains comma-separated `HEXPC@tick@retired` samples, oldest first. A failed instruction attempt can leave the retirement count unchanged.
-
-For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).
-
-The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.
-
 ## Reading a packet
 
 1. Read four bytes as a big-endian unsigned length N. Read exactly N bytes of UTF-8 metadata.
 2. The first line starts with `IPC1`. Each subsequent space-separated field on that line is `key=value`. Treat unknown fields as optional. Further lines are CAN records or an error line starting with `!`.
 3. Read exactly `pixels` bytes after the header. When present they are row-major RGBA8, top left first. If `pixels` is zero with nonzero dimensions, keep your previous frame. If dimensions are zero clear it. Never infer that a blank display implies an execution failure.
+4. Only after a chip request, read exactly `chipBytes` additional bytes after the pixels. The only supported length is 2048. `chipFormat` is `Logical` or `Physical`. This optional payload appears once and is never replayed by a checkpoint.
+
+`chipDue` is the write or erase deadline in reference ticks, or zero if idle. `chipCycleUs` gives the timing assumption in microseconds. A snapshot contains only committed contents. See [EEPROM timing](eeprom.md).
+
+When `armed` is present its value names the pending condition. When `stopped` is present execution returned early. A positive run or step resumes. A zero-length query leaves the stop in place. A manual host reset clears an old hit and preserves a pending condition. CPU fields include `r0` through `r31`, `ctr`, `cr`, `xer`, `ivpr`, `srr0`, `srr1`, `csrr0`, `csrr1`, `dear`, `esr` and `mcsr` as decimal values. When available the last exception is reported as `exception`, `exceptionPC`, `exceptionAddress` and `exceptionVector`. `history` is the depth. `recent` contains comma-separated `HEXPC@tick@retired` samples, oldest first. A failed instruction attempt can leave the retirement count unchanged.
+
+For each wire N (0 or 1), `ackN` is the current peer setting. `ackErrN` counts actual missed acknowledgements, `tecN` is the current transmit error counter and `lostN` counts FIFO overflows. These fields are passive. See [missing acknowledgements](can.md#test-a-missing-acknowledgement).
+
+The `scans` counter advances on DMA completion. `panelMilliHz` is the modeled [scan frequency](display.md) in millihertz rounded for presentation, or zero without a running raster. It is independent of host redraw rate.
 
 The header carries reference ticks, retirements, PC, MSR, link, stack, clocks, exception and reset counters, two bus summaries, signal and chip state. Motor indices 0–3 are speed, fuel, temperature and tach. `m0` is mechanical displacement in phase units, `a0` and `b0` are signed winding duties, and `u0` counts applied vectors. Lamp bits follow [the board pin list](../packages/ipc_core/src/fr33/outputs.rs). CAN rows contain end tick, channel, sender, hex ID, format, DLC, data, result and mailbox (−1 if none). Packets drain the observer log. Use short slices for interactive sessions to bound host memory and latency.
 

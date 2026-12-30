@@ -50,7 +50,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Build a custom GUI or automate experiments | [Session protocol](docs/session.md) |
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
-| Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) |
+| Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |

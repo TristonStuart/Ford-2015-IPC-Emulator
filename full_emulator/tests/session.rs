@@ -148,3 +148,39 @@ fn a_session_rejects_oversize_history_and_invalid_breakpoints() {
         assert!(session::serve(make(&synthetic::pattern()), input.as_bytes(), Vec::new()).is_err());
     }
 }
+
+#[test]
+fn explicit_chip_copy_is_one_reply_in_selected_polarity_and_restore_never_repeats_it() {
+    let mut input = synthetic::pattern();
+    let mut bytes = [0u8; images::CHIP_SIZE];
+    bytes[..4].copy_from_slice(&[0x12, 0x34, 0x56, 0x78]);
+    input.put(Slot::Eeprom(Encoding::Logical), &bytes).unwrap();
+    let mut out = Vec::new();
+    let script = b"chip logical\nsave\nrun 20\nrestore\nrun 0\nchip physical\nrun 0\nquit\n";
+    session::serve(make(&input), script.as_slice(), &mut out).unwrap();
+    let mut rest = out.as_slice();
+    for encoding in ["Logical", "", "Physical"] {
+        let n = u32::from_be_bytes(rest[..4].try_into().unwrap()) as usize;
+        let header = std::str::from_utf8(&rest[4..4 + n]).unwrap();
+        let len = header
+            .split_whitespace()
+            .find_map(|s| s.strip_prefix("pixels="))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        rest = &rest[4 + n + len..];
+        if encoding.is_empty() {
+            assert!(!header.contains("chipBytes="));
+            continue;
+        }
+        assert!(header.contains(&format!("chipBytes=2048 chipFormat={encoding}")));
+        let expected = if encoding == "Logical" {
+            bytes
+        } else {
+            bytes.map(|v| !v)
+        };
+        assert_eq!(rest[..2048], expected);
+        rest = &rest[2048..];
+    }
+    assert!(rest.is_empty());
+}

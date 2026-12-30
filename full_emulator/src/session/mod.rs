@@ -44,6 +44,9 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
     };
     let mut saved = None;
     let mut last_scan = None;
+    // Export requests belong to the host. Restoring a guest checkpoint
+    // cannot replay an earlier file request.
+    let mut chip_request = None;
     for line in reader.lines() {
         let line = line.map_err(|e| e.to_string())?;
         let parts: Vec<_> = line.split_ascii_whitespace().collect();
@@ -62,6 +65,16 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
                 last_scan = None;
             }
             ["lcd"] => last_scan = None,
+            ["chip", polarity] => {
+                if chip_request.is_some() {
+                    return Err("one chip request per reply".into());
+                }
+                chip_request = Some(match *polarity {
+                    "physical" => images::Encoding::Physical,
+                    "logical" => images::Encoding::Logical,
+                    _ => return Err("expected chip physical or chip logical".into()),
+                });
+            }
             ["ft", "open"] => {
                 runtime.bench.adapter = Some(Box::default());
                 runtime.bench.rate_rejections = 0;
@@ -81,7 +94,12 @@ pub fn serve(mut bench: Bench, reader: impl BufRead, mut writer: impl Write) -> 
             _ => {
                 if runtime.command(&parts)? {
                     runtime
-                        .packet(&mut writer, &mut last_scan, saved.is_some())
+                        .packet(
+                            &mut writer,
+                            &mut last_scan,
+                            saved.is_some(),
+                            chip_request.take(),
+                        )
                         .map_err(|e| e.to_string())?;
                 }
             }

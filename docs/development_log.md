@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Committed virtual EEPROM state
+
+Added [pin-level transaction reports, selectable cycle time and saved chip copies](eeprom.md). The guest sees the same virtual Microwire chip. The desktop and CLI save either polarity to new files. Tracing records operations, deadlines and counts without word values. A saved file cannot advance a pending operation, and resetting the CPU leaves the external chip powered.
+
+187 Rust tests passed. Tested disabled writes, enable, pending snapshots, write-all, erase-all, wraparound, immediate timing and transport framing. The local 2 ms run matched the previous first BMP, CAN and PWM exports. Both polarities agreed at 0, 2, 5 and 10 ms. The 2 ms physical snapshot booted to the same menu as the original logical input. The Mac window tests verified timing, polarity and refusal to overwrite an existing synthetic output. Physical cycle time and power interruption behavior remain unknown.
+
 ## 2026-12-30 · Fresh Mac build
 
 An empty build directory exposed a dependency on the macOS icon converter. It rejected the generated icon set in a restricted session and accepted the same files in an ordinary process. The builder now calls ImageIO directly to create and reopen all ten standard and Retina representations. A new Mac build from source with an empty Cargo home passed in the same restricted session, including the signature check and synthetic run. No package download or GUI launch was needed.

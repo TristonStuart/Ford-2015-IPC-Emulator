@@ -7,6 +7,7 @@ impl Runtime {
         w: &mut impl Write,
         last_scan: &mut Option<u64>,
         saved: bool,
+        chip_request: Option<images::Encoding>,
     ) -> io::Result<()> {
         let m = &self.bench.machine;
         let board = m.board();
@@ -50,6 +51,20 @@ impl Runtime {
             pixels.len(),
             u8::from(saved)
         )?;
+        let eeprom = board.eeprom();
+        write!(
+            header,
+            " chipDue={} chipCycleUs={}",
+            eeprom.busy_until().unwrap_or(0),
+            eeprom.cycle_us()
+        )?;
+        if let Some(format) = chip_request {
+            write!(
+                header,
+                " chipBytes={} chipFormat={format:?}",
+                images::CHIP_SIZE
+            )?;
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?
@@ -219,6 +234,9 @@ impl Runtime {
         w.write_all(&len.to_be_bytes())?;
         w.write_all(&header)?;
         w.write_all(pixels)?;
+        if let Some(format) = chip_request {
+            w.write_all(&eeprom.snapshot(format))?;
+        }
         w.flush()
     }
 }
