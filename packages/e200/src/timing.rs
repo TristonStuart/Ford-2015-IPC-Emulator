@@ -36,6 +36,7 @@ impl Registers {
             Condition::Always => true,
             Condition::Flag { bit, set } => self.flag(bit) == set,
             Condition::NonzeroCounter => self.ctr.wrapping_sub(1) != 0,
+            Condition::ZeroCounter => self.ctr == 1,
         }
     }
 }

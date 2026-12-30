@@ -31,6 +31,11 @@ impl Registers {
         use Alu::*;
         Ok(match op {
             Add => x.wrapping_add(y),
+            AddWithCarry => {
+                let (sum, carry) = x.overflowing_add(y);
+                self.set_carry(carry);
+                sum
+            }
             AddZeroExtended => {
                 let (sum, carry) = x.overflowing_add(u32::from(self.xer & Self::CARRY != 0));
                 self.set_carry(carry);
@@ -55,6 +60,8 @@ impl Registers {
             AndNot => x & !y,
             OrNot => x | !y,
             Nor => !(x | y),
+            Nand => !(x & y),
+            Equivalent => !(x ^ y),
             Shl => x.checked_shl(y & 63).unwrap_or(0),
             Shr => x.checked_shr(y & 63).unwrap_or(0),
             ShrSigned => {
@@ -143,17 +150,17 @@ impl Processor {
                 left,
                 right,
                 signed,
+                half,
             } => {
                 let x = r.gpr[left as usize];
                 let y = r.operand(right);
-                r.compare(
-                    field,
-                    if signed {
-                        (x as i32).cmp(&(y as i32))
-                    } else {
-                        x.cmp(&y)
-                    },
-                );
+                let order = match (half, signed) {
+                    (true, true) => (x as i16).cmp(&(y as i16)),
+                    (true, false) => (x as u16).cmp(&(y as u16)),
+                    (false, true) => (x as i32).cmp(&(y as i32)),
+                    (false, false) => x.cmp(&y),
+                };
+                r.compare(field, order)
             }
             Test { src, mask } => r.compare(0, (r.gpr[src as usize] & mask).cmp(&0)),
             Branch {
@@ -162,7 +169,10 @@ impl Processor {
                 link,
             } => {
                 let take = r.branch_taken(condition);
-                if condition == Condition::NonzeroCounter {
+                if matches!(
+                    condition,
+                    Condition::NonzeroCounter | Condition::ZeroCounter
+                ) {
                     r.ctr = r.ctr.wrapping_sub(1)
                 }
                 let dest = match target {
@@ -266,7 +276,22 @@ impl Processor {
                     }
                 }
             }
-            SetEq(yes) => r.cr = (r.cr & !0x20000000) | if yes { 0x20000000 } else { 0 },
+            ConditionBit {
+                op,
+                dst,
+                left,
+                right,
+            } => {
+                let x = u32::from(r.flag(left));
+                let y = u32::from(r.flag(right));
+                let bit = r.calculate(op, x, y)? & 1;
+                r.cr = (r.cr & !(1 << (31 - dst))) | bit << (31 - dst);
+            }
+            MoveField { dst, src } => {
+                let field = (r.cr >> (28 - 4 * src)) & 15;
+                let shift = 28 - 4 * dst;
+                r.cr = (r.cr & !(15 << shift)) | field << shift;
+            }
         }
         r.pc = next;
         Ok(None)

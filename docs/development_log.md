@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · VLE comparisons and branch control
+
+Replaced the special case for clearing or setting CR0.EQ with the eight condition-register logical operations. Added field moves, halfword compares, nonzero comparison result fields, all 16 conditional branch inputs, both decrement-and-branch conditions with link, all 32 integer-select bits, scaled carry and record forms, rotate and signed halfword update forms. The same branch predicate feeds execution and the instruction estimate.
+
+242 tests passed. [Condition tests](../packages/e200/tests/conditions.rs) sweep truth tables, source/destination overlap, all field pairs, signed and unsigned relations, link and counter behavior, and the result with XER.SO. The first AJ/RH menu, CAN, PWM and register coverage exports were unchanged. The [VLE manual](https://www.nxp.com/docs/en/reference-manual/VLEPEM.pdf#page=141) remains the reference for operand fields.
+
 ## 2026-12-30 · Software exceptions
 
 Implemented [program and system-call entry](architecture.md#program-exceptions-and-system-calls), including precise resume state, privileged instruction checks on recognized operations and all trap-word predicates. The exception record now uses an optional bus fault. The desktop shows the instruction address and cause at an exception stop. External entry now clears problem state while preserving the original MSR for return.

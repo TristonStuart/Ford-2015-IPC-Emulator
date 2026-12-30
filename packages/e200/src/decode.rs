@@ -13,6 +13,7 @@ use Operand::*;
 pub enum Alu {
     Add,
     AddZeroExtended,
+    AddWithCarry,
     Sub,
     ReverseSub,
     SubFromWithCarry,
@@ -27,6 +28,8 @@ pub enum Alu {
     AndNot,
     OrNot,
     Nor,
+    Nand,
+    Equivalent,
     Shl,
     Shr,
     ShrSigned,
@@ -62,6 +65,7 @@ pub enum Target {
 pub enum Condition {
     Always,
     NonzeroCounter,
+    ZeroCounter,
     Flag { bit: u8, set: bool },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +91,7 @@ pub enum Instruction {
         left: u8,
         right: Operand,
         signed: bool,
+        half: bool,
     },
     Test {
         src: u8,
@@ -134,7 +139,16 @@ pub enum Instruction {
         fields: u8,
         src: u8,
     },
-    SetEq(bool),
+    ConditionBit {
+        op: Alu,
+        dst: u8,
+        left: u8,
+        right: u8,
+    },
+    MoveField {
+        dst: u8,
+        src: u8,
+    },
 }
 use Instruction::*;
 
@@ -165,6 +179,16 @@ fn compare(field: u8, left: u8, right: Operand, signed: bool) -> Instruction {
         left,
         right,
         signed,
+        half: false,
+    }
+}
+fn compare_half(field: u8, left: u8, right: Operand, signed: bool) -> Instruction {
+    Compare {
+        field,
+        left,
+        right,
+        signed,
+        half: true,
     }
 }
 fn branch(displacement: i32, condition: Condition, link: bool) -> Instruction {
@@ -248,6 +272,7 @@ pub fn short(w: u16) -> Option<Instruction> {
         0x600..=0x6ff => pair(Sub),
         0x700..=0x7ff => pair(ReverseSub),
         0xc00..=0xdff => compare(0, x, Reg(y), hi == 12),
+        0xe00..=0xfff => compare_half(0, x, Reg(y), hi == 14),
         0x2000..=0x21ff => imm(Add, i + 1),
         0x2200..=0x23ff => compare(0, x, Imm(i + 1), false),
         0x2400..=0x27ff => arithmetic(Sub, x, Reg(x), Imm(i + 1), w & 0x200 != 0),
@@ -342,6 +367,9 @@ pub fn long(w: u32) -> Option<Instruction> {
                     true,
                 );
             }
+            if code == 3 {
+                return transfer(true, t, base(a), Imm(off), Half, true, true);
+            }
             if code == 8 || code == 9 {
                 return Some(Multiple {
                     load: code == 8,
@@ -353,12 +381,13 @@ pub fn long(w: u32) -> Option<Instruction> {
             let imm = Imm(scaled(w));
             match b {
                 16 | 17 => arithmetic(Add, t, Reg(a), imm, b == 17),
+                18 | 19 => arithmetic(AddWithCarry, t, Reg(a), imm, b == 19),
                 20 => arithmetic(Mul, t, Reg(a), imm, false),
                 21 if t < 8 => compare(t & 3, a, imm, t & 4 == 0),
-                22 => arithmetic(SubFromWithCarry, t, Reg(a), imm, false),
+                22 | 23 => arithmetic(SubFromWithCarry, t, Reg(a), imm, b == 23),
                 24 | 25 => arithmetic(And, a, Reg(t), imm, b == 25),
                 26 | 27 => arithmetic(Or, a, Reg(t), imm, b == 27),
-                28 => arithmetic(Xor, a, Reg(t), imm, false),
+                28 | 29 => arithmetic(Xor, a, Reg(t), imm, b == 29),
                 _ => return None,
             }
         }
@@ -383,6 +412,7 @@ pub fn long(w: u32) -> Option<Instruction> {
                 19 => compare(0, a, Imm(signed16(raw)), true),
                 20 => arithmetic(Mul, a, Reg(a), Imm(signed16(raw)), true),
                 21 => compare(0, a, Imm(raw), false),
+                22 | 23 => compare_half(0, a, Imm(raw), b == 22),
                 24 | 26 => arithmetic(
                     Or,
                     t,
@@ -409,8 +439,16 @@ pub fn long(w: u32) -> Option<Instruction> {
             insert: !rc,
         },
         30 if w & 0x2000000 == 0 => branch((((w & !1) << 7) as i32) >> 7, Condition::Always, rc),
-        30 if t == 17 && a == 0 && !rc => branch(w as i16 as i32, Condition::NonzeroCounter, false),
-        30 if t == 16 && a & 8 == 0 => branch((w & !1) as i16 as i32, flag(a & 7, a & 16 != 0), rc),
+        30 if t == 16 => branch((w & !1) as i16 as i32, flag(a & 15, a & 16 != 0), rc),
+        30 if t == 17 => branch(
+            (w & !1) as i16 as i32,
+            if a & 16 == 0 {
+                Condition::NonzeroCounter
+            } else {
+                Condition::ZeroCounter
+            },
+            rc,
+        ),
         31 => {
             let tri = |op| arithmetic(op, t, Reg(a), Reg(b), rc);
             let logic = |op| arithmetic(op, a, Reg(t), Reg(b), rc);
@@ -431,13 +469,16 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0x38 | 0x39 => logic(And),
                 0x78 | 0x79 => logic(AndNot),
                 0xf8 | 0xf9 => logic(Nor),
+                0x238 | 0x239 => logic(Equivalent),
+                0x3b8 | 0x3b9 => logic(Nand),
                 0x378 | 0x379 => logic(Or),
                 0x338 | 0x339 => logic(OrNot),
                 0x278 | 0x279 => logic(Xor),
                 0x30 | 0x31 => logic(Shl),
                 0x630 | 0x631 => logic(ShrSigned),
                 0x430 | 0x431 => logic(Shr),
-                0x230 => logic(Rotate),
+                0x230 | 0x231 => logic(Rotate),
+                0x270 | 0x271 => arithmetic(Rotate, a, Reg(t), Imm(b.into()), rc),
                 0x670 | 0x671 | 0x70 | 0x71 | 0x470 | 0x471 => {
                     let op = match l & !1 {
                         0x670 => ShrSigned,
@@ -451,9 +492,9 @@ pub fn long(w: u32) -> Option<Instruction> {
                 0x774 | 0x775 if b == 0 => unary(ExtendByte),
                 0x194 | 0x195 if b == 0 => arithmetic(AddZeroExtended, t, Reg(a), Imm(0), rc),
                 0xd0 | 0xd1 if b == 0 => arithmetic(ReverseSub, t, Reg(a), Imm(0), rc),
-                0xae | 0xee | 0x2ae | 0x22e | 0x26e | 0x2e | 0x6e | 0x1ae | 0x1ee | 0x32e
-                | 0x36e | 0x12e | 0x16e => {
-                    let signed = l == 0x2ae;
+                0xae | 0xee | 0x2ae | 0x2ee | 0x22e | 0x26e | 0x2e | 0x6e | 0x1ae | 0x1ee
+                | 0x32e | 0x36e | 0x12e | 0x16e => {
+                    let signed = matches!(l, 0x2ae | 0x2ee);
                     let width = match l & !0x40 {
                         0xae | 0x1ae => Byte,
                         0x2e | 0x12e => Word,
@@ -469,14 +510,33 @@ pub fn long(w: u32) -> Option<Instruction> {
                         l & 0x40 != 0,
                     );
                 }
-                0x1e | 0x5e | 0x9e => Select {
+                _ if l & 63 == 0x1e => Select {
                     dst: t,
                     bit: (l >> 6) as u8,
                     yes: base(a),
                     no: b,
                 },
-                0x242 | 0x182 if a == 2 && b == 2 && t == 2 => SetEq(l == 0x242),
-                0 | 64 if t == 0 => compare(0, a, Reg(b), l == 0),
+                0x20 if t & 3 == 0 && a & 3 == 0 && b == 0 => MoveField {
+                    dst: t >> 2,
+                    src: a >> 2,
+                },
+                0x42 | 0x102 | 0x182 | 0x1c2 | 0x202 | 0x242 | 0x342 | 0x382 => ConditionBit {
+                    dst: t,
+                    left: a,
+                    right: b,
+                    op: match l {
+                        0x42 => Nor,
+                        0x102 => AndNot,
+                        0x182 => Xor,
+                        0x1c2 => Nand,
+                        0x202 => And,
+                        0x242 => Equivalent,
+                        0x342 => OrNot,
+                        _ => Or,
+                    },
+                },
+                0 | 64 if t & 3 == 0 => compare(t >> 2, a, Reg(b), l == 0),
+                0x1c | 0x5c if t & 3 == 0 => compare_half(t >> 2, a, Reg(b), l == 0x1c),
                 0x2a6 | 0x3a6 => {
                     let which = match a as u16 + b as u16 * 32 {
                         1 => Special::Xer,
