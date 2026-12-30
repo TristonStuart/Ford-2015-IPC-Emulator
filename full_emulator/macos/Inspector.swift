@@ -11,7 +11,6 @@ struct Inspector: View {
     @State var identifier = ""
     @State var data = ""
     @State var error = ""
-    @State var showDetails = false
     func metric(_ title: String, _ value: String) -> some View {
         HStack {
             Text(title).foregroundColor(.dim)
@@ -138,31 +137,7 @@ struct Inspector: View {
                     capture = nil
                 }
             }
-            VStack(alignment: .leading, spacing: 0) {
-                Text(
-                    "   Tick       Bus  Source    ID       Type  DLC   Data                  Mailbox  Outcome"
-                )
-                .font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundColor(.dim)
-                .padding(.vertical, 5).padding(.leading, 8)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(visible.enumerated()), id: \.offset) { i, item in
-                            let line = Array(item.split(separator: " ")).map(String.init)
-                            if line.count == 9 {
-                                Text(row(line)).font(.system(size: 11.5, design: .monospaced))
-                                    .foregroundColor(
-                                        line[7] == "RateMismatch" || line[7] == "Overrun"
-                                            ? Color.amber : line[2] == "IPC" ? Color.signal : .white
-                                    )
-                                    .padding(.horizontal, 8).frame(
-                                        maxWidth: .infinity, minHeight: 19, alignment: .leading
-                                    )
-                                    .background(i % 2 == 0 ? Color.white.opacity(0.035) : Color.clear)
-                            }
-                        }
-                    }
-                }.background(Color.black.opacity(0.32))
-            }.frame(height: 195)
+            TrafficTable(rows: visible).frame(height: 195)
             HStack {
                 Picker("Wire", selection: $bus) {
                     Text("CAN0").tag(0)
@@ -181,10 +156,63 @@ struct Inspector: View {
             .font(.caption).foregroundColor(error.isEmpty ? Color.dim : Color.amber)
         }.padding(22).frame(width: 820).background(Color.panel).preferredColorScheme(.dark)
     }
-    func row(_ l: [String]) -> String {
-        let fields = [l[0], l[1], l[2], l[3], l[4], l[5], l[6], l[8] == "-1" ? "—" : l[8], l[7]]
-        return zip(fields, [13, 5, 10, 10, 6, 6, 21, 9, 16]).map {
-            $0.padding(toLength: $1, withPad: " ", startingAt: 0)
-        }.joined()
+}
+
+// Only build visible cells when the trace changes. Avoid rebuilding SwiftUI
+// text labels for every sampled register or every rendered LCD frame.
+private struct TrafficTable: NSViewRepresentable {
+    let rows: [String]
+    final class Source: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+        var current = [String]()
+        var parsed = [[String]]()
+        func numberOfRows(in tableView: NSTableView) -> Int { parsed.count }
+        func tableView(_ table: NSTableView, viewFor column: NSTableColumn?, row: Int) -> NSView? {
+            guard let column, let idx = Int(column.identifier.rawValue), row < parsed.count else {
+                return nil
+            }
+            let cells = parsed[row]
+            let view =
+                (table.makeView(withIdentifier: column.identifier, owner: nil) as? NSTextField)
+                ?? NSTextField(labelWithString: "")
+            view.identifier = column.identifier
+            view.font = NSFont.monospacedSystemFont(ofSize: 11.5, weight: .regular)
+            view.textColor =
+                cells[7] == "RateMismatch" || cells[7] == "Overrun"
+                ? .systemOrange : cells[2] == "IPC" ? .systemTeal : .labelColor
+            view.stringValue = idx == 8 && cells[idx] == "-1" ? "—" : cells[idx]
+            return view
+        }
+    }
+    func makeCoordinator() -> Source { Source() }
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        let table = NSTableView()
+        table.usesAlternatingRowBackgroundColors = true
+        table.style = .plain
+        table.rowHeight = 18
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.intercellSpacing = NSSize(width: 5, height: 2)
+        let labels = ["End tick", "Bus", "Source", "ID", "Type", "DLC", "Data", "Outcome", "MB"]
+        let widths: [CGFloat] = [100, 35, 74, 83, 44, 39, 152, 112, 40]
+        for i in [0, 1, 2, 3, 4, 5, 6, 8, 7] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(String(i)))
+            column.title = labels[i]
+            column.width = widths[i]
+            table.addTableColumn(column)
+        }
+        table.delegate = context.coordinator
+        table.dataSource = context.coordinator
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.documentView = table
+        return scroll
+    }
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        let source = context.coordinator
+        guard source.current != rows else { return }
+        source.current = rows
+        source.parsed = rows.map { $0.split(separator: " ").map(String.init) }.filter { $0.count == 9 }
+        (scroll.documentView as? NSTableView)?.reloadData()
     }
 }

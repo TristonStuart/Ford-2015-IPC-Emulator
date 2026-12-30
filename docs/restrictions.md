@@ -15,6 +15,8 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [OBSERVER LCD-02] | `display/lib.rs`, `full_emulator/bench.rs`. The optional capture criterion is one percent non-background pixels. It never determines bus eligibility, an ECU reply or a firmware verdict. Runs can continue through a black LCD. |
 | [OBSERVER OBS-01] | `debugger/symbols.rs`. Optional reference names apply to first visits on the AJ image set. They may be wrong for a different revision. Neither the PBL nor the application is selected by an observed PC. |
 | [ASSUMPTION HOST-01] | `full_emulator/main.rs`. Scripted taps hold for 160 ms followed by 220 ms for vertical directions or 320 ms otherwise. These are host input choices. The CLI budget ends an observation, not a guest timeout. |
+| [OBSERVER HOST-02] | `macos/Workbench.swift`. The interactive host shows up to 160 recent matches from a 1,200-row rolling view. It refreshes the trace in batches. The device path does not consult that list. Use `--can-report` to capture every completed frame. |
+| [MODEL HOST-03] | `macos/Workbench.swift`. The desktop scheduler limits catch-up to 125 ms of host elapsed time per slice. A long UI stall can slow effective time. It never drops guest instructions or advances a stopped CPU to match a host deadline. While inspecting registers, the UI refreshes at 8 Hz and serial handling continues on every slice. |
 
 ## Hardware and environmental assumptions
 

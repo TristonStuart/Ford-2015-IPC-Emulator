@@ -118,7 +118,10 @@ func startTest(_ app: App) {
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
             guard model.reading.image != nil else { throw LinkError.issue("Live worker did not start") }
+            model.monitor = true
+            try await settle()
             try await serialCheck(model)
+            model.monitor = false
             model.disconnect()
             NSApp.terminate(nil)
         } catch {

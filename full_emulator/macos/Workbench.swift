@@ -32,7 +32,7 @@ struct Inputs {
 
 @MainActor
 final class MonitorLog: ObservableObject {
-    // A scrolling display window only. The full session CSV is written by the CLI.
+    // [OBSERVER HOST-02] A scrolling display window only. The full session CSV is written by the CLI.
     @Published var rows = [String]()
     private var batch = [String]()
     private var last = 0.0
@@ -99,6 +99,7 @@ final class Workbench: ObservableObject {
                     line.append(digits[Int(b & 15)])
                 }
                 self.pending.append("ft " + String(decoding: line, as: UTF8.self))
+                self.poll()
             }
         }
         serial.open()
@@ -111,6 +112,7 @@ final class Workbench: ObservableObject {
     private var stepping: Int?
     private var busy = false
     private var generation = 0
+    private var lastDraw = 0.0
     private var requestTime = 0.0
     private var remainder = 0.0
     private var measureStart = 0.0
@@ -290,6 +292,8 @@ final class Workbench: ObservableObject {
             measureStart = 0
             return
         }
+        // [MODEL HOST-03] Long window stalls do not generate unlimited
+        // catch-up work. Pace on host elapsed time in slices up to 125 ms.
         let elapsed = requestTime == 0 ? 0.016 : min(0.125, now - requestTime)
         requestTime = now
         let due = paused ? 0 : (speed == 0 ? 60 : 1000 * elapsed * speed + remainder)
@@ -316,10 +320,17 @@ final class Workbench: ObservableObject {
                 case .success(let frame):
                     if self.waitingForFiles { self.waitingForFiles = false }
                     self.serial.enqueue(frame.serial, session: client)
-                    self.reading = frame
                     self.log.append(frame.traffic)
-                    if frame.error != nil { self.paused = true }
                     let time = ProcessInfo.processInfo.systemUptime
+                    // The inspector consumes snapshots at 8 Hz. The serial
+                    // byte stream and virtual wire still run at every slice.
+                    if !self.monitor || time - self.lastDraw >= 0.125 || self.paused || frame.error != nil
+                        || frame["saved"] != self.reading["saved"]
+                    {
+                        self.reading = frame
+                        self.lastDraw = time
+                    }
+                    if frame.error != nil { self.paused = true }
                     if time - self.measureStart >= 0.5 {
                         if self.measureStart > 0 {
                             self.actual = max(
@@ -328,6 +339,7 @@ final class Workbench: ObservableObject {
                         self.measureMS = frame.ms
                         self.measureStart = time
                     }
+                    if !self.pending.isEmpty || (self.speed == 0 && !self.paused) { self.poll() }
                 case .failure(let error):
                     self.disconnect()
                     self.fault = error.localizedDescription

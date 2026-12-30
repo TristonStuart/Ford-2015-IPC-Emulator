@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-29 · Live serial timing and display load
+
+Verified the installed application from a separate process through the PTY it created. ELM and DVI traffic both reached the live AJ application, which returned peer-presence replies. A live frame list originally raised latency to about 100 ms per exchange. Replaced the per-snapshot SwiftUI row reconstruction with a native table, decoupled inspector refresh and serviced pending serial input immediately. In the same local setup with the monitor open, 20 sequential binary replies took 8.27–56.99 ms with a median of 20.15 ms. These host measurements include window scheduling and are not a USB benchmark.
+
 ## 2026-12-29 · Virtual serial adapter and extended drive
 
 Added a [reusable FT-style adapter](adapter.md) to the Rust workspace. The native Mac transport creates an optional PTY. A normal peer-presence request received independent guest transmissions from the PBL alone and from AJ. The observed receive and transmit buffer numbers differed between those stages. The synthetic LCD test had no ECU reply. The offscreen Mac checks exercised raw PTY setup and teardown. These checks do not validate other services or real hardware programming.
