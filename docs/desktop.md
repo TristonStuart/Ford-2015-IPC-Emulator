@@ -8,7 +8,7 @@ On first launch, choose **LCD self-test** for a quick check, or configure the [i
 
 - **PBL reset** starts at the supplied reset vector. The application, graphics, data flash and EEPROM are optional. Leave out the application to test a PBL by itself.
 - **Application only** uses the supplied EXE and leaves the PBL region erased. Choosing this mode excludes the PBL field from the launch arguments.
-- **Strict** makes the processor handle modeled transfer errors. The current FR33 reference run repeats a [checkstop reset](emios.md#why-strict-mode-restarts). Select **Compatibility** explicitly to run this profile to the menus. A successful picture in that mode cannot validate a boot failure or recovery hypothesis.
+- **Strict** makes the processor handle modeled transfer errors. The current FR33 reference run repeats a [checkstop reset](emios.md#why-strict-mode-restarts). Choose **Unused slots** to test the [narrower hardware hypothesis](board_profiles.md) or **Compatibility** for general fallback. The footer reports which experiment is active. The advanced controls can attach two optional [I²C fixtures](dma.md). A successful picture in that mode cannot validate a boot failure or recovery hypothesis.
 
 The app starts with the ignition off. The first press starts the session with power on, the next requests engine operation, and a third sends key-off. The worker stays powered so firmware can park the gauges, update memory and continue its shutdown sequence. The odometer can stay visible. **Session → End Session** removes virtual power and releases the worker. All writes are in memory. Opening a profile again reloads the original files.
 

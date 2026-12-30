@@ -316,3 +316,27 @@ fn controller_reset_cancels_pending_activity() {
     assert_eq!(m.peek_at(c + 16, Word, 100), Some(0));
     assert_eq!(m.emios_channel(1, 21, 100).unwrap().periods, 0);
 }
+
+#[test]
+fn optional_missing_slot_experiment_never_adds_general_storage_or_swallows_reads() {
+    let mut m = Peripherals::new(Coverage::AssumeUnusedWrites);
+    for (address, width) in [
+        (ch(A, 0), Word),
+        (ch(B, 15), Word),
+        (ch(A, 28) + 12, Word),
+        (0xffe44042, Half),
+    ] {
+        m.write(address, width, 0x55, 9).unwrap();
+        assert_eq!(m.assumed_writes[&address].writes, 1);
+        assert!(m.read(address, width, 19).is_err());
+    }
+    assert!(m.write(ch(A, 0) + 24, Word, 0, 20).is_err());
+    assert!(m.write(ch(B, 9), Byte, 0, 21).is_err());
+    assert!(m.write(0xc3fff000, Word, 0, 22).is_err());
+    assert!(m.write(ch(B, 16) + 12, Word, 0x60, 23).is_err());
+    assert_eq!(m.assumed_writes.len(), 4);
+    m.reset_at(ResetCause::Host, 50);
+    assert_eq!(m.assumed_writes.len(), 4);
+    assert_eq!(m.peek(0xffe44042, Half), Some(0));
+    assert_eq!(m.peek(ch(A, 0), Word), None);
+}

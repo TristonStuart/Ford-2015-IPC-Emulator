@@ -180,7 +180,7 @@ impl Engine {
             let bytes = &v.to_be_bytes()[4 - w as usize..];
             if bytes
                 .iter()
-                .any(|x| x & 128 != 0 && (x & 64 != 0 || !matches!(x&63,0|7..=14|56..=63)))
+                .any(|x| x & 128 != 0 && (x & 64 != 0 || !matches!(x&63,0..=14|56..=63)))
             {
                 return false;
             }

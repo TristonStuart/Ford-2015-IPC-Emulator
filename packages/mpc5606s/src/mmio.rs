@@ -1,0 +1,424 @@
+//! Register dispatch and bus coverage policy. Device-specific fields live
+//! in each peripheral module. Peek paths never mutate the guest state.
+use super::*;
+use e200::{Access, FaultKind};
+
+impl Peripherals {
+    pub const fn mapped(a: u32) -> bool {
+        matches!(a,0xc3f80000..=0xc3ffffff|0xffe00000..=0xffffffff)
+    }
+    fn check(a: u32, w: Width, access: Access) -> Result<(), BusFault> {
+        if !Self::mapped(a) || !a.checked_add(w as u32 - 1).is_some_and(Self::mapped) {
+            return Err(BusFault {
+                address: a,
+                width: w,
+                access,
+                kind: FaultKind::Unmapped,
+            });
+        }
+        Ok(())
+    }
+    /// Passive storage view, including registers with read side effects.
+    pub fn peek(&self, a: u32, w: Width) -> Option<u32> {
+        Self::check(a, w, Access::Read).ok()?;
+        if watchdog::Watchdog::contains(a) {
+            return self.watchdog.read(a, w).ok();
+        }
+        if (emios::BASE..emios::END).contains(&a) {
+            return self.emios.read(a, w, 0).ok();
+        }
+        Some(self.r.read(a, w))
+    }
+    /// Observe the current board tick without acknowledging interrupts,
+    /// clearing result flags or advancing any device. PIT, STM and eMIOS counters
+    /// are derived from time. Other registers use their storage view.
+    pub fn peek_at(&self, a: u32, w: Width, now: u64) -> Option<u32> {
+        if (emios::BASE..emios::END).contains(&a) {
+            return self.emios.read(a, w, now).ok();
+        }
+        if (flexcan::FIRST..flexcan::END).contains(&a)
+            && (a & 0x3ffc) == 8
+            && flexcan::handles(a, w)
+        {
+            return Some(self.can[flexcan::index(a)].timer_value(a, w, now));
+        }
+        if rtc::handles(a, w) {
+            return Some(self.rtc.read(&self.r, a, now));
+        }
+        if stepper::handles(a, w) {
+            return Some(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
+        }
+        if timers::handles(a, w) {
+            Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
+        } else if a == STM + 4 && w == Width::Word {
+            Some(self.stm.count(&self.r, self.clocks.domain.at(now)))
+        } else {
+            self.peek(a, w)
+        }
+    }
+    /// [MODEL BUS-01] Transfer errors from this profile reach the CPU in
+    /// strict mode. Unknown operations remain distinct host coverage stops.
+    /// [MODEL BUS-02] Compatibility explicitly suppresses the response,
+    /// records the address, discards writes and returns zero on reads.
+    fn register_fault(
+        &mut self,
+        a: u32,
+        width: Width,
+        access: Access,
+        kind: FaultKind,
+        now: u64,
+    ) -> Result<(), BusFault> {
+        let map = if kind == FaultKind::TransferError {
+            &mut self.transfer_errors
+        } else {
+            &mut self.unmodeled
+        };
+        let hits = map.entry(a).or_insert(Hits {
+            first_tick: now,
+            ..Hits::default()
+        });
+        if access == Access::Read {
+            hits.reads += 1;
+        } else {
+            hits.writes += 1;
+        }
+        if self.mode != Coverage::Compatibility {
+            return Err(BusFault {
+                address: a,
+                width,
+                access,
+                kind,
+            });
+        }
+        Ok(())
+    }
+    fn coverage(&mut self, a: u32, w: Width, access: Access, now: u64) -> Result<(), BusFault> {
+        Self::check(a, w, access)?;
+        // [MODEL REG-01] These modeled blocks have partial register semantics.
+        // Access elsewhere either stops or is counted as a compatibility fallback.
+        let known = matches!(a, 0xffe7c000..=0xffe7ffff);
+        if !known {
+            self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
+        }
+        Ok(())
+    }
+    pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
+        if watchdog::Watchdog::contains(a) {
+            return self.watchdog.read(a, w);
+        }
+        if matches!(a, flash::FLASH0 | flash::FLASH1) && w == Width::Word {
+            return Ok(self.r.word(a));
+        }
+        if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
+            && gpio::readable(a, w)
+            && (a & 3) + w as u32 <= 4
+        {
+            return Ok(self.r.read(a, w));
+        }
+        if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a) && wakeup::readable(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        let aligned = (a & 3) + w as u32 <= 4;
+        if aligned
+            && ((ME..ME + 0x4000).contains(&a) && mode_entry::readable(a, w)
+                || (CGM..CGM + 0x4000).contains(&a) && clocks::readable(a & !3)
+                || (reset::FES..reset::FES + 4).contains(&a)
+                || ((reset::FERD..reset::FERD + 2).contains(&a) && w != Width::Word))
+        {
+            return Ok(self.r.read(a, w));
+        }
+        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
+            return Ok(self.irq.read(&mut self.r, a, w));
+        }
+        if stm::handles(a, w) {
+            return Ok(if a == STM + 4 {
+                self.stm.count(&self.r, self.clocks.domain.at(now))
+            } else {
+                self.r.word(a)
+            });
+        }
+        if (adc::BASE..adc::BASE + 0x4000).contains(&a) && adc::handles(a, w) {
+            return Ok(adc::read(&mut self.r, a));
+        }
+        if timers::handles(a, w) {
+            return Ok(self.timers.read(&self.r, a, self.clocks.domain.at(now)));
+        }
+        if (emios::BASE..emios::END).contains(&a) {
+            return match self.emios.read(a, w, now) {
+                Ok(v) => Ok(v),
+                Err(kind) => {
+                    self.register_fault(a, w, Access::Read, kind, now)?;
+                    Ok(0)
+                }
+            };
+        }
+        if sgl::handles(a, w) {
+            return Ok(self.r.word(a));
+        }
+        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
+            return Ok(self.can[flexcan::index(a)].read(&mut self.r, &mut self.irq, a, w, now));
+        }
+        if stepper::handles(a, w) {
+            return Ok(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
+        }
+        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        if dma::handles(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        if let Some(i) = i2c::index(a, w) {
+            let value = self.r.read(a, w);
+            if a & 0x3fff == 4 {
+                let at = self.clocks.domain.at(now);
+                self.i2c[i].receive(&mut self.r, i, at);
+                self.sync_i2c(i, at);
+            }
+            return Ok(value);
+        }
+        if rtc::handles(a, w) {
+            return Ok(self.rtc.read(&self.r, a, now));
+        }
+        if can_sampler::handles(a, w)
+            && (a == can_sampler::BASE || self.r.word(can_sampler::BASE) & 1 == 0)
+        {
+            return Ok(self.r.word(a));
+        }
+        if linflex::handles(a, w) || lcd::handles(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        if let Some(i) = spi::index(a, w) {
+            if a & 0x3fff == 56 {
+                let value = self.spi[i].pop(&mut self.r, i);
+                self.sync_spi(i, self.clocks.domain.at(now));
+                return Ok(value);
+            }
+            return Ok(self.r.read(a, w));
+        }
+        if quadspi::handles(a, w) {
+            return Ok(self.quad.read(&self.r, a));
+        }
+        self.coverage(a, w, Access::Read, now)?;
+        Ok(self.r.read(a, w))
+    }
+    pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
+        // [ASSUMPTION MAP-01] Explicit alternate bus experiment. The
+        // reference profile faults on absent eMIOS slots. Some firmware
+        // initializes those and LIN1's unimplemented filter bank. Test
+        // write acknowledgement without enabling general MMIO fallback.
+        // Never selected by a guest PC, filename, value, or failed boot.
+        if self.mode == Coverage::AssumeUnusedWrites
+            && (self.emios.absent_register(a, w) || linflex::absent_filter(a, w))
+        {
+            self.assumed_writes
+                .entry(a)
+                .or_insert(Hits {
+                    first_tick: now,
+                    ..Hits::default()
+                })
+                .writes += 1;
+            return Ok(());
+        }
+        if watchdog::Watchdog::contains(a) {
+            if self.watchdog.write(a, w, v, now)? {
+                self.reset_requested = Some(ResetCause::WatchdogAccess)
+            }
+            if !self.watchdog.irq() {
+                self.irq.clear(28)
+            }
+            return Ok(());
+        }
+        if (a & 3) + w as u32 <= 4 {
+            if matches!(a, flash::FLASH0 | flash::FLASH1)
+                && w == Width::Word
+                && flash::write(&mut self.r, a, v)
+            {
+                return Ok(());
+            }
+            if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
+                && gpio::write(&mut self.r, &mut self.irq, a, w, v)
+            {
+                if matches!(a-gpio::SIUL,0x40..=0x149|0x500..=0x52b) {
+                    self.emios.refresh_inputs(&self.r, &mut self.irq);
+                }
+                return Ok(());
+            }
+            if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
+                && wakeup::write(&mut self.r, &mut self.irq, a, w, v)
+            {
+                return Ok(());
+            }
+            if (ME..ME + 0x4000).contains(&a) {
+                match self.clocks.write(&mut self.r, a, w, v, now) {
+                    mode_entry::Write::Accepted => {
+                        self.sync_clock_irqs();
+                        return Ok(());
+                    }
+                    mode_entry::Write::Reset => {
+                        self.reset_requested = Some(ResetCause::Software);
+                        return Ok(());
+                    }
+                    mode_entry::Write::Unsupported => {}
+                }
+            }
+            if (CGM..CGM + 0x4000).contains(&a) {
+                let shift = 8 * (4 - w as u32 - (a & 3));
+                if clocks::write(
+                    &mut self.r,
+                    a & !3,
+                    w.mask() << shift,
+                    (v & w.mask()) << shift,
+                ) {
+                    self.sync_clock_irqs();
+                    self.sync_aux_clocks(now);
+                    return Ok(());
+                }
+            }
+            if (reset::FERD..reset::FERD + 2).contains(&a)
+                && w != Width::Word
+                && self.disable.write(&mut self.r, a, w, v)
+            {
+                return Ok(());
+            }
+            if (reset::FES..reset::FES + 4).contains(&a) {
+                reset::clear(&mut self.r, a, w, v);
+                return Ok(());
+            }
+        }
+        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
+            self.irq.write(&mut self.r, a, w, v);
+            return Ok(());
+        }
+        if stm::handles(a, w) {
+            self.stm
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            return Ok(());
+        }
+        if (adc::BASE..adc::BASE + 0x4000).contains(&a)
+            && adc::handles(a, w)
+            && self
+                .adc
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
+        {
+            return Ok(());
+        }
+        if timers::handles(a, w) {
+            self.timers
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            return Ok(());
+        }
+        if (emios::BASE..emios::END).contains(&a) {
+            if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
+                self.register_fault(a, w, Access::Write, kind, now)?;
+            }
+            self.sound.sample(&self.emios, now);
+            return Ok(());
+        }
+        if sgl::handles(a, w) {
+            self.sound
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            self.sound.sample(&self.emios, now);
+            return Ok(());
+        }
+        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
+            if !self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now) {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            if a & 0x3fff < 8 {
+                self.sync_can_clocks(now)
+            }
+            return Ok(());
+        }
+        if stepper::handles(a, w) {
+            self.stepper
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            return Ok(());
+        }
+        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
+            self.motors.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                w,
+                v,
+                self.clocks.domain.at(now),
+            );
+            return Ok(());
+        }
+        if dma::handles(a, w) {
+            if !self.dma.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                w,
+                v,
+                self.clocks.domain.at(now),
+            ) {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            return Ok(());
+        }
+        if let Some(i) = i2c::index(a, w) {
+            let at = self.clocks.domain.at(now);
+            if self.i2c[i].write(&mut self.r, i, a & 0x3fff, v, at) {
+                self.sync_i2c(i, at);
+                return Ok(());
+            }
+        }
+        if rtc::handles(a, w)
+            && self
+                .rtc
+                .write(&mut self.r, &mut self.irq, a, v, now, self.clocks.profile)
+        {
+            return Ok(());
+        }
+        if can_sampler::handles(a, w) && self.sampler.write(&mut self.r, a, v) {
+            return Ok(());
+        }
+        if linflex::handles(a, w) && linflex::write(&mut self.r, &mut self.irq, a, w, v) {
+            return Ok(());
+        }
+        if lcd::handles(a, w)
+            && self
+                .lcd
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
+        {
+            return Ok(());
+        }
+        if let Some(i) = spi::index(a, w) {
+            let sys = self.clocks.domain.at(now);
+            if self.spi[i].write(&mut self.r, i, a, v, sys) {
+                if a == quadspi::BASE {
+                    self.quad.configure(&mut self.r, v);
+                }
+                self.sync_spi(i, sys);
+            } else {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            return Ok(());
+        }
+        if quadspi::handles(a, w) {
+            let hz = self.system_hz();
+            if self
+                .quad
+                .write(&mut self.r, a, v, now, self.clocks.profile, hz)
+            {
+                quadspi::Flash::sync(&self.r, &mut self.irq);
+            } else {
+                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
+            }
+            return Ok(());
+        }
+        self.coverage(a, w, Access::Write, now)?;
+        let r = &mut self.r;
+        let old = r.read(a, w);
+        r.set(a, w, v);
+        if a == DCU + 0x1ec {
+            r.set(a, w, old & !v);
+        }
+        if a == DCU + 0x1d0 {
+            self.display.mode(v, now)
+        }
+        Ok(())
+    }
+}

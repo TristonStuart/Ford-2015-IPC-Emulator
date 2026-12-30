@@ -17,6 +17,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --eeprom-logical FILE    Firmware-facing words (complemented once)
   --eeprom-physical FILE   Bytes in physical chip order
   --dflash FILE            64 KiB internal data flash
+  --assume-unused-writes   Acknowledge only absent eMIOS and LIN1 filter writes
   --compat                 Log unknown MMIO and keep running through transfer errors
                            Strict mode delivers transfer errors and stops on unknown MMIO
   --session                Drive the bench over standard input and output
@@ -104,8 +105,15 @@ fn run() -> Result<(), String> {
                 }
                 continue;
             }
-            "--compat" => {
-                coverage = Coverage::Compatibility;
+            "--compat" | "--assume-unused-writes" => {
+                if coverage != Coverage::Strict {
+                    return Err("select only one coverage mode".into());
+                }
+                coverage = if flag == "--compat" {
+                    Coverage::Compatibility
+                } else {
+                    Coverage::AssumeUnusedWrites
+                };
                 continue;
             }
             "--crystal-hz" => {
@@ -360,6 +368,14 @@ fn run() -> Result<(), String> {
             return Err("self-test framebuffer mismatch".into());
         }
         println!("PASS synthetic CPU and LCD. Use --help for firmware options.");
+    } else if !bench
+        .machine
+        .board()
+        .peripherals()
+        .assumed_writes
+        .is_empty()
+    {
+        println!("INCONCLUSIVE for hardware equivalence. [MAP-01] Assumed unused write response.");
     } else if coverage == Coverage::Compatibility
         && (!bench.machine.board().peripherals().unmodeled.is_empty()
             || !bench

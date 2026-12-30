@@ -59,6 +59,19 @@ struct ProfileEditor: View {
             } catch { message = "Could not read this profile." }
         }
     }
+    var modelNote: String {
+        switch selection.coverage {
+        case .compatible:
+            return
+                "Counts unsupported accesses and continues through absent eMIOS slots. Hardware behavior remains unverified."
+        case .slots:
+            return
+                "Experimental. Discards only absent eMIOS and LIN1 filter writes. Other model gaps still stop execution. See MAP-01."
+        case .strict:
+            return
+                "Delivers modeled bus errors to the CPU and stops at unknown registers. Some FR33 images encounter a repeating checkstop reset."
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -90,18 +103,13 @@ struct ProfileEditor: View {
                         .foregroundColor(.amber)
                 }
                 Divider()
-                Picker("Hardware model", selection: $selection.fallback) {
-                    Text("Strict").tag(false)
-                    Text("Compatibility").tag(true)
-                }.pickerStyle(.segmented).frame(width: 380)
-                Text(
-                    selection.fallback
-                        ? "Counts unsupported accesses and continues through absent eMIOS slots. Results have unverified hardware behavior."
-                        : "Delivers modeled bus errors to the CPU and stops at unknown registers. Some FR33 images encounter a repeating checkstop reset."
-                )
-                .foregroundColor(selection.fallback ? .amber : .dim).fixedSize(
-                    horizontal: false, vertical: true)
-                DisclosureGroup("Clock and CAN configuration", isExpanded: $advanced) {
+                Picker("Hardware model", selection: $selection.coverage) {
+                    ForEach(Profile.Coverage.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                }.pickerStyle(.segmented)
+                Text(modelNote)
+                    .foregroundColor(selection.coverage == .strict ? .dim : .amber)
+                    .fixedSize(horizontal: false, vertical: true)
+                DisclosureGroup("Clock, CAN and I²C configuration", isExpanded: $advanced) {
                     HStack {
                         ForEach(["Crystal Hz", "PLL µs", "CAN0 bit/s", "CAN1 bit/s"], id: \.self) { name in
                             let value =
@@ -117,6 +125,11 @@ struct ProfileEditor: View {
                             }
                         }
                     }.padding(.vertical, 6)
+                    Toggle(
+                        "I²C1 test devices at 0x60 and 0x61 (simulated register files)",
+                        isOn: Binding(
+                            get: { selection.i2cFixtures == true }, set: { selection.i2cFixtures = $0 })
+                    ).font(.caption)
                     Text("Set the crystal to zero to test startup without an external source.").font(.caption)
                 }
             } else {

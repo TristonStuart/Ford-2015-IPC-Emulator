@@ -24,8 +24,8 @@ Supply your own local files. No firmware, vehicle data, saved captures or prebui
 # A full reset. Strict register coverage is the default.
 cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj --trace-clocks
 
-# Run the same reset in explicit compatibility mode with a logical EEPROM.
-cargo run --release -- --compat --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv --pwm-report pwm.csv
+# Run the same reset in the explicit unused-slot experiment with a logical EEPROM.
+cargo run --release -- --assume-unused-writes --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv --pwm-report pwm.csv
 
 # No PBL. Use the separate application-only entry and unzipped VBF records.
 cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-built IPC.abt --compat --until-screen --frame application.bmp
@@ -33,7 +33,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 
 **Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
 
-**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used provisional register models and continued past 206 disputed writes. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
+**First screen.** The AJ/RH menu renders with `--assume-unused-writes`. This experimental profile records 217 writes to absent peripheral slots and leaves unrelated coverage checks enabled. Broader `--compat` handling remains available. See [the three bus models](docs/board_profiles.md). The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
 
 - Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).
 - `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.

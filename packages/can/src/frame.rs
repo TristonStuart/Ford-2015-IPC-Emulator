@@ -79,7 +79,22 @@ impl Frame {
     /// Bits from SOF through the seventh EOF bit. The next arbitration
     /// also waits for three bits of intermission.
     pub fn wire_bits(self) -> u16 {
-        let mut s = BitCounter::default();
+        self.serialize(|_| {})
+    }
+    /// Digital SOF through EOF, with a dominant ACK on the healthy link.
+    pub fn wire_levels(self) -> Vec<bool> {
+        let mut levels = Vec::with_capacity(165);
+        self.serialize(|bit| levels.push(bit));
+        levels
+    }
+    fn serialize(self, emit: impl FnMut(bool)) -> u16 {
+        let mut s = BitCounter {
+            emit,
+            crc: 0,
+            bits: 0,
+            last: false,
+            run: 0,
+        };
         s.field(0, 1);
         if self.extended {
             s.field(self.id >> 18, 11);
@@ -100,17 +115,22 @@ impl Frame {
         for bit in (0..15).rev() {
             s.stuffed(crc >> bit & 1 != 0);
         }
-        s.bits + 10 // CRC delimiter, ACK slot and delimiter, EOF
+        (s.emit)(true);
+        (s.emit)(false);
+        for _ in 0..8 {
+            (s.emit)(true);
+        }
+        s.bits + 10
     }
 }
-#[derive(Default)]
-struct BitCounter {
+struct BitCounter<F> {
+    emit: F,
     crc: u16,
     bits: u16,
     last: bool,
     run: u8,
 }
-impl BitCounter {
+impl<F: FnMut(bool)> BitCounter<F> {
     fn field(&mut self, data: u32, n: u8) {
         for pos in (0..n).rev() {
             let bit = data >> pos & 1 != 0;
@@ -123,6 +143,7 @@ impl BitCounter {
         }
     }
     fn stuffed(&mut self, bit: bool) {
+        (self.emit)(bit);
         self.bits += 1;
         if bit == self.last {
             self.run += 1
@@ -132,6 +153,7 @@ impl BitCounter {
         self.last = bit;
         if self.run == 5 {
             self.bits += 1;
+            (self.emit)(!bit);
             self.last = !bit;
             self.run = 1;
         }

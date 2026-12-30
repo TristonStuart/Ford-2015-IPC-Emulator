@@ -29,6 +29,20 @@ struct Profile: Codable, Equatable {
     var boot = Boot.reset
     var memory = Memory.logical
     var fallback = false
+    var assumeSlots: Bool?
+    var i2cFixtures: Bool?
+    enum Coverage: String, CaseIterable {
+        case strict = "Strict"
+        case slots = "Unused slots"
+        case compatible = "Compatibility"
+    }
+    var coverage: Coverage {
+        get { assumeSlots == true ? .slots : fallback ? .compatible : .strict }
+        set {
+            assumeSlots = newValue == .slots
+            fallback = newValue == .compatible
+        }
+    }
     var crystal = 4_000_000
     var pll = 200
     var rate0 = 500_000
@@ -50,7 +64,12 @@ struct Profile: Codable, Equatable {
         var result = ["--session"]
         guard boot != .pattern else { return result }
         if boot == .application { result += ["--application-only"] } else { result += ["--pbl", pbl] }
-        if fallback { result += ["--compat"] }
+        switch coverage {
+        case .strict: break
+        case .compatible: result += ["--compat"]
+        case .slots: result += ["--assume-unused-writes"]
+        }
+        if i2cFixtures == true { result += ["--i2c-device", "1:60", "--i2c-device", "1:61"] }
         for (flag, path) in [
             ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash),
         ] where !path.isEmpty {

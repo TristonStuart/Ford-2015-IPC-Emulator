@@ -19,7 +19,7 @@ In **strict mode** the first error follows 635,719 retired instructions. The off
 
 In **compatibility mode** the host records the transfer error, ignores the write and returns zero for a read. It never allocates a working timer or a storage register for the missing slot. This is a deliberate experiment behavior documented as BUS-02 in the [ledger](restrictions.md). Changing the input image, access value or instruction address does not exempt it from the same handling.
 
-A successful menu in compatibility mode cannot validate this policy. The next useful physical evidence would be the board's controller marking and mask revision, followed by an independent observation of normal startup around peripheral initialization. A verified variant belongs in the board profile with its own tests.
+The [Unused slots experiment](board_profiles.md) accepts only regular absent-register writes without allocating register storage. A successful menu in either experiment cannot validate this policy. The next useful physical evidence would be the board's controller marking and mask revision, followed by an independent observation of normal startup around peripheral initialization. A verified variant belongs in the board profile with its own tests.
 
 ## Reading a run
 

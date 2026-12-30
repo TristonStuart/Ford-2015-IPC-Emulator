@@ -133,7 +133,7 @@ struct Shell: View {
             } else if model.reading["stops"] > 0 {
                 notice(
                     "Checkstop reset at 0x" + model.reading.hex("stopAddress") + "   ·   "
-                        + String(model.reading["stops"]) + " events   ·   Strict map")
+                        + String(model.reading["stops"]) + " events   ·   " + model.coverage)
             }
             switch model.page {
             case 1: lcd
@@ -295,6 +295,11 @@ struct Shell: View {
             if model.connected {
                 Text("CAN1  \(r["hz1"]/1000) kb/s")
                 Text("RX \(r["rx1"])   TX \(r["tx1"])")
+                if r["assumed"] > 0 {
+                    Button("Slots \(r["assumed"])") { model.monitor = true }.buttonStyle(.plain)
+                        .foregroundColor(.amber).help(
+                            "Distinct addresses with assumed write acknowledgements (MAP-01)")
+                }
                 if r["disputed"] > 0 || r["unknown"] > 0 {
                     Button("MMIO \(r["unknown"])  ·  Bus \(r["disputed"])") { model.monitor = true }
                         .buttonStyle(.plain).foregroundColor(.amber).help(

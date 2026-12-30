@@ -1,6 +1,7 @@
 //! Provisional MPC5606S-family peripherals. Register access is big endian.
 //! The CPU and vehicle are separate and never inspected by a peripheral.
 mod adc;
+mod can_sampler;
 mod clocks;
 mod dcu;
 mod dma;
@@ -9,10 +10,18 @@ mod flash;
 mod flexcan;
 mod gpio;
 mod i2c;
+mod lcd;
+mod linflex;
+mod quadspi;
+mod rtc;
+mod spi;
 pub use i2c::Activity as I2cActivity;
+pub use spi::Status as SpiActivity;
 mod interrupts;
+mod mmio;
 mod mode_entry;
 mod motor;
+mod scheduler;
 pub use motor::Motor;
 mod registers;
 mod reset;
@@ -23,10 +32,10 @@ mod timers;
 mod wakeup;
 mod watchdog;
 
-use can::{Channel, Frame, Node, Outcome, Traffic};
+use can::{Channel, Frame, Node, Traffic};
 pub use clocks::{ClockConfig, REFERENCE_HZ};
 pub use dma::Beat;
-use e200::{Access, BusFault, FaultKind, Width};
+use e200::{BusFault, Width};
 pub use emios::ChannelState as EmiosChannel;
 pub use flexcan::Statistics as CanStatistics;
 pub use mode_entry::ClockPhase;
@@ -38,6 +47,9 @@ use std::collections::BTreeMap;
 pub enum Coverage {
     #[default]
     Strict,
+    /// Opt-in experiment. Only writes to missing channel/filter banks
+    /// are treated as acknowledged and discarded. See MAP-01.
+    AssumeUnusedWrites,
     Compatibility,
 }
 
@@ -73,6 +85,9 @@ pub struct Peripherals {
     timers: timers::Timers,
     stm: stm::SystemTimer,
     adc: adc::Adc,
+    sampler: can_sampler::Sampler,
+    rtc: rtc::Counter,
+    lcd: lcd::SegmentLcd,
     emios: emios::Emios,
     sound: sgl::Sound,
     display: dcu::ScanClock,
@@ -81,10 +96,13 @@ pub struct Peripherals {
     can: [flexcan::Port; 2],
     mode: Coverage,
     pub unmodeled: BTreeMap<u32, Hits>,
+    pub assumed_writes: BTreeMap<u32, Hits>,
     /// Bus errors from the selected device map, separate from unknown MMIO.
     pub transfer_errors: BTreeMap<u32, Hits>,
     pub reset_requested: Option<ResetCause>,
     i2c: [i2c::Port; 4],
+    spi: [spi::Port; 3],
+    quad: quadspi::Flash,
     dma: dma::Engine,
     pub dma_count: u64,
 }
@@ -102,6 +120,9 @@ impl Peripherals {
             timers: Default::default(),
             stm: Default::default(),
             adc: Default::default(),
+            sampler: Default::default(),
+            rtc: Default::default(),
+            lcd: Default::default(),
             emios: Default::default(),
             sound: Default::default(),
             display: Default::default(),
@@ -110,10 +131,13 @@ impl Peripherals {
             can: Channel::ALL.map(flexcan::Port::new),
             mode,
             unmodeled: Default::default(),
+            assumed_writes: Default::default(),
             transfer_errors: Default::default(),
             reset_requested: None,
             dma_count: 0,
             i2c: Default::default(),
+            spi: Default::default(),
+            quad: Default::default(),
             dma: Default::default(),
         }
     }
@@ -139,6 +163,46 @@ impl Peripherals {
         for (i, high) in levels.into_iter().enumerate() {
             self.dma
                 .request_line(&mut self.r, (7 + index * 2 + i) as u8, high, now);
+        }
+    }
+    pub fn lin_baud(&self, port: usize) -> Option<u32> {
+        let divider = self.r.word(CGM + 0x37c) >> 24;
+        if divider & 128 == 0 {
+            return None;
+        }
+        linflex::baud(&self.r, port, self.system_hz() / ((divider & 15) + 1))
+    }
+    pub fn receive_lin(&mut self, id: u8, bytes: &[u8]) -> bool {
+        if self.lin_baud(0).is_none() {
+            return false;
+        }
+        linflex::accept(&mut self.r, &mut self.irq, id, bytes)
+    }
+    pub fn attach_graphics(&mut self, bytes: std::sync::Arc<[u8]>) {
+        self.quad.attach(bytes)
+    }
+    pub fn serial_window(&self, a: u32, w: Width) -> Option<u32> {
+        self.quad.window(&self.r, a, w)
+    }
+    pub fn spi_activity(&self, i: usize) -> Option<SpiActivity> {
+        Some(self.spi.get(i)?.stats)
+    }
+    pub fn spi_input(&mut self, i: usize, level: u16) -> bool {
+        if let Some(port) = self.spi.get_mut(i) {
+            port.input = level;
+            true
+        } else {
+            false
+        }
+    }
+    fn sync_spi(&mut self, index: usize, sys: u64) {
+        let levels = self.spi[index].sync(&self.r, &mut self.irq, index);
+        for (i, active) in levels.into_iter().enumerate() {
+            self.dma
+                .request_line(&mut self.r, (1 + index * 2 + i) as u8, active, sys);
+        }
+        if index == 2 && self.r.word(quadspi::BASE) & 128 != 0 {
+            quadspi::Flash::sync(&self.r, &mut self.irq);
         }
     }
     pub fn system_hz(&self) -> u32 {
@@ -168,12 +232,16 @@ impl Peripherals {
         let transitions = self.clocks.transitions;
         let counts = std::mem::take(&mut self.unmodeled);
         let errors = std::mem::take(&mut self.transfer_errors);
+        let assumed = std::mem::take(&mut self.assumed_writes);
         let dma = self.dma_count;
         let rates = self.can.each_ref().map(|port| port.stats().wire_rate);
         let mut i2c = std::mem::take(&mut self.i2c);
         for port in &mut i2c {
             port.reset();
         }
+        let mut quad = std::mem::take(&mut self.quad);
+        quad.reset();
+        let si = self.spi.each_ref().map(|s| s.input);
         let analog = self.adc.inputs;
         let disable = self.disable;
         *self = Self::new(self.mode);
@@ -181,115 +249,22 @@ impl Peripherals {
             port.set_rate(rate);
         }
         self.i2c = i2c;
+        self.quad = quad;
+        for (s, input) in self.spi.iter_mut().zip(si) {
+            s.input = input;
+        }
         self.adc.inputs = analog;
         self.disable = disable;
         disable.restore(&mut self.r);
         self.unmodeled = counts;
         self.transfer_errors = errors;
+        self.assumed_writes = assumed;
         self.dma_count = dma;
         self.dma.completed = dma;
         self.clocks = mode_entry::ModeEntry::new(profile, now);
         self.clocks.transitions = transitions;
         self.r.set(reset::FES, Width::Half, functional);
         self.r.set(reset::DES, Width::Half, destructive);
-    }
-    pub const fn mapped(a: u32) -> bool {
-        matches!(a,0xc3f80000..=0xc3ffffff|0xffe00000..=0xffffffff)
-    }
-    fn check(a: u32, w: Width, access: Access) -> Result<(), BusFault> {
-        if !Self::mapped(a) || !a.checked_add(w as u32 - 1).is_some_and(Self::mapped) {
-            return Err(BusFault {
-                address: a,
-                width: w,
-                access,
-                kind: FaultKind::Unmapped,
-            });
-        }
-        Ok(())
-    }
-    /// Passive storage view, including registers with read side effects.
-    pub fn peek(&self, a: u32, w: Width) -> Option<u32> {
-        Self::check(a, w, Access::Read).ok()?;
-        if watchdog::Watchdog::contains(a) {
-            return self.watchdog.read(a, w).ok();
-        }
-        if (emios::BASE..emios::END).contains(&a) {
-            return self.emios.read(a, w, 0).ok();
-        }
-        Some(self.r.read(a, w))
-    }
-    /// Observe the current board tick without acknowledging interrupts,
-    /// clearing result flags or advancing any device. PIT, STM and eMIOS counters
-    /// are derived from time. Other registers use their storage view.
-    pub fn peek_at(&self, a: u32, w: Width, now: u64) -> Option<u32> {
-        if (emios::BASE..emios::END).contains(&a) {
-            return self.emios.read(a, w, now).ok();
-        }
-        if (flexcan::FIRST..flexcan::END).contains(&a)
-            && (a & 0x3ffc) == 8
-            && flexcan::handles(a, w)
-        {
-            return Some(self.can[flexcan::index(a)].timer_value(a, w, now));
-        }
-        if stepper::handles(a, w) {
-            return Some(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
-        }
-        if timers::handles(a, w) {
-            Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
-        } else if a == STM + 4 && w == Width::Word {
-            Some(self.stm.count(&self.r, self.clocks.domain.at(now)))
-        } else {
-            self.peek(a, w)
-        }
-    }
-    /// [MODEL BUS-01] Transfer errors from this profile reach the CPU in
-    /// strict mode. Unknown operations remain distinct host coverage stops.
-    /// [MODEL BUS-02] Compatibility explicitly suppresses the response,
-    /// records the address, discards writes and returns zero on reads.
-    fn register_fault(
-        &mut self,
-        a: u32,
-        width: Width,
-        access: Access,
-        kind: FaultKind,
-        now: u64,
-    ) -> Result<(), BusFault> {
-        let map = if kind == FaultKind::TransferError {
-            &mut self.transfer_errors
-        } else {
-            &mut self.unmodeled
-        };
-        let hits = map.entry(a).or_insert(Hits {
-            first_tick: now,
-            ..Hits::default()
-        });
-        if access == Access::Read {
-            hits.reads += 1;
-        } else {
-            hits.writes += 1;
-        }
-        if self.mode == Coverage::Strict {
-            return Err(BusFault {
-                address: a,
-                width,
-                access,
-                kind,
-            });
-        }
-        Ok(())
-    }
-    fn coverage(&mut self, a: u32, w: Width, access: Access, now: u64) -> Result<(), BusFault> {
-        Self::check(a, w, access)?;
-        // [MODEL REG-01] These modeled blocks have partial register semantics.
-        // Access elsewhere either stops or is counted as a compatibility fallback.
-        let known = matches!(
-            a,
-            0xffe7c000..=0xffe7ffff | 0xfffa8104 | 0xfffa815c | 0xfffa8160
-        );
-        if !known {
-            self.register_fault(a, w, access, FaultKind::UnsupportedRegister, now)?;
-        }
-        Ok(())
     }
     /// Clocked counter view at the board's current reference tick.
     pub fn emios_channel(&self, module: u8, channel: u8, now: u64) -> Option<EmiosChannel> {
@@ -361,251 +336,6 @@ impl Peripherals {
             || gpio::output(&self.r, pin)
             || self.emios_pin(pin).is_some_and(|(_, _, high)| high)
     }
-    pub fn read(&mut self, a: u32, w: Width, now: u64) -> Result<u32, BusFault> {
-        if watchdog::Watchdog::contains(a) {
-            return self.watchdog.read(a, w);
-        }
-        if matches!(a, flash::FLASH0 | flash::FLASH1) && w == Width::Word {
-            return Ok(self.r.word(a));
-        }
-        if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
-            && gpio::readable(a, w)
-            && (a & 3) + w as u32 <= 4
-        {
-            return Ok(self.r.read(a, w));
-        }
-        if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a) && wakeup::readable(a, w) {
-            return Ok(self.r.read(a, w));
-        }
-        let aligned = (a & 3) + w as u32 <= 4;
-        if aligned
-            && ((ME..ME + 0x4000).contains(&a) && mode_entry::readable(a, w)
-                || (CGM..CGM + 0x4000).contains(&a) && clocks::readable(a & !3)
-                || (reset::FES..reset::FES + 4).contains(&a)
-                || ((reset::FERD..reset::FERD + 2).contains(&a) && w != Width::Word))
-        {
-            return Ok(self.r.read(a, w));
-        }
-        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
-            return Ok(self.irq.read(&mut self.r, a, w));
-        }
-        if stm::handles(a, w) {
-            return Ok(if a == STM + 4 {
-                self.stm.count(&self.r, self.clocks.domain.at(now))
-            } else {
-                self.r.word(a)
-            });
-        }
-        if (adc::BASE..adc::BASE + 0x4000).contains(&a) && adc::handles(a, w) {
-            return Ok(adc::read(&mut self.r, a));
-        }
-        if timers::handles(a, w) {
-            return Ok(self.timers.read(&self.r, a, self.clocks.domain.at(now)));
-        }
-        if (emios::BASE..emios::END).contains(&a) {
-            return match self.emios.read(a, w, now) {
-                Ok(v) => Ok(v),
-                Err(kind) => {
-                    self.register_fault(a, w, Access::Read, kind, now)?;
-                    Ok(0)
-                }
-            };
-        }
-        if sgl::handles(a, w) {
-            return Ok(self.r.word(a));
-        }
-        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
-            return Ok(self.can[flexcan::index(a)].read(&mut self.r, &mut self.irq, a, w, now));
-        }
-        if stepper::handles(a, w) {
-            return Ok(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
-        }
-        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
-            return Ok(self.r.read(a, w));
-        }
-        if dma::handles(a, w) {
-            return Ok(self.r.read(a, w));
-        }
-        if let Some(i) = i2c::index(a, w) {
-            let value = self.r.read(a, w);
-            if a & 0x3fff == 4 {
-                let at = self.clocks.domain.at(now);
-                self.i2c[i].receive(&mut self.r, i, at);
-                self.sync_i2c(i, at);
-            }
-            return Ok(value);
-        }
-        self.coverage(a, w, Access::Read, now)?;
-        Ok(self.r.read(a, w))
-    }
-    pub fn write(&mut self, a: u32, w: Width, v: u32, now: u64) -> Result<(), BusFault> {
-        if watchdog::Watchdog::contains(a) {
-            if self.watchdog.write(a, w, v, now)? {
-                self.reset_requested = Some(ResetCause::WatchdogAccess)
-            }
-            if !self.watchdog.irq() {
-                self.irq.clear(28)
-            }
-            return Ok(());
-        }
-        if (a & 3) + w as u32 <= 4 {
-            if matches!(a, flash::FLASH0 | flash::FLASH1)
-                && w == Width::Word
-                && flash::write(&mut self.r, a, v)
-            {
-                return Ok(());
-            }
-            if (gpio::SIUL..gpio::SIUL + 0x4000).contains(&a)
-                && gpio::write(&mut self.r, &mut self.irq, a, w, v)
-            {
-                if matches!(a-gpio::SIUL,0x40..=0x149|0x500..=0x52b) {
-                    self.emios.refresh_inputs(&self.r, &mut self.irq);
-                }
-                return Ok(());
-            }
-            if (wakeup::BASE..wakeup::BASE + 0x4000).contains(&a)
-                && wakeup::write(&mut self.r, &mut self.irq, a, w, v)
-            {
-                return Ok(());
-            }
-            if (ME..ME + 0x4000).contains(&a) {
-                match self.clocks.write(&mut self.r, a, w, v, now) {
-                    mode_entry::Write::Accepted => {
-                        self.sync_clock_irqs();
-                        return Ok(());
-                    }
-                    mode_entry::Write::Reset => {
-                        self.reset_requested = Some(ResetCause::Software);
-                        return Ok(());
-                    }
-                    mode_entry::Write::Unsupported => {}
-                }
-            }
-            if (CGM..CGM + 0x4000).contains(&a) {
-                let shift = 8 * (4 - w as u32 - (a & 3));
-                if clocks::write(
-                    &mut self.r,
-                    a & !3,
-                    w.mask() << shift,
-                    (v & w.mask()) << shift,
-                ) {
-                    self.sync_clock_irqs();
-                    self.sync_aux_clocks(now);
-                    return Ok(());
-                }
-            }
-            if (reset::FERD..reset::FERD + 2).contains(&a)
-                && w != Width::Word
-                && self.disable.write(&mut self.r, a, w, v)
-            {
-                return Ok(());
-            }
-            if (reset::FES..reset::FES + 4).contains(&a) {
-                reset::clear(&mut self.r, a, w, v);
-                return Ok(());
-            }
-        }
-        if (INTC..INTC + 0x4000).contains(&a) && interrupts::handles(a, w) {
-            self.irq.write(&mut self.r, a, w, v);
-            return Ok(());
-        }
-        if stm::handles(a, w) {
-            self.stm
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(());
-        }
-        if (adc::BASE..adc::BASE + 0x4000).contains(&a)
-            && adc::handles(a, w)
-            && self
-                .adc
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
-        {
-            return Ok(());
-        }
-        if timers::handles(a, w) {
-            self.timers
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(());
-        }
-        if (emios::BASE..emios::END).contains(&a) {
-            if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
-                self.register_fault(a, w, Access::Write, kind, now)?;
-            }
-            self.sound.sample(&self.emios, now);
-            return Ok(());
-        }
-        if sgl::handles(a, w) {
-            self.sound
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            self.sound.sample(&self.emios, now);
-            return Ok(());
-        }
-        if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
-            if !self.can[flexcan::index(a)].write(&mut self.r, &mut self.irq, a, w, v, now) {
-                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
-            }
-            if a & 0x3fff < 8 {
-                self.sync_can_clocks(now)
-            }
-            return Ok(());
-        }
-        if stepper::handles(a, w) {
-            self.stepper
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            return Ok(());
-        }
-        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
-            self.motors.write(
-                &mut self.r,
-                &mut self.irq,
-                a,
-                w,
-                v,
-                self.clocks.domain.at(now),
-            );
-            return Ok(());
-        }
-        if dma::handles(a, w) {
-            if !self.dma.write(
-                &mut self.r,
-                &mut self.irq,
-                a,
-                w,
-                v,
-                self.clocks.domain.at(now),
-            ) {
-                self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
-            }
-            return Ok(());
-        }
-        if let Some(i) = i2c::index(a, w) {
-            let at = self.clocks.domain.at(now);
-            if self.i2c[i].write(&mut self.r, i, a & 0x3fff, v, at) {
-                self.sync_i2c(i, at);
-                return Ok(());
-            }
-        }
-        self.coverage(a, w, Access::Write, now)?;
-        let r = &mut self.r;
-        let old = r.read(a, w);
-        r.set(a, w, v);
-        if a == DCU + 0x1ec {
-            r.set(a, w, old & !v);
-        }
-        // [MODEL QSPI-01] The initial identification operation completes
-        // immediately. No timed serial flash command sequencer yet.
-        if a == 0xfffa8104 && w == Width::Word && v == 0x10035 {
-            r.put(0xfffa815c, r.word(0xfffa815c) | 0x10000)
-        }
-        if a == 0xfffa8160 && w == Width::Word && v & 0x10000 != 0 {
-            r.put(0xfffa815c, r.word(0xfffa815c) & !0x10000)
-        }
-
-        if a == DCU + 0x1d0 {
-            self.display.mode(v, now)
-        }
-        Ok(())
-    }
     /// Return the next outstanding bus operation, updating descriptor
     /// arbitration and completion state as necessary. Complete each returned
     /// operation exactly once before polling again.
@@ -644,91 +374,5 @@ impl Peripherals {
     }
     pub fn set_wire_rate(&mut self, bus: Channel, rate: u32) -> bool {
         self.can[bus as usize].set_rate(rate)
-    }
-    pub fn deadline(&self) -> u64 {
-        self.clocks
-            .domain
-            .time_of(
-                self.timers
-                    .next()
-                    .min(self.stm.next())
-                    .min(self.adc.due)
-                    .min(self.stepper.deadline())
-                    .min(self.dma.next)
-                    .min(self.i2c.iter().map(|s| s.due).min().unwrap())
-                    .min(self.motors.deadline()),
-            )
-            .min(self.clocks.domain.time_of(self.sound.deadline()))
-            .min(self.emios.deadline())
-            .min(self.clocks.deadline())
-            .min(self.watchdog.deadline())
-            .min(self.can[0].deadline())
-            .min(self.can[1].deadline())
-            .min(self.display.deadline())
-    }
-    pub fn hardware_vectors(&self) -> bool {
-        interrupts::hardware_vectors(&self.r)
-    }
-    pub fn interrupt(&mut self) -> Option<u16> {
-        self.irq.next(&mut self.r)
-    }
-    pub fn advance(&mut self, time: u64) -> Tick {
-        if self.watchdog.expired(time) {
-            self.reset_requested = Some(ResetCause::WatchdogExpired)
-        } else if self.watchdog.irq() {
-            self.irq.raise(28)
-        }
-        // Settle both banks at each edge before sampling the mixer. A
-        // complete pulse may be shorter than one guest instruction.
-        loop {
-            let clock = self.clocks.deadline();
-            let sound = self.clocks.domain.time_of(self.sound.deadline());
-            let at = clock.min(self.emios.deadline()).min(sound);
-            if at > time || at == u64::MAX {
-                break;
-            }
-            if at == clock {
-                self.clocks.advance(&mut self.r, at);
-                self.sync_aux_clocks(at);
-                self.sync_clock_irqs();
-            }
-            self.emios.advance(&mut self.irq, at);
-            if at == sound {
-                self.sound
-                    .advance(&mut self.r, &mut self.irq, self.clocks.domain.at(at));
-            }
-            self.sound.sample(&self.emios, at);
-        }
-        let mut traffic = Vec::new();
-        for port in &mut self.can {
-            port.advance(&mut self.r, &mut self.irq, time, &mut traffic);
-        }
-        if traffic.len() > 1 {
-            traffic.sort_by_key(|e| e.transfer.end);
-        }
-        let transmitted = traffic
-            .iter()
-            .filter(|e| e.channel == Channel::Can1 && e.outcome == Outcome::Sent)
-            .map(|e| e.transfer.frame)
-            .collect();
-        let sysclk = self.clocks.domain.at(time);
-        for i in 0..4 {
-            let at = self.i2c[i].due;
-            if at <= sysclk && at != u64::MAX {
-                self.i2c[i].advance(&mut self.r, i);
-                self.sync_i2c(i, at);
-            }
-        }
-        self.timers.advance(&mut self.r, &mut self.irq, sysclk);
-        self.stm.advance(&mut self.r, &mut self.irq, sysclk);
-        self.adc.advance(&mut self.r, &mut self.irq, sysclk);
-        self.stepper.advance(&mut self.r, &mut self.irq, sysclk);
-        self.motors.advance(&mut self.r, &mut self.irq, sysclk);
-        let frame_due = self.display.advance(&mut self.r, &mut self.irq, time);
-        Tick {
-            frame_due,
-            transmitted,
-            traffic,
-        }
     }
 }

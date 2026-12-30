@@ -39,6 +39,11 @@ impl Memory {
         }
     }
     #[inline]
+    pub(super) fn graphics(&self) -> Arc<[u8]> {
+        Arc::clone(&self.data)
+    }
+    // [MODEL QSPI-01] Direct reads of the graphics aperture are zero-wait.
+    // IP commands use the same immutable bytes and a separate timed FIFO.
     pub fn region(&self, a: u32) -> Option<&[u8]> {
         Some(match a {
             0..=0xfffff => &self.program[a as usize..],

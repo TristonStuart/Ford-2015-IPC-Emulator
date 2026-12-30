@@ -234,6 +234,17 @@ impl Emios {
     ) -> Result<(), FaultKind> {
         self.banks[((a - BASE) >> 14) as usize].write(irq, a & 0x3fff, w, v, now)
     }
+    pub(super) fn absent_register(&self, a: u32, w: Width) -> bool {
+        if !(BASE..END).contains(&a) || w != Width::Word || a & 3 != 0 {
+            return false;
+        }
+        let offset = a & 0x3fff;
+        if !(0x20..0x420).contains(&offset) || offset & 31 > 20 {
+            return false;
+        }
+        let bank = &self.banks[((a - BASE) >> 14) as usize];
+        bank.decode(offset, w) == Err(FaultKind::TransferError)
+    }
     pub fn state(&self, module: u8, channel: u8, now: u64) -> Option<ChannelState> {
         let bank = self.banks.get(module as usize)?;
         let n = channel as usize;

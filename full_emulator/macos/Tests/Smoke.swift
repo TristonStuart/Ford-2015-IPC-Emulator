@@ -122,8 +122,16 @@ func startTest(_ app: App) {
             try await settle()
             try await serialCheck(model)
             model.monitor = false
+            try await settle()
+            if let sheet=window.attachedSheet{window.endSheet(sheet)}
             model.disconnect()
-            NSApp.terminate(nil)
+            guard FR33VirtualPort.active()?.pid != getpid() else {
+                throw LinkError.issue("Virtual port was not released")
+            }
+            // The test uses a hidden accessory window. Terminate the
+            // harness directly after verifying cleanup of the live session.
+            print("PASS session and PTY cleanup")
+            exit(0)
         } catch {
             fputs("Mac test failed: \(error)\n", stderr)
             exit(1)

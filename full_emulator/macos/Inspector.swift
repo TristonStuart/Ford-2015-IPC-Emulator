@@ -68,6 +68,7 @@ struct Inspector: View {
                     metric("System", String(r["hz"] / 1_000_000) + " MHz")
                     metric("Phase", r.fields["phase"] ?? "Off")
                     metric("Retired", String(r["ops"]))
+                    metric("I²C1 NACK", String(r["nacks"]))
                 }
                 Divider()
                 VStack {
@@ -78,23 +79,27 @@ struct Inspector: View {
                     metric("EEPROM R / W", "\(r["reads"]) / \(r["writes"])")
                     metric("Resets", "\(r["resets"]) " + (r.fields["reset"] ?? ""))
                     metric("Checkstops", String(r["stops"]))
+                    metric("I²C1 bytes", String(r["i2cBytes"]))
                 }
                 Divider()
                 VStack {
                     metric("Unmodeled", String(r["unknown"]))
-                    metric("Bus errors¹", String(r["disputed"]))
+                    metric("Bus / slots¹", "\(r["disputed"]) / \(r["assumed"])")
                     metric("Last stop PC", r["stops"] > 0 ? r.hex("stopPC") : "—")
                     metric("Bus address", r["stops"] > 0 ? r.hex("stopAddress") : "—")
                     metric("SGL edges", String(r["edges"]))
+                    metric("I²C1 model", model.profile.i2cFixtures == true ? "Test pair" : "Open")
                     metric("CAN0 RX / TX", "\(r["rx0"]) / \(r["tx0"])")
                     metric("CAN1 RX / TX", "\(r["rx1"]) / \(r["tx1"])")
                 }
-            }.frame(height: 145)
+            }.frame(height: 169)
             Text(
                 "¹ Distinct addresses. "
-                    + (model.coverage == "Strict"
-                        ? "Missing eMIOS slots can trigger a checkstop reset."
-                        : "Compatibility discards writes to absent eMIOS slots and returns zero on reads.")
+                    + (model.coverage == "Unused slots"
+                        ? "MAP-01 assumes absent eMIOS and LIN1 filter writes have no effect. Other unknown registers stop."
+                        : model.coverage == "Strict"
+                            ? "Missing eMIOS slots can trigger a checkstop reset."
+                            : "Compatibility discards writes to absent eMIOS slots and returns zero on reads.")
             )
             .font(.system(size: 11)).foregroundColor(.amber)
             HStack(spacing: 10) {

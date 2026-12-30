@@ -61,6 +61,9 @@ impl Runtime {
             chip.writes,
             indicators.lamps
         )?;
+        if let Some(i2c) = p.i2c_activity(1) {
+            write!(header, " nacks={} i2cBytes={}", i2c.nacks, i2c.bytes)?;
+        }
         if let Some(stopped) = m.last_checkstop() {
             write!(
                 header,
@@ -100,6 +103,7 @@ impl Runtime {
                 ft.channel() as u8
             )?;
         }
+        write!(header, " assumed={}", p.assumed_writes.len())?;
         let s = p.sound_signal(m.cycles());
         writeln!(
             header,

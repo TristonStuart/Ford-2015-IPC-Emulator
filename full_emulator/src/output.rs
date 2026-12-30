@@ -122,6 +122,13 @@ pub fn report(bench: &Bench) {
         ),
         None => println!("LCD    No active scanout"),
     }
+    if !p.assumed_writes.is_empty() {
+        let hits = p.assumed_writes.values().map(|h| h.writes).sum::<u64>();
+        println!(
+            "Map    [MAP-01] {hits} writes acknowledged without storage at {} absent register addresses",
+            p.assumed_writes.len()
+        );
+    }
     if let Some((first, _)) = p.unmodeled.iter().min_by_key(|(_, h)| h.first_tick) {
         let hits = p
             .unmodeled
@@ -159,6 +166,7 @@ pub fn mmio(bench: &Bench, path: &Path) -> io::Result<()> {
     let p = bench.machine.board().peripherals();
     for (kind, group) in [
         ("unmodeled", &p.unmodeled),
+        ("assumed_write", &p.assumed_writes),
         ("transfer_error", &p.transfer_errors),
     ] {
         for (address, h) in group {

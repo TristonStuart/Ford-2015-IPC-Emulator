@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-29 · Peripheral coverage and a narrower bus experiment
+
+Added timed RTC, CAN sampler, segment LCD, LINFlex setup and slave input, SPI and QuadSPI read behavior. Moved register dispatch and event scheduling to separate files. The old unconditional serial-flash status constant is gone. The status read now requires command issue and completion. The assumed QE value is documented.
+
+Compatibility now logs 11 unmodeled address accesses on the AJ first menu. All are in the second LINFlex filter bank. The [Unused slots experiment](board_profiles.md) recorded those and 206 eMIOS writes with no other fallback or hidden register storage. Other model gaps and reads retain strict behavior. Strict itself still restarts at the first eMIOS store.
+
+The first menu, Gauge Detail, Track Apps, Driver Assist and AK/RJ distribution screen all matched the earlier BMPs, including both As-Built encodings. A paced replay and unpaced trace produced identical frames, wire reports and PWM results. Synthetic and reference Mac window tests passed with serial cleanup. The two profile choices produce the same menu, which cannot establish the physical bus response.
+
 ## 2026-12-29 · DMA and I²C
 
 Replaced immediate copies with timed, interleaved transfer beats. Removed the 16 MiB synchronous-copy ceiling and the nested-start rejection. The PBL now waits for actual copy progress. AJ entry moved from instruction 413,444 to 413,516. The observed first menu remained byte-identical. 110 unresolved addresses accounted for 126 accesses, plus the separately counted transfer-error path. The PBL-only and AJ communication checks still passed.

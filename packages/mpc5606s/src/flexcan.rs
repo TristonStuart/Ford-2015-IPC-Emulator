@@ -298,6 +298,7 @@ impl Port {
         irq: &mut Interrupts,
         now: u64,
         out: &mut Vec<Traffic>,
+        sampler: &mut crate::can_sampler::Sampler,
     ) {
         while self.deadline() <= now && self.deadline() != NEVER {
             let at = self.deadline();
@@ -321,6 +322,12 @@ impl Port {
                 self.start = NEVER;
                 let candidate = self.candidate(r);
                 if let Some(tx) = self.wire.start(at, candidate) {
+                    sampler.advance(r, at);
+                    if r.word(self.base + 4) & 0x1000 == 0
+                        || !matches!(tx.sender, Sender::Controller(_))
+                    {
+                        sampler.start(r, self.channel, tx);
+                    }
                     self.stamp = self
                         .timer
                         .at(at.saturating_add(REFERENCE_HZ.div_ceil(u64::from(tx.rate))));

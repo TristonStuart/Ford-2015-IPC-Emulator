@@ -45,4 +45,6 @@ fn main() {
 - For a virtual module, derive frames from its own configuration. Use `machine.enqueue` and consume `event.traffic`. The [CAN guide](can.md) distinguishes timed delivery from direct device-level reception.
 - For debugging, call `Trace::observe` with immutable CPU registers, retired count and reference ticks. The same stimulus must produce the same outcome with the observer disabled.
 
+Use the [register dispatch module](../packages/mpc5606s/src/mmio.rs) to connect a new device and the [scheduler](../packages/mpc5606s/src/scheduler.rs) to supply its deadline. Add ordered device tests before changing the coverage ledger.
+
 The [CAN guide](can.md) covers separate buses, clocking, frame formats and timed samples. The peripheral and virtual wire crates have no host transport dependency.

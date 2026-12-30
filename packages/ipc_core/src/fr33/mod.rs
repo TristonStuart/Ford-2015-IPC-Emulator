@@ -32,6 +32,7 @@ impl Board {
             next: u64::MAX,
             data_reads: 0,
         };
+        b.mcu.attach_graphics(b.mem.graphics());
         b.initialize_pins();
         // [ASSUMPTION PIN-01] Nominal parked analog inputs in 10-bit
         // codes. ADC0 samples these only when the guest requests it.
@@ -56,6 +57,7 @@ impl Board {
     pub fn peek(&self, address: u32, width: Width) -> Option<u32> {
         self.mem
             .peek(address, width)
+            .or_else(|| self.mcu.serial_window(address, width))
             .or_else(|| self.mcu.peek_at(address, width, self.now))
     }
     pub fn cycles(&self) -> u64 {
@@ -141,8 +143,8 @@ impl Bus for Board {
             }
             return result;
         }
-        if a == 0x87fffffc {
-            return Ok(0x02000000u32 >> (32 - 8 * w as u32));
+        if let Some(value) = self.mcu.serial_window(a, w) {
+            return Ok(value);
         }
         if (0x00800000..0x00810000).contains(&a) {
             self.data_reads += 1

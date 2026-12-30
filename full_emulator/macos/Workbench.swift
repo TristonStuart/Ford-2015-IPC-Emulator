@@ -123,7 +123,7 @@ final class Workbench: ObservableObject {
     var canDrive: Bool {
         connected && profile.boot != .pattern && inputs.power != .off && reading.error == nil
     }
-    var coverage: String { profile.fallback && profile.boot != .pattern ? "Compatibility" : "Strict" }
+    var coverage: String { profile.boot == .pattern ? "Strict" : profile.coverage.rawValue }
 
     func beginClock() {
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
