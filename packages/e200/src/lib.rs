@@ -1,5 +1,7 @@
 //! A small VLE interpreter. No platform addresses, device IDs, or firmware labels.
 pub mod bus;
+mod cache;
+pub use cache::DecodeCache;
 pub mod decode;
 mod exceptions;
 mod execute;

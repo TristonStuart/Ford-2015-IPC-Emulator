@@ -19,6 +19,8 @@ full_emulator
 
 [Machine::step](../packages/ipc_core/src/machine.rs) fetches and executes one instruction and retires it only on success. The next boundary advances the virtual clock, services due peripheral events, handles reset or accepts an enabled external interrupt, then returns a small event record. Multi-register operations may already have produced partial bus effects when a subsequent transfer faults. Discard or inspect a stopped experiment rather than blindly retrying the instruction.
 
+The [bounded execution loop](performance.md#execution-paths) uses this same slot contract. A decode hit requires the current fetched bits and cannot suppress an access or an exception.
+
 The core has no host clock. Board deadlines advance on the guest timeline. The host [bench](../full_emulator/src/bench.rs) schedules one vehicle phase per modeled millisecond and samples the display when a scan completes. Host pacing may sleep. It never skips CPU instructions. The [DMA engine](dma.md) interleaves scheduled bus beats with CPU execution. See [assumptions](restrictions.md).
 
 ### Two time units

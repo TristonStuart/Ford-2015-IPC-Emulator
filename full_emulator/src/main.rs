@@ -32,6 +32,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --trace-aj               Print passive first-visit labels from the AJ reference
   --break TARGET           Stop at hex PC, reset, exception, irq, irq@N or scan
   --history N              Retain the last N attempted instruction positions
+  --no-decode-cache        Decode every instruction for comparison runs
   --steps N                Initial execution slots (default 64 million)
   --until-screen           End the initial run at the first populated frame
   --idle-ms N              Then apply 800 rpm for N virtual milliseconds
@@ -59,6 +60,7 @@ fn run() -> Result<(), String> {
     let mut session = false;
     let mut target = None;
     let mut history = 0;
+    let mut cache = true;
     let mut pwm = None;
     let mut can_log = None;
     let mut peers = std::collections::BTreeSet::new();
@@ -197,6 +199,10 @@ fn run() -> Result<(), String> {
                 chip_outputs.push((fmt, PathBuf::from(value()?)));
                 continue;
             }
+            "--no-decode-cache" => {
+                cache = false;
+                continue;
+            }
             "--break" => {
                 if target.is_some() {
                     return Err("specify one stop condition".into());
@@ -303,6 +309,7 @@ fn run() -> Result<(), String> {
     if chip_log.is_some() {
         bench.machine.trace_eeprom(true)
     }
+    bench.machine.set_decode_cache(cache);
     bench.debug.arm(target);
     bench.debug.set_depth(history);
     for (index, address) in peers {

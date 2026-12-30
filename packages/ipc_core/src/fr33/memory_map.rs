@@ -62,6 +62,7 @@ impl Memory {
             Width::Word => u32::from_be_bytes(slice.try_into().unwrap()),
         })
     }
+    #[inline]
     pub fn fetch(&self, a: u32) -> Result<u16, BusFault> {
         let fail = |kind| BusFault {
             address: a,

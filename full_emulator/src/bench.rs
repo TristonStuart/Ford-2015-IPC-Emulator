@@ -136,7 +136,12 @@ impl Bench {
         if self.debug.reached(Target::Pc(pos.pc), pos) {
             return self.stopped();
         }
-        for _ in 0..budget {
+        let mut remaining = budget;
+        let observe_each = self.trace.is_some()
+            || self.observe_clock.is_some()
+            || self.debug.depth() != 0
+            || matches!(self.debug.target(), Some(Target::Pc(_)));
+        while remaining != 0 {
             let m = &mut self.machine;
             if until.is_some_and(|end| m.cycles() >= end) {
                 break;
@@ -159,14 +164,30 @@ impl Bench {
                 self.pacing.wait(m.cycles());
                 self.next_sample = (ms + 1) * CYCLES_PER_MS;
             }
-            if let Some(trace) = &mut self.trace {
-                trace.observe(m.regs(), m.retired(), m.cycles())
-            }
-            self.debug.record(m.regs().pc, m.cycles(), m.retired());
-            let event = m.step()?;
-            if self.observe_clock.is_some() {
-                self.sample_clock();
-            }
+            let event = if observe_each {
+                if let Some(trace) = &mut self.trace {
+                    trace.observe(m.regs(), m.retired(), m.cycles())
+                }
+                self.debug.record(m.regs().pc, m.cycles(), m.retired());
+                remaining -= 1;
+                let e = m.step_event()?;
+                if self.observe_clock.is_some() {
+                    self.sample_clock()
+                }
+                if e.is_none() && matches!(self.debug.target(), Some(Target::Pc(_))) {
+                    let position = self.position();
+                    if self.debug.reached(Target::Pc(position.pc), position) {
+                        return self.stopped();
+                    }
+                }
+                e
+            } else {
+                let end = self.next_sample.min(until.unwrap_or(u64::MAX));
+                let (attempts, e) = m.run_to_event(remaining, end)?;
+                remaining -= attempts;
+                e
+            };
+            let Some(event) = event else { continue };
             if !event.traffic.is_empty()
                 && let Some(ft) = &mut self.adapter
             {

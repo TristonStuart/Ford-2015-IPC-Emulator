@@ -66,10 +66,26 @@ impl Processor {
     /// faulting instruction. Retrying a latched checkstop never touches MMIO.
     #[inline]
     pub fn step_event(&mut self, bus: &mut impl Bus) -> Result<Option<ExceptionEntry>, StepError> {
+        self.step_inner(bus, None)
+    }
+    #[inline]
+    pub fn step_cached(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: &mut crate::DecodeCache,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
+        self.step_inner(bus, Some(cache))
+    }
+    #[inline]
+    fn step_inner(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: Option<&mut crate::DecodeCache>,
+    ) -> Result<Option<ExceptionEntry>, StepError> {
         if let Some(fault) = self.checkstop {
             return Err(StepError::Checkstop(fault));
         }
-        match self.execute_one(bus) {
+        match self.execute_one(bus, cache) {
             Ok(()) => Ok(None),
             Err(StepError::Bus(fault)) if fault.kind == FaultKind::TransferError => {
                 self.transfer_error(fault).map(Some)
@@ -78,14 +94,22 @@ impl Processor {
         }
     }
     #[inline]
-    fn execute_one(&mut self, bus: &mut impl Bus) -> Result<(), StepError> {
+    fn execute_one(
+        &mut self,
+        bus: &mut impl Bus,
+        cache: Option<&mut crate::DecodeCache>,
+    ) -> Result<(), StepError> {
         let pc = self.regs.pc;
         let hi = bus.fetch16(pc)?;
-        let (op, bits, bytes) = if decode::is_long(hi) {
+        let (bits, bytes) = if decode::is_long(hi) {
             let bits = (u32::from(hi) << 16) | u32::from(bus.fetch16(pc.wrapping_add(2))?);
-            (decode::long(bits), bits, 4)
+            (bits, 4)
         } else {
-            (decode::short(hi), u32::from(hi), 2)
+            (u32::from(hi), 2)
+        };
+        let op = match cache {
+            Some(c) => c.lookup(pc, bits, bytes),
+            None => crate::cache::decode_word(bits, bytes),
         };
         let insn = op.ok_or(StepError::UnknownInstruction { bits, bytes })?;
         self.execute(bus, insn, pc.wrapping_add(u32::from(bytes)))?;

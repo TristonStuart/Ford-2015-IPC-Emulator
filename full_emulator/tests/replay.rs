@@ -131,3 +131,44 @@ fn strict_reset_stop_preserves_faulting_attempt_and_new_vector() {
     assert_eq!(b.run(3, false).unwrap(), Progress::Budget);
     assert_eq!(b.machine.resets(), 2)
 }
+
+#[test]
+fn fast_slices_and_uncached_observed_execution_agree_at_every_boundary() {
+    let images = synthetic::pattern();
+    let mut fast = Bench::new(Machine::new(&images, Boot::Reset, Coverage::Strict).unwrap());
+    fast.vehicle = Some(vehicle::Vehicle::default());
+    fast.traffic = Some(Vec::new());
+    let mut reference = fast.clone();
+    reference.machine.set_decode_cache(false);
+    reference.debug.set_depth(16);
+    for (budget, target) in [
+        (10, None),
+        (50, None),
+        (70000, Some(debugger::Target::Scan)),
+        (185003, None),
+        (46128, None),
+    ] {
+        fast.debug.arm(target);
+        reference.debug.arm(target);
+        assert_eq!(fast.run(budget, false), reference.run(budget, false));
+        assert_eq!(fast.machine.regs(), reference.machine.regs());
+        assert_eq!(fast.machine.cycles(), reference.machine.cycles());
+        assert_eq!(fast.machine.retired(), reference.machine.retired());
+        assert_eq!(fast.machine.scans(), reference.machine.scans());
+        assert_eq!(fast.machine.interrupts(), reference.machine.interrupts());
+        assert_eq!(fast.debug.hit(), reference.debug.hit());
+        assert_eq!(fast.display, reference.display);
+        assert_eq!(fast.traffic, reference.traffic);
+    }
+}
+
+#[test]
+fn run_to_event_obeys_execution_slots_and_never_fetches_across_the_deadline() {
+    let mut m = Machine::new(&synthetic::pattern(), Boot::Reset, Coverage::Strict).unwrap();
+    assert_eq!(m.run_to_event(0, 1000).unwrap().0, 0);
+    assert_eq!(m.run_to_event(1000, 0).unwrap().0, 0);
+    assert_eq!(m.run_to_event(1000, 33).unwrap().0, 3);
+    assert_eq!((m.cycles(), m.retired(), m.regs().pc), (48, 3, 20));
+    assert_eq!(m.run_to_event(4, 10000).unwrap().0, 4);
+    assert_eq!((m.cycles(), m.retired()), (112, 7));
+}

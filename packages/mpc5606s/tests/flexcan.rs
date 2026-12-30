@@ -224,3 +224,22 @@ fn timer_wraps_and_timestamp_sync_on_buffer_zero_restores_zero() {
     assert_eq!(m.peek(slot(B, 0) + 2, Half), Some(4));
     assert_eq!(m.peek_at(B + 8, Word, 512), Some(0));
 }
+
+#[test]
+fn leaving_freeze_after_sof_does_not_store_the_frame_in_progress() {
+    let mut m = setup();
+    write(&mut m, B, ACTIVE | 0x50000000, 0);
+    rx(&mut m, B, 3, 0x111, 0x7ff);
+    let f = Frame::new(0x111, &[1, 2, 3]).unwrap();
+    m.enqueue(Can1, Node::Vehicle, f, 0);
+    m.advance(1);
+    write(&mut m, B, ACTIVE, 4096);
+    let first = m.advance(20000);
+    assert_eq!(first.traffic.len(), 1);
+    assert_eq!(first.traffic[0].outcome, Outcome::Inactive);
+    assert_eq!(m.peek(B + 48, Word), Some(0));
+    m.enqueue(Can1, Node::Vehicle, f, 20000);
+    let second = m.advance(40000);
+    assert_eq!(second.traffic[0].outcome, Outcome::Received);
+    assert_eq!(m.peek(B + 48, Word), Some(8))
+}

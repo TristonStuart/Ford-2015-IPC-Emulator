@@ -25,6 +25,7 @@ impl Registers {
             Special::Ivpr => &mut self.ivpr,
         }
     }
+    #[inline]
     fn calculate(&mut self, op: Alu, x: u32, y: u32) -> Result<u32, StepError> {
         use Alu::*;
         Ok(match op {

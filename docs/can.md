@@ -57,6 +57,8 @@ In the compatibility run to the first populated screen there was one mismatched 
 
 With the original PBL and AJ/RH under Unused slots, the first menu had 221 successful outgoing frames. With CAN1 ACK suppressed from reset the same menu appeared with zero successful transmissions, 8,763 ACK errors and TEC 128. In a separate run, removing ACK after 3,550 ms for 400 ms stopped outgoing completions at 260. Restoring ACK gave 314 completions and TEC 74 after 450 ms, then TEC 0 after another 2,000 ms. Restoring the disconnected checkpoint and reconnecting reproduced the first 450 ms of traffic and LCD output exactly. This comparison applies only to this virtual link.
 
+In the application-only AK/RJ run with As-Built settings, one vehicle frame began at tick 20,736,001 while CAN1 was frozen. The controller became active at 20,745,388 before end of frame at 20,751,617. An earlier model checked only at completion and delivered this partial frame. Rejecting it as inactive moved the first populated scan from 87 to 88. The final menu pixels matched. Both As-Built file types, direct decoding and cached decoding gave identical results. The [freeze test](../packages/mpc5606s/tests/flexcan.rs) isolates this ordering without firmware.
+
 ## Reuse
 
 Use `can::Frame::new` for standard data frames, `Frame::extended` for extended data frames and `Frame::remote` for remote requests. `Frame::id()` returns a u32. Use `is_extended()` to distinguish an extended frame with a small numeric ID. For remote frames the requested length is in `dlc()` while `data()` is empty.

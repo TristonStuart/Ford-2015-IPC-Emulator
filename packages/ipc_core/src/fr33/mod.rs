@@ -93,11 +93,16 @@ impl Board {
             .deadline()
             .min(self.chip.busy_until().unwrap_or(u64::MAX))
     }
+    #[inline]
     pub(crate) fn tick(&mut self, cycles: u32) -> Result<Option<mpc5606s::Tick>, BusFault> {
         self.now += self.mcu.ticks_for_cpu(cycles);
         if self.now < self.next {
             return Ok(None);
         }
+        self.service_devices().map(Some)
+    }
+    #[inline(never)]
+    fn service_devices(&mut self) -> Result<mpc5606s::Tick, BusFault> {
         if self.chip.busy_until().is_some_and(|end| self.now >= end) {
             self.chip.advance(self.now);
             self.mcu.drive_pin(0x2c, self.chip.data_out());
@@ -117,7 +122,7 @@ impl Board {
             self.mcu.complete_dma(result)?;
         }
         self.schedule();
-        Ok(Some(tick))
+        Ok(tick)
     }
     // Sample pin levels after any SIUL write. Parallel port writes and pin
     // mux changes must reach exactly the same chip as individual byte writes.
@@ -132,6 +137,7 @@ impl Board {
     }
 }
 impl Bus for Board {
+    #[inline]
     fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
         self.mem.fetch(a)
     }

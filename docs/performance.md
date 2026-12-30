@@ -6,12 +6,34 @@ The [timeline](architecture.md#two-time-units) runs at 64 million reference tick
 
 | Apple Silicon, release build, Unused slots | Modeled seconds | Wall seconds | Relative speed |
 | --- | ---: | ---: | ---: |
-| AJ/RH reset with logical EEPROM through first populated scan | 3.1256 | 1.0925 | 2.86× |
-| Same reset plus 10 s of idle, three runs | 13.1256 | 4.9242, 4.9215, 5.0995 | 2.57–2.67× |
-| First populated scan with requested 1× pacing | 3.1256 | 3.1292 | 1.00× |
+| AJ/RH reset with logical EEPROM through first populated scan | 3.1256 | 0.7575 | 4.13× |
+| Same reset plus 10 s of idle, three runs | 13.1256 | 3.7419, 3.5860, 3.4896 | 3.51–3.76× |
+| First populated scan with requested 1× pacing | 3.1256 | 3.1264 | 1.00× |
 
 All three idle runs produced the same final BMP and PWM report. The paced and unpaced first screens, mixer counts and PWM reports matched exactly. An earlier build (`8a50eba`) measured 3.13–3.17× during the idle test. This version schedules PWM matches and output transitions, including multiple digital edges per instruction. Differences in host load also affect the timings. The host composed every scan at the [programmed DCU rate](display.md). No desktop GUI, physical adapter or live bus was involved. A single host and a partial board model limit how far these measurements generalize.
 
 The first Rust checkpoint (`a28dfac`) used fixed 64 MHz and immediate oscillator readiness. Its first screen took 3.097 modeled seconds, about 29 ms less than this checkpoint. The [blend rounding change](display.md#assumptions-to-verify) altered the first BMP by at most one level per component.
 
 To repeat, use the Unused slots example in [board profiles](board_profiles.md). Leave tracing off, then add `--idle-ms 10000`. To test pacing, use `--speed 1` or `--speed 2`. The pacer delays the host when ahead. A requested speed is a target. Events are never dropped to meet it. A host serial client runs on wall time. Keep pacing at 1× for serial testing.
+
+## Execution paths
+
+The [direct-mapped decode table](../packages/e200/src/cache.rs) is a host optimization. All instructions are still fetched from the current guest address space. A long VLE instruction fetches the second halfword even on a cache hit. The address selects a slot, but reuse requires the complete current bit pattern. Short encodings have no upper halfword, while a long instruction always has a nonzero prefix. Immediate branch offsets are applied to the current PC in the executor. A store to executable RAM can change either halfword or replace a long instruction with two short ones.
+
+The table has 4,096 entries. Capacity affects replacement frequency only. Use `--no-decode-cache` or `Machine::set_decode_cache(false)` to disable it. Standalone `Processor::step` and `step_event` always decode directly. `Processor::step_cached` takes an explicit host table.
+
+The [board loop](../packages/ipc_core/src/machine.rs) executes each slot up to the earliest device event, host sample time or budget. Ordinary steps with no event avoid building an empty host report. Every slot checks deadlines and interrupt acceptance. The [bench](../full_emulator/src/bench.rs) returns to the outer host loop each instruction for PC stops, clock observation, instruction history or symbol tracing. Event stops are visible in either loop.
+
+### Comparison with the previous core
+
+A second comparison ran AJ/RH from reset through the first screen and 3 seconds of idle, with the CAN, PWM, MMIO and Microwire observers enabled. It included the same 97,779,715 retirements per run.
+
+| Execution | Wall seconds |
+| --- | ---: |
+| Previous build `9f5a3f9` | 2.5721, 2.4206 |
+| Current, normal | 1.5883, 1.6899, 1.6039 |
+| Current, `--no-decode-cache` | 1.8400 |
+| Current, `--history 48 --trace-clocks --trace-aj` | 2.2110 |
+| Current, `--no-decode-cache --history 48` | 2.2808 |
+
+Each run produced identical final pixels, chip contents, transaction logs, CAN frames, PWM reports and unknown-register reports. Both decoder settings also matched at the first display interrupt in register values and recent instruction history. [Fetch tests](../packages/e200/tests/instructions.rs) cover executable RAM, length changes and a second-halfword bus error. [Batch tests](../full_emulator/tests/replay.rs) verify before-fetch stops and observer equivalence. Timings vary with host load and the observed workload.

@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Instruction throughput and equivalence
+
+The [core loop](performance.md#execution-paths) returns on events, time boundaries and budgets. A small decode table checks all fetched bits before reuse. Direct and observed paths remain available. Guest-written instructions and failed second fetches have their own tests. Three first-menu plus ten-second idle runs measured 3.51–3.76 times modeled speed on Apple Silicon.
+
+The previous build matched the new accelerated and uncached paths, including EEPROM, CAN, PWM, MMIO, frame and register comparisons. The earlier pre-gating reference differed on AK/RJ. A trace confirmed CAN1 was frozen at the start of an incoming vehicle frame. Skipping that partial reception moved the first menu to scan 88. See the [CAN timing note](can.md#what-the-reference-run-showed). Both FORScan paths agree. All five reference image comparisons passed.
+
 ## 2026-12-30 · Run-mode clock gating
 
 The MCU now applies [peripheral clock gates](clocks.md) to peripheral time and DMA requests. Status words are visible in clock traces and session reports. The guest fixture requests clocks through the real controller interface. Separate peripheral tests can start from an explicitly prepared DRUN group. The FR33 machine starts with all run policies cleared.

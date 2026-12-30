@@ -155,3 +155,83 @@ fn software_vector_entry_uses_the_common_offset_and_saves_the_interrupted_pc() {
     assert_eq!(cpu.regs.srr0, 0x10202);
     assert_eq!(cpu.regs.srr1, Registers::EXTERNAL_ENABLE | 1);
 }
+
+#[test]
+fn cached_execution_observes_guest_stores_and_instruction_length_changes() {
+    let mut m = Ram([0; 64]);
+    let mut cpu = Processor::new(16);
+    let mut cache = e200::DecodeCache::default();
+    m.write(16, Width::Word, 0x1c830001).unwrap(); // e_add16i r4,r3,1
+    cpu.step_cached(&mut m, &mut cache).unwrap();
+    assert_eq!(cpu.regs.gpr[4], 1);
+    // Rewrite only the trailing halfword and repeat at the same PC.
+    m.write(18, Width::Half, 3).unwrap();
+    cpu.regs.pc = 16;
+    cpu.step_cached(&mut m, &mut cache).unwrap();
+    assert_eq!(cpu.regs.gpr[4], 3);
+    // Guest e_stw replaces the previous long instruction by a pair of
+    // short instructions. Each next fetch must see the latest bytes.
+    m.write(12, Width::Word, 0x54830000).unwrap();
+    cpu.regs.pc = 12;
+    cpu.regs.gpr[3] = 16;
+    cpu.regs.gpr[4] = 0x48f3e8ff;
+    cpu.step_cached(&mut m, &mut cache).unwrap();
+    cpu.step_cached(&mut m, &mut cache).unwrap();
+    assert_eq!((cpu.regs.pc, cpu.regs.gpr[3]), (18, 15));
+    cpu.step_cached(&mut m, &mut cache).unwrap();
+    assert_eq!(cpu.regs.pc, 16);
+    m.write(16, Width::Half, 0).unwrap();
+    assert!(matches!(
+        cpu.step_cached(&mut m, &mut cache),
+        Err(StepError::UnknownInstruction { bits: 0, bytes: 2 })
+    ));
+    assert_eq!(cpu.regs.pc, 16)
+}
+#[test]
+fn a_cache_hit_still_fetches_both_halves_and_propagates_bus_termination() {
+    use std::cell::Cell;
+    struct Port {
+        reads: Cell<u32>,
+        fail: bool,
+    }
+    impl Bus for Port {
+        fn fetch16(&self, a: u32) -> Result<u16, BusFault> {
+            self.reads.set(self.reads.get() + 1);
+            if self.fail && a == 2 {
+                return Err(BusFault {
+                    address: 2,
+                    width: Width::Half,
+                    access: Access::Fetch,
+                    kind: FaultKind::Unmapped,
+                });
+            }
+            Ok(if a == 0 { 0x1c83 } else { 1 })
+        }
+        fn read(&mut self, _: u32, _: Width) -> Result<u32, BusFault> {
+            unreachable!()
+        }
+        fn write(&mut self, _: u32, _: Width, _: u32) -> Result<(), BusFault> {
+            unreachable!()
+        }
+    }
+    let mut m = Port {
+        reads: Cell::new(0),
+        fail: false,
+    };
+    let mut cpu = Processor::new(0);
+    let mut cache = e200::DecodeCache::default();
+    for _ in 0..2 {
+        cpu.regs.pc = 0;
+        cpu.step_cached(&mut m, &mut cache).unwrap();
+    }
+    assert_eq!(m.reads.get(), 4);
+    m.fail = true;
+    cpu.regs.pc = 0;
+    assert!(matches!(
+        cpu.step_cached(&mut m, &mut cache),
+        Err(StepError::Bus(BusFault { address: 2, .. }))
+    ));
+    assert_eq!(m.reads.get(), 6);
+    assert_eq!(cpu.retired, 2);
+    assert_eq!(cpu.regs.pc, 0)
+}
