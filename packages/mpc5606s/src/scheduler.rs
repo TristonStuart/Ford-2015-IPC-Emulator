@@ -189,8 +189,11 @@ impl Peripherals {
         self.rtc
             .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(time));
         let sysclk = self.clocks.domain.at(time);
-        self.quad
-            .advance(&mut self.r, &mut self.irq, self.gates.quad().at(time));
+        let local = self.gates.quad().at(time);
+        if self.quad.due <= local && self.quad.due != u64::MAX {
+            self.quad.advance(&mut self.r, local);
+            self.sync_spi(2, sysclk);
+        }
         for (n, gate) in gates::SPI.into_iter().enumerate() {
             let local = self.gates[gate].at(sysclk);
             if self.spi[n].due <= local {

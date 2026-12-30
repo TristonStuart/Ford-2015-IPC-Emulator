@@ -226,3 +226,61 @@ fn a_data_array_load_holds_the_cpu_while_external_wires_continue() {
     }
     assert_eq!(input.get(Slot::DataFlash), Some(raw.as_slice()));
 }
+
+#[test]
+fn a_guest_configured_quadspi_read_moves_graphics_to_ram_through_dma() {
+    let q = 0xfffa_8000;
+    let ram = 0x4000_0010;
+    let mut code = Vec::new();
+    for (a, v) in [
+        (0xc3fd_c080, 8),
+        (0xc3fd_c004, 0x30005af0),
+        (0xc3fd_c004, 0x3000a50f),
+        (q, 0x88),
+        (q + 0x100, 5),
+        (0xfffd_c000, 0x86000000),
+    ] {
+        store(&mut code, a, v)
+    }
+    for (i, value) in [
+        0x87ff_fffc,
+        0x0202_0000,
+        4,
+        0,
+        ram,
+        0x0020_0004,
+        0,
+        0x0020_0008,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        store(&mut code, 0xfff4_5000 + i as u32 * 4, value);
+    }
+    store(&mut code, 0xfff4_400c, 1);
+    store(&mut code, q + 0x164, 1 << 21);
+    store(&mut code, q + 0x104, (127 << 16) | 3);
+    let issued = code.len() as u64;
+    code.push(0xe800_0000);
+    let mut image = program(&code, 8);
+    let mut data = vec![0xff; images::DATA_SIZE];
+    for (offset, cell) in data[..256].iter_mut().enumerate() {
+        *cell = (offset as u8) ^ 0x42;
+    }
+    image.put(Slot::Graphics, &data).unwrap();
+    let mut m = Machine::new(&image, Boot::Reset, Coverage::Strict).unwrap();
+    m.run(issued).unwrap();
+    assert_eq!(m.board().peripherals().quadspi_activity().pending, 127);
+    assert_eq!(m.board().peek(ram, Width::Word), Some(0));
+    m.run(700).unwrap();
+    for i in 0..127 {
+        assert_eq!(m.board().peek(ram + i, Width::Byte), Some((i + 5) ^ 0x42));
+    }
+    assert_eq!(m.board().peek(ram + 127, Width::Byte), Some(0));
+    assert_eq!(m.board().graphics_reads(), 0);
+    let p = m.board().peripherals();
+    assert_eq!(p.quadspi_activity().dma_drained, 32);
+    assert_eq!(p.quadspi_activity().buffered, 0);
+    assert_eq!(p.quadspi_activity().completed, 1);
+    assert!(p.unmodeled.is_empty());
+}

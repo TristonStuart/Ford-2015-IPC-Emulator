@@ -51,6 +51,7 @@ pub type DataFlashPhase = FlashPhase;
 pub use flash::timing::ReadBuffers;
 pub use flexcan::{BusOffHistory, Statistics as CanStatistics};
 pub use mode_entry::ClockPhase;
+pub use quadspi::Statistics as QuadSpiStatistics;
 use registers::*;
 pub use sgl::Signal as SoundSignal;
 use std::collections::BTreeMap;
@@ -241,6 +242,16 @@ impl Peripherals {
     pub fn serial_window(&self, a: u32, w: Width) -> Option<u32> {
         self.quad.window(&self.r, a, w)
     }
+    pub fn quadspi_activity(&self) -> QuadSpiStatistics {
+        self.quad.stats()
+    }
+    /// Serial flash ARDB transfer by a DMA master. None means use
+    /// the normal bus path without automatic pop.
+    pub fn serial_dma_window(&mut self, a: u32, w: Width, now: u64) -> Option<u32> {
+        let value = self.quad.dma_read(&mut self.r, a, w)?;
+        self.sync_spi(2, self.clocks.domain.at(now));
+        Some(value)
+    }
     pub fn spi_activity(&self, i: usize) -> Option<SpiActivity> {
         Some(self.spi.get(i)?.stats)
     }
@@ -253,7 +264,16 @@ impl Peripherals {
         }
     }
     fn sync_spi(&mut self, index: usize, sys: u64) {
-        let levels = self.spi[index].sync(&self.r, &mut self.irq, index);
+        let mut levels = self.spi[index].sync(&self.r, &mut self.irq, index);
+        if index == 2 {
+            if self.r.word(quadspi::BASE) & 128 != 0 {
+                // PXD10RM Table 13-4. DSPI RFDF and serial flash
+                // RBDF share receive request source 6, never both.
+                levels[1] = quadspi::Flash::sync(&self.r, &mut self.irq);
+            } else {
+                self.irq.clear(206);
+            }
+        }
         let enabled = self.gates[gates::SPI[index]].enabled;
         for (i, active) in levels.into_iter().enumerate() {
             self.dma.request_line(
@@ -262,9 +282,6 @@ impl Peripherals {
                 enabled && active,
                 sys,
             );
-        }
-        if index == 2 && self.r.word(quadspi::BASE) & 128 != 0 {
-            quadspi::Flash::sync(&self.r, &mut self.irq);
         }
     }
     /// Attach initial bytes while creating a board. Never write

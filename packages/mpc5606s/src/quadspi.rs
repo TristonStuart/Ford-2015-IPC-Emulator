@@ -1,5 +1,7 @@
 //! Serial flash controller. The status and command FIFO are distinct from
 //! ordinary graphics reads through the AHB window. PXD10RM chapter 30.
+mod rx;
+mod transfer;
 use crate::{
     REFERENCE_HZ,
     clocks::{ClockConfig, PLL1},
@@ -8,9 +10,9 @@ use crate::{
 };
 use e200::Width;
 use std::sync::Arc;
+use transfer::Transfer;
 pub(super) const BASE: u32 = 0xfffa8000;
 pub const RX_WINDOW: u32 = 0x87ff_fffc;
-const ICR: u32 = BASE + 0x104;
 const RBSR: u32 = BASE + 0x10c;
 const RBDR: u32 = BASE + 0x110;
 const STATUS: u32 = BASE + 0x15c;
@@ -19,14 +21,31 @@ const ENABLE: u32 = BASE + 0x164;
 const BUSY: u32 = 3;
 const RXNE: u32 = 1 << 16;
 const COMPLETE: u32 = 1;
+const OVERFLOW: u32 = 1 << 17;
+const DRAIN_DMA: u32 = 1 << 21;
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Statistics {
+    pub commands: u64,
+    pub completed: u64,
+    pub received: u64,
+    pub drained: u64,
+    pub dma_drained: u64,
+    pub overflows: u64,
+    pub interrupted: u64,
+    pub last_opcode: Option<u8>,
+    pub pending: u16,
+    pub buffered: u8,
+}
+
 const NEVER: u64 = u64::MAX;
 
 #[derive(Clone)]
 pub(super) struct Flash {
     graphics: Option<Arc<[u8]>>,
     pub due: u64,
-    read: u32,
-    filled: u32,
+    transfer: Option<Transfer>,
+    rx: rx::Buffer,
+    stats: Statistics,
     status2: u8,
 }
 impl Default for Flash {
@@ -36,8 +55,9 @@ impl Default for Flash {
         Self {
             graphics: None,
             due: NEVER,
-            read: 0,
-            filled: 0,
+            transfer: None,
+            rx: Default::default(),
+            stats: Default::default(),
             status2: 2,
         }
     }
@@ -73,14 +93,25 @@ impl Flash {
     pub fn attach(&mut self, bytes: Arc<[u8]>) {
         self.graphics = Some(bytes);
     }
+    pub fn stats(&self) -> Statistics {
+        Statistics {
+            pending: self.transfer.map_or(0, |t| t.remaining),
+            buffered: self.rx.len(),
+            ..self.stats
+        }
+    }
     pub fn reset(&mut self) {
+        if self.transfer.is_some() {
+            self.stats.interrupted += 1
+        }
         *self = Self {
             graphics: self.graphics.take(),
+            stats: self.stats,
             status2: self.status2,
             ..Self::default()
         };
     }
-    pub fn sync(r: &Registers, irq: &mut Interrupts) {
+    pub fn sync(r: &Registers, irq: &mut Interrupts) -> bool {
         let enabled = if active(r) {
             r.word(FLAGS) & r.word(ENABLE)
         } else {
@@ -88,6 +119,7 @@ impl Flash {
         };
         for (v, mask) in [
             (201, 0x04020200),
+            (202, 0),
             (203, 1 << 27),
             (204, 1),
             (205, 1 << 16),
@@ -99,15 +131,22 @@ impl Flash {
                 irq.clear(v)
             }
         }
+        active(r) && r.word(ENABLE) & DRAIN_DMA != 0 && r.word(STATUS) & RXNE != 0
     }
     pub fn window(&self, r: &Registers, a: u32, w: Width) -> Option<u32> {
-        if !(RX_WINDOW..RX_WINDOW + 4).contains(&a) || a - RX_WINDOW + w as u32 > 4 {
+        self.rx.window(r, a, w)
+    }
+    /// The eDMA master receives a word at ARDB and advances its
+    /// circular read pointer. CPU loads leave it for a flag write.
+    pub fn dma_read(&mut self, r: &mut Registers, a: u32, w: Width) -> Option<u32> {
+        if a != RX_WINDOW || w != Width::Word || !active(r) || r.word(ENABLE) & DRAIN_DMA == 0 {
             return None;
         }
-        if self.read >= self.filled {
-            return Some(0);
+        let value = self.rx.window(r, a, w)?;
+        if self.rx.pop(r) {
+            self.stats.dma_drained += 1;
         }
-        Some(r.read(RBDR + self.read + (a - RX_WINDOW), w))
+        Some(value)
     }
     pub fn read(&self, r: &Registers, a: u32) -> u32 {
         if a == FLAGS && !active(r) {
@@ -116,22 +155,16 @@ impl Flash {
             r.word(a)
         }
     }
-    fn rx_status(&self, r: &mut Registers) {
-        let avail = self.filled.saturating_sub(self.read);
-        r.put(RBSR, (self.read << 16) | (avail << 8));
-        let ready = if avail != 0 { RXNE } else { 0 };
-        r.put(STATUS, (r.word(STATUS) & !RXNE) | ready);
-        r.put(FLAGS, (r.word(FLAGS) & !RXNE) | ready);
-    }
     pub fn configure(&mut self, r: &mut Registers, v: u32) {
         if v & 0x400 != 0 || !active(r) {
-            self.read = 0;
-            self.filled = 0;
-            self.rx_status(r);
+            self.rx.clear(r)
         }
         if !active(r) {
+            if self.transfer.take().is_some() {
+                self.stats.interrupted += 1
+            }
             self.due = NEVER;
-            r.put(STATUS, 0);
+            r.put(STATUS, 0)
         }
     }
     pub fn write(
@@ -159,29 +192,28 @@ impl Flash {
                     r.put(FLAGS, r.word(FLAGS) | 0x40);
                     return true;
                 }
-                let n = v >> 16;
-                // [UNIMPLEMENTED QSPI-03] Selected read commands only.
-                // No programming, erase, invented part ID or pretend success.
-                if r.word(BASE) & 0x78 != 8 || !(1..=60).contains(&n) {
+                // [UNIMPLEMENTED QSPI-03] Other devices and operations
+                // are host model gaps. Do not synthesize an ID or a
+                // successful modification of the graphics image.
+                if r.word(BASE) & 0x78 != 8 {
                     return false;
                 }
-                let periods = match v & 255 {
-                    0x35 | 0x05 => 8 + n * 8,
-                    0x03 => 32 + n * 8,
-                    0xeb if self.status2 & 2 != 0 => 20 + n * 2,
-                    _ => return false,
+                let Some(transfer) = Transfer::read(
+                    v,
+                    r.word(BASE + 0x100),
+                    self.status2 & 2 != 0,
+                    now,
+                    source(r, profile, sys),
+                    r.word(BASE + 0x108) & 1 != 0,
+                ) else {
+                    return false;
                 };
-                let hz = source(r, profile, sys);
-                let divider = 1 + u64::from(r.word(BASE + 0x108) & 1 != 0 && v & 255 != 0xeb);
                 r.put(a, v);
                 r.put(STATUS, r.word(STATUS) | BUSY);
-                self.due = if hz == 0 {
-                    NEVER
-                } else {
-                    now.saturating_add(
-                        (divider * u64::from(periods) * REFERENCE_HZ).div_ceil(u64::from(hz)),
-                    )
-                };
+                self.due = transfer.due();
+                self.stats.commands += 1;
+                self.stats.last_opcode = Some(transfer.opcode);
+                self.transfer = Some(transfer);
             }
             0x108 => {
                 if r.word(BASE) & 0x4000 != 0 {
@@ -193,9 +225,8 @@ impl Flash {
             0x160 => {
                 if active(r) {
                     r.put(a, r.word(a) & !(v & 0x0c0302e1));
-                    if v & RXNE != 0 && self.read < self.filled {
-                        self.read += 4;
-                        self.rx_status(r);
+                    if v & RXNE != 0 && self.rx.pop(r) {
+                        self.stats.drained += 1;
                     }
                 }
             }
@@ -204,36 +235,44 @@ impl Flash {
         }
         true
     }
-    pub fn advance(&mut self, r: &mut Registers, irq: &mut Interrupts, now: u64) {
-        if now < self.due || self.due == NEVER {
-            return;
-        }
-        self.due = NEVER;
-        let cmd = r.word(ICR);
-        let count = cmd >> 16;
-        let start = r.word(BASE + 0x100);
-        self.read = 0;
-        self.filled = count;
-        for i in 0..count.next_multiple_of(4) {
-            let byte = if i >= count {
-                0
-            } else {
-                match cmd & 255 {
-                    0x35 => self.status2,
-                    0x05 => 0,
-                    _ => self
-                        .graphics
-                        .as_deref()
-                        .and_then(|mem| mem.get((start.wrapping_add(i) & 0xffffff) as usize))
-                        .copied()
-                        .unwrap_or(0xff),
-                }
+    fn receive(&self, t: Transfer) -> u32 {
+        let mut data = [0; 4];
+        for (i, byte) in data.iter_mut().take(t.count().into()).enumerate() {
+            *byte = match t.opcode {
+                0x35 => self.status2,
+                0x05 => 0,
+                _ => self
+                    .graphics
+                    .as_ref()
+                    .and_then(|g| g.get((t.address as usize + i) & 0xffffff))
+                    .copied()
+                    .unwrap_or(0xff),
             };
-            r.set(RBDR + i, Width::Byte, byte.into());
         }
-        r.put(STATUS, r.word(STATUS) & !BUSY);
-        r.put(FLAGS, r.word(FLAGS) | COMPLETE);
-        self.rx_status(r);
-        Self::sync(r, irq);
+        u32::from_be_bytes(data)
+    }
+    pub fn advance(&mut self, r: &mut Registers, now: u64) {
+        while self.due <= now && self.due != NEVER {
+            let mut t = self.transfer.take().expect("scheduled serial operation");
+            let n = t.count();
+            if self.rx.push(r, self.receive(t), n) {
+                self.stats.received += u64::from(n);
+                t.advance(n);
+                if t.remaining != 0 {
+                    self.due = t.due();
+                    self.transfer = Some(t);
+                    continue;
+                }
+                self.stats.completed += 1;
+            } else {
+                // A full buffer stops the current read. Unread entries
+                // remain visible and TFF accompanies the sticky RBOF.
+                self.stats.overflows += 1;
+                r.put(FLAGS, r.word(FLAGS) | OVERFLOW);
+            }
+            self.due = NEVER;
+            r.put(STATUS, r.word(STATUS) & !BUSY);
+            r.put(FLAGS, r.word(FLAGS) | COMPLETE);
+        }
     }
 }

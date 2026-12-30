@@ -159,7 +159,12 @@ impl Board {
         // A single master serializes memory traffic without CPU wait states.
         while let Some(beat) = self.mcu.poll_dma(self.now) {
             let result = match beat {
-                Beat::Read { address, width } => self.read(address, width),
+                Beat::Read { address, width } => {
+                    match self.mcu.serial_dma_window(address, width, self.now) {
+                        Some(v) => Ok(v),
+                        None => self.read(address, width),
+                    }
+                }
                 Beat::Write {
                     address,
                     width,

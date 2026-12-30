@@ -39,6 +39,22 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    let q = p.quadspi_activity();
+    if let Some(opcode) = q.last_opcode {
+        println!(
+            "QSPI   {:02x} last   {} commands   {} completed   {} bytes   {} buffered   {} pending   {} CPU pops   {} DMA pops   {} overflows   {} interrupted",
+            opcode,
+            q.commands,
+            q.completed,
+            q.received,
+            q.buffered,
+            q.pending,
+            q.drained,
+            q.dma_drained,
+            q.overflows,
+            q.interrupted
+        );
+    }
     if let Some(lights) = m.board().lighting() {
         for (side, face) in lights.faces.into_iter().enumerate() {
             println!(

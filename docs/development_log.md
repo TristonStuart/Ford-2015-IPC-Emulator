@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Serial graphics reads and DMA
+
+The [QuadSPI receiver](quadspi.md) now advances at serial word boundaries. A 60-byte capacity was previously treated as a command length limit. The [ring](../packages/mpc5606s/src/quadspi/rx.rs) permits a longer read while space is available. Overflow sets the guest flags and leaves the unread data intact. DMA receives source 6 when enabled. The CPU and DMA consume data differently.
+
+All 375 tests passed. A synthetic guest configured a 127-byte transfer through the actual board and DMA interfaces. An independent 275-byte stream was restored midway and matched from the same tick. The five reference screen, CAN and PWM comparisons matched the previous model. AJ used a single explicit status command by the first screen. Most of its graphics data came through the separate memory aperture.
+
 ## 2026-12-30 · Command-line source layout
 
 Moved argument parsing, hardware and link setup, batch execution, pipe and scenario setup, and exports out of the 851-line entry file. The [source map](architecture.md#command-line-entry-points) points to each owner. The portable core and GUI have no dependency on these launch types. Help and invalid option combinations now return before firmware access.

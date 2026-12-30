@@ -562,7 +562,7 @@ impl Peripherals {
                 self.clocks.profile,
                 hz,
             ) {
-                quadspi::Flash::sync(&self.r, &mut self.irq);
+                self.sync_spi(2, self.clocks.domain.at(now));
             } else {
                 self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;
             }

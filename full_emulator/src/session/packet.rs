@@ -118,6 +118,23 @@ impl Runtime {
             m.bus_wait_ticks(),
             u8::from(m.waiting_for_bus())
         )?;
+        let q = p.quadspi_activity();
+        write!(
+            header,
+            " qspiCommands={} qspiDone={} qspiBytes={} qspiBuffered={} qspiPending={} qspiCpu={} qspiDma={} qspiOverflow={} qspiInterrupted={}",
+            q.commands,
+            q.completed,
+            q.received,
+            q.buffered,
+            q.pending,
+            q.drained,
+            q.dma_drained,
+            q.overflows,
+            q.interrupted
+        )?;
+        if let Some(opcode) = q.last_opcode {
+            write!(header, " qspiOpcode={opcode}")?
+        }
         for (i, mask) in p.peripheral_masks().into_iter().enumerate() {
             write!(header, " ps{i}={mask}")?
         }
