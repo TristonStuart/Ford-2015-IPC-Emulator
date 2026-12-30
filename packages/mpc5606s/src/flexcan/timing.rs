@@ -3,7 +3,7 @@
 use super::*;
 use crate::registers::CGM;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Timer {
     value: u16,
     at: u64,

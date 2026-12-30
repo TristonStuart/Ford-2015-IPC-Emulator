@@ -17,3 +17,6 @@ jobs:
       - run: cargo +stable clippy --workspace --all-targets --locked --offline -- -D warnings
       - run: cargo +stable test --workspace --locked --offline
       - run: cargo +stable run --release --locked --offline
+      - name: Build the native Mac bundle
+        if: runner.os == 'macOS'
+        run: ./build-mac.command --build-only

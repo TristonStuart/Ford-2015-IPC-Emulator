@@ -1,0 +1,30 @@
+# Driving the Rust bench from another host
+
+Start `target/release/full_emulator --session` with the normal image, boot-mode and coverage options. With no files it uses the synthetic test. Send one ASCII command per LF-terminated line to stdin. The worker writes packets only for `run` and `step`. Send either command last in a batch and read the complete response before sending the next batch. Input errors are reported on stderr and end the worker. A model stop is sent as part of the response and inspection remains available.
+
+The host controls elapsed time. There is no wall-clock sleep in session mode. Requests that need no elapsed time can end with `run 0`.
+
+| Command | Effect |
+| --- | --- |
+| `run 20` | Advance by 20 virtual milliseconds, splitting input updates at millisecond boundaries. |
+| `step 1` | Attempt one instruction. A synchronous exception or reset need not retire it. |
+| `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
+| `set rpm 800` | Update one vehicle input. See units below. |
+| `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
+| `send 0 s 123 010203` | Queue a sample on CAN0. Use 0 or 1, s or x for standard or extended, hex identifier, and zero to eight hex bytes. Use - for no bytes or R0 through R8 for a remote frame. |
+| `save`, `restore` | Replace or restore one in-memory checkpoint. Explicit restore resends the LCD. |
+| `reset`, `lcd`, `quit` | Functional reset, force the next response to include available pixels, or terminate. |
+
+Signal units are integers. `speed` is hundredths of km/h, `rpm` is revolutions per minute, `coolant` and `intake` are °C. `afr` and `consumption` are tenths of AFR and L/100 km. `lat` and `lon` use hundredths of g. `lf rf lr rr` use kPa. `turn` is 0 off, 1 left, 2 right, 3 hazard. `selector` uses −1 for automatic or 0–4 for P R N D S.
+
+Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switches are `ignition belt hood driver passenger parking high fog brake parkbrake pedal airbag absfault slip stability mil readiness charging`. The sender implementation lives in [vehicle](../packages/vehicle/src/lib.rs).
+
+## Reading a packet
+
+1. Read four bytes as a big-endian unsigned length N. Read exactly N bytes of UTF-8 metadata.
+2. The first line starts with `IPC1`. Each subsequent space-separated field on that line is `key=value`. Treat unknown fields as optional. Further lines are CAN records or an error line starting with `!`.
+3. Read exactly `pixels` bytes after the header. When present they are row-major RGBA8, top left first. If `pixels` is zero with nonzero dimensions, keep your previous frame. If dimensions are zero clear it. Never infer that a blank display implies an execution failure.
+
+The header carries reference ticks, retirements, PC, MSR, link, stack, clocks, exception and reset counters, two bus summaries, signal and chip state. Motor indices 0–3 are speed, fuel, temperature and tach. `m0` is mechanical displacement in phase units, `a0` and `b0` are signed winding duties, and `u0` counts applied vectors. Lamp bits follow [the board pin list](../packages/ipc_core/src/fr33/outputs.rs). CAN rows contain end tick, channel, sender, hex ID, format, DLC, data, result and mailbox (−1 if none). Packets drain the observer log. Use short slices for interactive sessions to bound host memory and latency.
+
+See [the encoder](../full_emulator/src/session/packet.rs) and [the session regression tests](../full_emulator/tests/session.rs). A checkpoint is a deep clone of mutable device state. The read-only program, graphics and data-flash regions share immutable storage. It is not an on-disk save format.

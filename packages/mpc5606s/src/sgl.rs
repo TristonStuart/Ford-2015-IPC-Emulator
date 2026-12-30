@@ -38,6 +38,7 @@ pub struct Signal {
     pub completions: u64,
 }
 
+#[derive(Clone)]
 pub(super) struct Sound {
     duration: u32,
     high: u32,

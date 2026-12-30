@@ -1,6 +1,7 @@
 # Execution model
 
 ```text
+Mac app or automation client → optional stdin/stdout session
 full_emulator
   bench ── vehicle (scheduled PCM, BCM, ABS, SCCM, RCM inputs)
     │   └─ debugger (passive CPU observations)
@@ -54,3 +55,9 @@ The [compositor](../packages/display/src/compositor.rs) interprets the latched D
 ### Debugging
 
 Core inspection exposes register state, event results, storage peeks and device counts. The independent [debugger](../packages/debugger/src/lib.rs) receives immutable registers and returns a first-visit record. It has no control path into the CPU. AJ labels are opt-in and meaningful only with the corresponding firmware revision. Observation must remain independent of clocking, interrupt delivery and control flow.
+
+### Physical cluster outputs
+
+The [motor controller](../packages/mpc5606s/src/motor.rs) decodes signed PWM vectors at the programmed overflow boundary. An odd duty write arms a dual-bridge pair. The [stall detector](../packages/mpc5606s/src/stepper.rs) generates blanking and integration events without polling. See [PXD10RM chapters 35 and 36](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=1136). Neither controller reads a firmware angle table. The GUI receives phase counts and [indicator outputs](../packages/ipc_core/src/fr33/outputs.rs) over the [session protocol](session.md).
+
+In the interactive host the board runs between explicit requests. The window requests time slices at the selected rate. The desktop can skip presenting an intermediate display scan. Every instruction, motor update and scheduled device event still runs. App-side frame dimensions are checked against the display model limits before creating a native image.

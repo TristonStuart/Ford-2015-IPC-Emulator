@@ -20,6 +20,7 @@ pub struct Event {
     pub transmitted: Vec<Frame>,
     pub traffic: Vec<can::Traffic>,
 }
+#[derive(Clone)]
 pub struct Machine {
     board: Board,
     processor: Processor,

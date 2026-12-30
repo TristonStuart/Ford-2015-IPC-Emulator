@@ -1,10 +1,14 @@
 # Ford-2015-IPC-Emulator
 
-A Rust emulator for the 2015 Mustang FR33 instrument cluster. The current build is a **headless bench**. It executes PowerPC VLE instructions, advances a virtual board, runs a parked vehicle model and captures the firmware's actual display layers. The future desktop UI will live under `full_emulator`.
+A Rust emulator for the 2015 Mustang FR33 cluster with a native Mac desktop and a portable command-line bench. Both run the same PowerPC VLE core, virtual peripherals and vehicle. The display comes from the firmware’s own display layers.
 
 ## First run
 
-Install [stable Rust](https://rust-lang.org/tools/install/) with the normal platform linker. On macOS, install Xcode Command Line Tools if missing. From this folder run
+Install [stable Rust](https://rust-lang.org/tools/install/) and the normal platform linker. On macOS, install Xcode Command Line Tools if missing.
+
+**Mac desktop** · Double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor.
+
+**Portable bench** · Run from the workspace root
 
 ```sh
 cargo run --release
@@ -29,7 +33,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 
 **Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
 
-**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used 203 unmodeled addresses and continued past 206 transfer errors. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
+**First screen.** With `--compat`, the AJ/RH menu renders. That experiment used 174 unmodeled addresses and continued past 206 transfer errors. The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
 
 - Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).
 - `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
@@ -42,6 +46,8 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 
 | Goal | Start here |
 | --- | --- |
+| Operate the Mac app | [Desktop controls](docs/desktop.md) |
+| Build a custom GUI or automate experiments | [Session protocol](docs/session.md) |
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) |

@@ -12,6 +12,7 @@ const VECTORS: [u16; 4] = [59, 60, 61, 127];
 pub(super) fn handles(a: u32, w: Width) -> bool {
     w == Width::Word && a & 3 == 0 && (a == CONTROL || (PIT..PIT + 64).contains(&a))
 }
+#[derive(Clone)]
 pub(crate) struct Timers {
     due: [u64; 4],
     remaining: [u64; 4],

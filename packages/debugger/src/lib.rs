@@ -11,6 +11,7 @@ pub struct Visit {
     pub instruction: u64,
     pub cycle: u64,
 }
+#[derive(Clone)]
 pub struct Trace {
     targets: Vec<(u32, String)>,
     pub visits: Vec<Visit>,

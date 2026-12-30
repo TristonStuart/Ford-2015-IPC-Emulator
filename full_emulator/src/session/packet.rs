@@ -1,0 +1,147 @@
+use super::Runtime;
+use ipc_core::{Channel, Sender};
+use std::io::{self, Write};
+impl Runtime {
+    pub(super) fn packet(
+        &mut self,
+        w: &mut impl Write,
+        last_scan: &mut Option<u64>,
+        saved: bool,
+    ) -> io::Result<()> {
+        let m = &self.bench.machine;
+        let board = m.board();
+        let p = board.peripherals();
+        let indicators = board.indicators();
+        let motors = p.motors();
+        let chip = board.eeprom().counts;
+        let mut header = Vec::with_capacity(1024);
+        let (width, height, pixels) = if let Some(lcd) = &self.bench.display {
+            let changed = *last_scan != Some(m.scans());
+            *last_scan = Some(m.scans());
+            (
+                lcd.width,
+                lcd.height,
+                if changed {
+                    lcd.rgba.as_slice()
+                } else {
+                    &[][..]
+                },
+            )
+        } else {
+            *last_scan = None;
+            (0, 0, &[][..])
+        };
+        let r = m.regs();
+        write!(
+            header,
+            "IPC1 tick={} ops={} pc={} msr={} lr={} sp={} hz={} phase={:?} scans={} width={width} height={height} pixels={} saved={}",
+            m.cycles(),
+            m.retired(),
+            r.pc,
+            r.msr,
+            r.lr,
+            r.gpr[1],
+            p.system_hz(),
+            p.clock_phase(),
+            m.scans(),
+            pixels.len(),
+            u8::from(saved)
+        )?;
+        write!(
+            header,
+            " resets={} stops={} exceptions={} irq={} dma={} unknown={} disputed={} reads={} writes={} lamps={}",
+            m.resets(),
+            m.checkstops(),
+            m.exceptions(),
+            m.interrupts(),
+            p.dma_count,
+            p.unmodeled.len(),
+            p.transfer_errors.len(),
+            chip.reads,
+            chip.writes,
+            indicators.lamps
+        )?;
+        if let Some(stopped) = m.last_checkstop() {
+            write!(
+                header,
+                " stopPC={} stopAddress={}",
+                stopped.pc, stopped.fault.address
+            )?;
+        }
+        if let Some((_, cause)) = m.last_reset() {
+            write!(header, " reset={cause:?}")?;
+        }
+        for (i, value) in indicators.selector.iter().enumerate() {
+            write!(header, " gear{i}={value}")?;
+        }
+        for (i, motor) in motors.iter().take(4).enumerate() {
+            write!(
+                header,
+                " m{i}={} a{i}={} b{i}={} u{i}={}",
+                motor.position, motor.coils[0], motor.coils[1], motor.updates
+            )?;
+        }
+        for bus in Channel::ALL {
+            let n = bus as u8;
+            let s = p.can_stats(bus);
+            write!(
+                header,
+                " hz{n}={} wire{n}={} rx{n}={} tx{n}={} over{n}={} mismatch{n}={}",
+                s.rate, s.wire_rate, s.received, s.transmitted, s.overruns, s.timing_errors
+            )?;
+        }
+        let s = p.sound_signal(m.cycles());
+        writeln!(
+            header,
+            " sound={} edges={} mode={:?}",
+            u8::from(s.high),
+            s.edges,
+            p.coverage_mode()
+        )?;
+        if let Some(message) = &self.failure {
+            writeln!(header, "!{message}")?;
+        }
+        if let Some(events) = &mut self.bench.traffic {
+            for e in events.drain(..) {
+                let tx = e.transfer;
+                let frame = tx.frame;
+                let who = match tx.sender {
+                    Sender::Controller(_) => "IPC",
+                    Sender::Adapter => "Adapter",
+                    Sender::Vehicle => "Vehicle",
+                };
+                write!(
+                    header,
+                    "{} {} {} {:X} {} {} ",
+                    tx.end,
+                    e.channel as u8,
+                    who,
+                    frame.id(),
+                    if frame.is_extended() { "X" } else { "S" },
+                    frame.dlc()
+                )?;
+                if frame.is_remote() {
+                    write!(header, "RTR")?;
+                } else if frame.data().is_empty() {
+                    write!(header, "-")?;
+                } else {
+                    for b in frame.data() {
+                        write!(header, "{b:02X}")?;
+                    }
+                }
+                writeln!(
+                    header,
+                    " {:?} {}",
+                    e.outcome,
+                    e.mailbox.map_or(-1, i32::from)
+                )?;
+            }
+        }
+        let len = u32::try_from(header.len())
+            .map_err(|_| io::Error::other("session header too large"))?;
+        w.write_all(&len.to_be_bytes())?;
+        w.write_all(&header)?;
+        w.write_all(pixels)?;
+        w.flush()
+    }
+}

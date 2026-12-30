@@ -32,6 +32,7 @@ pub struct ChannelState {
     pub edges: u64,
     pub high: bool,
 }
+#[derive(Clone)]
 struct Bank {
     first: usize,
     vector: u16,
@@ -189,6 +190,7 @@ impl Bank {
         Ok(())
     }
 }
+#[derive(Clone)]
 pub(super) struct Emios {
     banks: [Bank; 2],
 }

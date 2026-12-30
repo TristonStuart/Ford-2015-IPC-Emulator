@@ -11,7 +11,7 @@ cargo run --release --locked --offline -- --frame synthetic.bmp
 
 The synthetic program has a reset vector, a short VLE instruction stream, an RGB565 pixel region and a terminal loop. Expect one 480 × 272 layer, 122,820 non-background pixels and no compatibility fallback. This tests instruction execution through register writes and rendering. It does not simulate a vehicle menu.
 
-The tests include negative cases for missing or invalid image slots, malformed containers, unknown instructions, partial transfers, a blank LCD, strict MMIO, interrupted EEPROM operations and reset. The replay test runs with different slice sizes and passive observers, then compares the final registers, clock and pixels. This is deterministic replay of the same initial state, not a snapshot file format.
+The tests include negative cases for missing or invalid image slots, malformed containers, unknown instructions, partial transfers, a blank LCD, strict MMIO, interrupted EEPROM operations and reset. The replay test runs with different slice sizes and passive observers, then compares the final registers, clock and pixels. The [session tests](../full_emulator/tests/session.rs) also save and restore a running bench, including a pending frame and queued wheel tap.
 
 ## Local board comparison
 
@@ -46,7 +46,7 @@ These observations apply to the local FR33 AJ/RH pair and logical EEPROM at this
 | Full reset, strict | In 2,000,000 attempts expect 1,999,997 retired instructions and 3 checkstop resets. The only transfer-error address is `0xC3FA0020` at PC `0x000884EE`, MSR zero. A completed budget here represents a repeating reset path. |
 | PBL only, strict | The 16 million instruction budget completes with one clock transition, zero resets, no active LCD, and a header-only MMIO CSV. |
 | External crystal absent, strict | After one million instructions, 16 MHz and `WaitingForSource`. No completed transition or application entry. The modeled wait could be affected by a different watchdog configuration. |
-| Full reset, compatibility | Populated scan 104 with 11 layers. 49,613,897 retired instructions in 3,115.255 modeled ms. 203 unmodeled addresses and 206 transfer errors. Nine active PWM rows and SGL output assigned to pad 40. |
+| Full reset, compatibility | Populated scan 104 with 11 layers. 49,613,897 retired instructions in 3,115.255 modeled ms. 174 unmodeled addresses and 206 transfer errors. Nine active PWM rows and SGL output assigned to pad 40. |
 
 See [the eMIOS analysis](emios.md) for the access counts, device-map uncertainty and expected signal selection. The MMIO CSV includes two additional columns after the previous three. Compare counts by `kind` before comparing addresses across versions.
 

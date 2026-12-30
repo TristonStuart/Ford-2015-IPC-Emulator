@@ -1,5 +1,6 @@
 //! Host wall time is used only to delay a fast host. No guest event is skipped.
 use std::time::{Duration, Instant};
+#[derive(Clone)]
 pub enum Pacing {
     Free,
     Paced {

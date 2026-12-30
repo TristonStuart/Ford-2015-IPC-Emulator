@@ -106,6 +106,7 @@ impl ClockConfig {
 
 /// Affine mapping for clocks driven by SYSCLK. An active timer keeps
 /// its remaining source cycles when the system clock changes.
+#[derive(Clone)]
 pub(crate) struct Domain {
     base_time: u64,
     base_cycles: u64,

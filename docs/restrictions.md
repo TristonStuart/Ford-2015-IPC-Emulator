@@ -89,7 +89,12 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [MODEL DMA-02] | `ipc_core/fr33/mod.rs`. DMA is synchronous. It cannot reproduce all interleavings with CPU and peripheral activity. |
 | [ASSUMPTION LCD-01] | `mpc5606s/dcu.rs`. Two phases per nominal 60 Hz scan. The host samples the buffer before the next instruction. |
 | [MODEL LCD-03] | `display/compositor.rs`. Selected palettes, RGB and alpha modes only. 16 layers up to 1024 × 512. Unsupported or out-of-bounds layers are skipped and counted. Rare blends and rounding need verification. |
-| [ASSUMPTION MOTOR-01] | `mpc5606s/stepper.rs`. Provisional stationary response to stall-detection pulses. No analog mechanics or printed dials in this milestone. |
+| [ASSUMPTION MOTOR-01] | `mpc5606s/stepper.rs`. Blanking and integration have programmed deadlines and interrupt flags. The back-EMF accumulator assumes a stopped shaft during a measurement. Moving-rotor back EMF and analog noise remain open. |
+| [MODEL MOTOR-02] | `mpc5606s/motor.rs`. Observe each enabled dual bridge coil vector using its signed duty ratio. Unwrap the shorter electrical turn and count 512 units per full electrical revolution. A lower mechanical stop limits reverse travel. No shaft inertia, missed steps or upper hard stop. |
+| [MODEL MOTOR-03] | `mpc5606s/motor.rs`. Model the first peripheral clock set at system rate. Transfer an armed pair on PWM overflow. Exact pin current, subcycle alignment, other bridge modes and dither remain incomplete. |
+| [UNIMPLEMENTED MOTOR-04] | `mpc5606s/motor.rs`. The short-circuit registers accept configuration and flag clearing. No simulated electrical short. |
+| [ASSUMPTION LAMP-01] | `ipc_core/fr33/outputs.rs`. The indicator and gear lamp mapping and the low-active airbag output come from observations on the development profile. Pad output enable is required. A different board may route different pins. |
+| [ASSUMPTION DIAL-01] | `full_emulator/macos/Cluster.swift`. The artwork uses provisional full travels of 40,922 on the tachometer and 41,082 on the speedometer, 15,607 on coolant and 15,945 on fuel. Subtract 256 units on the large dials for the observed resting position. Switching to GT350 changes the printed scale only. No vehicle input is used to set an angle. |
 | [UNIMPLEMENTED CAN-01] | `can/frame.rs`. Classic 11-bit and 29-bit identifiers, data and remote frames, DLC 0–8. FD and higher DLC encodings are pending. |
 | [MODEL CAN-02] | `mpc5606s/flexcan.rs`. Two devices with register-level timing and shared mailbox interrupts. Freeze and soft reset acknowledge immediately. Configuration writes are accepted without full freeze-mode or privilege enforcement. Timer writes take effect immediately. Mailbox move-in is at EOF and omits the intermediate BUSY state. Remote automatic replies and late TX abort races are incomplete. |
 | [MODEL CAN-03] | `mpc5606s/flexcan.rs`. One reference tick collects contenders, then a virtual link serializes frames at the configured wire rate. A matched rate assumes a healthy peer and ACK. A mismatch excludes delivery but can still leave a TX completion flag. No physical error frames, error confinement, bus-off or retry timing. Clock changes within a frame are compared at completion. |
@@ -97,7 +102,8 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [ASSUMPTION CAN-05] | `mpc5606s/flexcan.rs`. Both controllers reset disabled with zero mailbox and individual-mask RAM. Both virtual wires default to 500 kbit/s. The parked vehicle sends on CAN1 only. Board reset clears queued traffic and peripheral counters. |
 | [UNIMPLEMENTED CAN-06] | `mpc5606s/flexcan.rs`. Enabling receive FIFO raises an unsupported-register event. Compatibility records the attempted operation and leaves the old configuration active. |
 | [ASSUMPTION VEH-01] | `vehicle`. Scheduled normal-operation frames are inferred from the development baseline, including the acknowledged park aid state. The runtime never reads IDs from a loaded EXE to decide what a simulated sender should do. |
-| [UNIMPLEMENTED VEH-02] | `vehicle/pcm.rs`. Trip and consumption samples remain stationary. Changing speed does not yet model a complete trip. |
+| [ASSUMPTION VEH-02] | `vehicle/network.rs`. Distance and consumption use provisional rolling PCM counter scales and omit idle burn. The cluster consumes these frames and maintains its own trip state. |
+| [ASSUMPTION VEH-03] | `vehicle/network.rs`. BCM pressure warnings use 165/180 kPa hysteresis. The indicator flashes in 360 ms half cycles. The optional incomplete readiness input requests a flash phase after 17.9 seconds for eight nominal cycles. These are external vehicle assumptions. |
 
 ## Introducing a new constraint
 

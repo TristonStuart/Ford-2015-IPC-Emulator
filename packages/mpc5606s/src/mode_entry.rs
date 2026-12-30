@@ -32,6 +32,7 @@ pub enum ClockPhase {
     WaitingForSource,
 }
 
+#[derive(Clone)]
 struct Request {
     mode: u32,
     config: u32,
@@ -40,6 +41,7 @@ struct Request {
     due: u64,
 }
 
+#[derive(Clone)]
 pub(crate) struct ModeEntry {
     pub domain: Domain,
     pub profile: ClockConfig,

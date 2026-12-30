@@ -5,7 +5,7 @@ fn scan(path: &Path, ids: &mut BTreeSet<String>) {
     if path.is_dir() {
         for child in fs::read_dir(path).unwrap() {
             let p = child.unwrap().path();
-            if p.is_dir() || p.extension().is_some_and(|v| v == "rs") {
+            if p.is_dir() || p.extension().is_some_and(|v| v == "rs" || v == "swift") {
                 scan(&p, ids)
             }
         }
@@ -37,6 +37,7 @@ fn all_implementation_tags_have_documentation() {
     let mut source = BTreeSet::new();
     scan(&root.join("packages"), &mut source);
     scan(&root.join("full_emulator/src"), &mut source);
+    scan(&root.join("full_emulator/macos"), &mut source);
     assert!(!source.is_empty());
     assert_eq!(source, docs)
 }

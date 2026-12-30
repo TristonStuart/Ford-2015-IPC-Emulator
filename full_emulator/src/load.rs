@@ -37,15 +37,15 @@ pub fn insert(
     if configuration {
         let chip =
             as_built(std::str::from_utf8(&bytes).map_err(|_| "expected UTF-8 .ab or .abt")?)?;
-        println!("Model  [INPUT-02] Using six As-Built blocks. Remaining EEPROM erased.");
+        eprintln!("Model  [INPUT-02] Using six As-Built blocks. Remaining EEPROM erased.");
         set.put(Slot::Eeprom(Encoding::Physical), &chip)
     } else if vbf {
         let region = decode_vbf(&bytes, slot)?;
-        println!("VBF    {slot:?} file and decoded record checksums match");
+        eprintln!("VBF    {slot:?} file and decoded record checksums match");
         set.put(slot, &region)
     } else {
         if slot == Slot::Eeprom(Encoding::Logical) {
-            println!("Import Logical EEPROM converted to physical polarity once")
+            eprintln!("Import Logical EEPROM converted to physical polarity once")
         }
         set.put(slot, &bytes)
     }

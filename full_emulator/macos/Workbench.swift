@@ -1,0 +1,297 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum Power: String {
+    case off = "Ignition off"
+    case on = "Ignition on"
+    case running = "Engine running"
+    var next: Self { self == .off ? .on : self == .on ? .running : .off }
+}
+
+struct Inputs {
+    var power = Power.off
+    var values: [String: Int] = [
+        "rpm": 800, "speed": 0, "coolant": 90, "intake": 25, "afr": 147, "consumption": 100,
+        "turn": 0, "lat": 0, "lon": 0, "lf": 220, "rf": 225, "lr": 235, "rr": 230, "selector": -1,
+        "hood": 0, "driver": 0, "passenger": 0, "parking": 0, "fog": 0, "high": 0,
+        "belt": 0, "parkbrake": 0, "brake": 0, "absfault": 0, "slip": 0, "airbag": 0, "stability": 0,
+        "pedal": 0, "mil": 0, "readiness": 1, "charging": 1,
+        "pcm": 1, "bcm": 1, "sccm": 1, "abs": 1, "rcm": 1,
+    ]
+    func command(_ key: String) -> String {
+        var v = values[key, default: 0]
+        if key == "rpm" && power != .running { v = 0 }
+        if key == "speed" { v = Int((Double(v) * 160.9344).rounded()) }
+        return "set \(key) \(v)"
+    }
+    var initial: [String] {
+        ["set ignition \(power == .off ? 0 : 1)"] + values.keys.sorted().map(command)
+    }
+}
+
+@MainActor
+final class MonitorLog: ObservableObject {
+    // A scrolling display window only. The full session CSV is written by the CLI.
+    @Published var rows = [String]()
+    private var batch = [String]()
+    private var last = 0.0
+    func append(_ sample: [String]) {
+        batch.append(contentsOf: sample)
+        let now = ProcessInfo.processInfo.systemUptime
+        if now - last > 0.24 && !batch.isEmpty {
+            rows = Array((rows + batch).suffix(1200))
+            batch.removeAll(keepingCapacity: true)
+            last = now
+        }
+    }
+    func clear() {
+        rows = []
+        batch = []
+    }
+}
+
+@MainActor
+final class Workbench: ObservableObject {
+    @Published var profile = Profile.initial()
+    @Published var inputs = Inputs()
+    @Published var page = 0
+    @Published var gt350 = false
+    @Published var speed = 1.0
+    @Published var selection = false
+    @Published var monitor = false
+    @Published var fault: String?
+    @Published var paused = false
+    @Published var reading = Reading()
+    @Published var waitingForFiles = false
+    @Published var connected = false
+    @Published var actual = 0.0
+    @Published var key = ""
+    let log = MonitorLog()
+    private var checkpoint: Inputs?
+    private var worker = DispatchQueue(label: "ipc.session", qos: .userInitiated)
+    private var session: Session?
+    private var timer: Timer?
+    private var pending = [String]()
+    private var stepping: Int?
+    private var busy = false
+    private var generation = 0
+    private var requestTime = 0.0
+    private var remainder = 0.0
+    private var measureStart = 0.0
+    private var measureMS = 0.0
+    private var pendingHold: DispatchWorkItem?
+    private var keyHeld = false
+    var hardwareGap: Bool { reading["stops"] > 0 || reading.error != nil }
+    var canDrive: Bool {
+        connected && profile.boot != .pattern && inputs.power != .off && reading.error == nil
+    }
+    var coverage: String { profile.fallback && profile.boot != .pattern ? "Compatibility" : "Strict" }
+
+    func beginClock() {
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+    func load(_ profile: Profile) {
+        disconnect()
+        self.profile = profile
+        if let encoded = try? JSONEncoder().encode(profile) {
+            UserDefaults.standard.set(encoded, forKey: "lastProfile")
+        }
+        selection = false
+    }
+    func disconnect() {
+        let old = session
+        old?.cancel()
+        session = nil
+        waitingForFiles=false
+        generation += 1
+        busy = false
+        connected = false
+        checkpoint = nil
+        reading = Reading()
+        inputs.power = .off
+        paused = false
+        stepping = nil
+        pendingHold?.cancel()
+        key = ""
+        keyHeld = false
+        pending.removeAll()
+        log.clear()
+        actual = 0
+        measureStart = 0
+        requestTime = 0
+        remainder = 0
+        worker.async { old?.close() }
+        worker=DispatchQueue(label:"ipc.session",qos:.userInitiated)
+    }
+    func power() {
+        if !profile.complete {
+            selection = true
+            return
+        }
+        if !connected {
+            do {
+                let url = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(
+                    "full_emulator")
+                session = try Session(profile: profile, executable: url)
+                connected = true
+                let sessionNumber = generation
+                DispatchQueue.main.asyncAfter(deadline:.now()+3){[weak self] in
+                    guard let self, self.generation==sessionNumber, self.reading.fields.isEmpty else{return}
+                    self.waitingForFiles=true
+                }
+                inputs.power = .on
+                if profile.boot != .pattern { pending += inputs.initial }
+                paused = false
+                requestTime = 0
+                poll()
+            } catch { fault = error.localizedDescription }
+            return
+        }
+        if profile.boot == .pattern {
+            disconnect()
+            return
+        }
+        inputs.power = inputs.power.next
+        if inputs.power == .off && inputs.values["turn"] != 3 { set("turn", 0) }
+        pending += ["set ignition \(inputs.power == .off ? 0 : 1)", inputs.command("rpm")]
+        // Key-off is a vehicle signal. Keep the board running to let the
+        // firmware shut down, write EEPROM and decide what remains lit.
+        paused = false
+    }
+    func set(_ name: String, _ value: Int) {
+        inputs.values[name] = value
+        if connected && profile.boot != .pattern { pending.append(inputs.command(name)) }
+    }
+    func tap(_ k: String) {
+        guard canDrive else { return }
+        pending.append("tap " + k)
+    }
+    func keyDown(_ k: String) {
+        guard canDrive && key.isEmpty else { return }
+        key = k
+        tap(k)
+        // A quick click receives a full virtual tap. Keep a sustained
+        // physical press down once the initial tap has been sampled.
+        let job = DispatchWorkItem { [weak self] in
+            guard let self, self.key == k else { return }
+            self.keyHeld = true
+            self.pending.append("hold " + k)
+        }
+        pendingHold = job
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: job)
+    }
+    func keyUp() {
+        pendingHold?.cancel()
+        pendingHold = nil
+        if keyHeld { pending.append("release") }
+        keyHeld = false
+        key = ""
+    }
+    func reset() {
+        if !connected {
+            power()
+            return
+        }
+        pending.append("reset")
+        paused = false
+        requestTime = 0
+    }
+    func step() {
+        guard paused && connected else { return }
+        stepping = 1
+    }
+    func mark() {
+        guard connected else { return }
+        checkpoint = inputs
+        pending.append("save")
+    }
+    func restore() {
+        guard let saved = checkpoint else { return }
+        keyUp()
+        inputs = saved
+        log.clear()
+        pending.append("restore")
+        pending.append("release")
+        requestTime = 0
+        measureStart = 0
+        paused = true
+    }
+    func send(bus: Int, format: String, id: String, data: String) {
+        if connected { pending.append("send \(bus) \(format) \(id) \(data)") }
+    }
+    func exportLCD() {
+        guard let image = reading.image else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.png]
+        panel.nameFieldStringValue = "IPC-LCD-\(reading["scans"]).png"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let originals = [profile.pbl, profile.exe, profile.graphics, profile.eeprom, profile.flash]
+        guard !originals.contains(url.path) else {
+            fault = "Choose a new file for the LCD image."
+            return
+        }
+        do {
+            let rep = NSBitmapImageRep(cgImage: image)
+            guard let png = rep.representation(using: .png, properties: [:]) else {
+                throw LinkError.issue("PNG encoder returned no data.")
+            }
+            try png.write(to: url, options: .atomic)
+        } catch { fault = error.localizedDescription }
+    }
+    private func poll() {
+        guard let pipe = session, !busy else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if paused && pending.isEmpty && stepping == nil {
+            requestTime = now
+            measureStart = 0
+            return
+        }
+        let elapsed = requestTime == 0 ? 0.016 : min(0.125, now - requestTime)
+        requestTime = now
+        let due = paused ? 0 : (speed == 0 ? 60 : 1000 * elapsed * speed + remainder)
+        let n = Int(due)
+        remainder = due - Double(n)
+        var commands = pending
+        pending.removeAll(keepingCapacity: true)
+        if let count = stepping {
+            commands.append("step \(count)")
+            stepping = nil
+        } else {
+            commands.append("run \(n)")
+        }
+        let token = generation
+        let batch = commands
+        busy = true
+        worker.async { [weak self] in
+            let response = Result { try pipe.exchange(batch) }
+            DispatchQueue.main.async {
+                guard let self, self.generation == token else { return }
+                self.busy = false
+                switch response {
+                case .success(let frame):
+                    if self.waitingForFiles{self.waitingForFiles=false}
+                    self.reading = frame
+                    self.log.append(frame.traffic)
+                    if frame.error != nil { self.paused = true }
+                    let time = ProcessInfo.processInfo.systemUptime
+                    if time - self.measureStart >= 0.5 {
+                        if self.measureStart > 0 {
+                            self.actual = max(
+                                0, (frame.ms - self.measureMS) / (1000 * (time - self.measureStart)))
+                        }
+                        self.measureMS = frame.ms
+                        self.measureStart = time
+                    }
+                case .failure(let error):
+                    self.disconnect()
+                    self.fault = error.localizedDescription
+                }
+            }
+        }
+    }
+}

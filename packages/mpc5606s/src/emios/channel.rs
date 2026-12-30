@@ -25,13 +25,14 @@ struct Compare {
     a: u16,
     b: u16,
 }
+#[derive(Clone)]
 struct Transition {
     at: u64,
     level: bool,
     flag: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Channel {
     pub control: u32,
     pub status: u32,

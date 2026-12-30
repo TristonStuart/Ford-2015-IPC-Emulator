@@ -17,3 +17,7 @@
 *.app/
 .env*
 .DS_Store
+
+*.ipcprofile
+LocalProfile.json
+*.rgba

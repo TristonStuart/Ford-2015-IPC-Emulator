@@ -48,6 +48,7 @@ pub struct Statistics {
     pub filtered: u64,
     pub timing_errors: u64,
 }
+#[derive(Clone)]
 pub(super) struct Port {
     channel: Channel,
     base: u32,

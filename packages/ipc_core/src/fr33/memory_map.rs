@@ -2,10 +2,12 @@
 //! inspect stored bytes without invoking guest read side effects.
 use e200::{Access, BusFault, FaultKind, Width};
 use images::{DATA_FLASH_SIZE, DATA_SIZE, ImageSet, PBL_SIZE, PROGRAM_SIZE, Slot};
+use std::sync::Arc;
+#[derive(Clone)]
 pub struct Memory {
-    program: Box<[u8]>,
-    data: Box<[u8]>,
-    data_flash: Box<[u8]>,
+    program: Arc<[u8]>,
+    data: Arc<[u8]>,
+    data_flash: Arc<[u8]>,
     ram: Box<[u8]>,
     pixels: Box<[u8]>,
 }

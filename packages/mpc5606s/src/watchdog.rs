@@ -11,6 +11,7 @@ const WINDOWED: u32 = 128;
 const RESET_ON_INVALID: u32 = 256;
 const TICK: u64 = 500;
 
+#[derive(Clone)]
 pub(crate) struct Watchdog {
     control: u32,
     period: u32,

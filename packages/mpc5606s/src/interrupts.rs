@@ -7,11 +7,12 @@ const CPR: u32 = INTC + 8;
 const IACK: u32 = INTC + 16;
 const SSCIR: u32 = INTC + 32;
 const PSR: u32 = INTC + 64;
+#[derive(Clone)]
 struct Line {
     vector: u16,
     held: bool,
 }
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Interrupts {
     pending: Vec<Line>,
     stack: Vec<u32>,

@@ -1,0 +1,53 @@
+# Mac desktop
+
+## Run it
+
+Install stable Rust and Apple's Command Line Tools. On an Apple Silicon Mac with macOS 14 or newer, double-click [build-mac.command](../build-mac.command) or run `./build-mac.command` from the repository. Use `./build-mac.command --build-only` to build without launching. The app in `target/release/Ford 2015 IPC Emulator.app` contains its own Rust worker. Moving the entire app is sufficient.
+
+On first launch, choose **LCD self-test** for a quick check, or configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
+
+- **PBL reset** starts at the supplied reset vector. The application, graphics, data flash and EEPROM are optional. Leave out the application to test a PBL by itself.
+- **Application only** uses the supplied EXE and leaves the PBL region erased. Choosing this mode excludes the PBL field from the launch arguments.
+- **Strict** makes the processor handle modeled transfer errors. The current FR33 reference run repeats a [checkstop reset](emios.md#why-strict-mode-restarts). Select **Compatibility** explicitly to run this profile to the menus. A successful picture in that mode cannot validate a boot failure or recovery hypothesis.
+
+The app starts with the ignition off. The first press starts the session with power on, the next requests engine operation, and a third sends key-off. The worker stays powered so firmware can park the gauges, update memory and continue its shutdown sequence. The odometer can stay visible. **Session → End Session** removes virtual power and releases the worker. All writes are in memory. Opening a profile again reloads the original files.
+
+## Controls
+
+| Action | Shortcut |
+| --- | --- |
+| Firmware profile | ⌘O |
+| Cluster, Display, Signals | ⌘1, ⌘2, ⌘3 |
+| Ignition button | ⌘Return |
+| Wheel on Cluster or Display | Arrow keys, Return for OK, Escape for left |
+| Pause or resume | ⌘P |
+| One execution attempt while paused | ⌘. |
+| Reset controller | ⌘R |
+| Save or restore one in-memory checkpoint | ⌘K, ⌘J |
+| Hardware monitor and virtual CAN | ⌘D |
+| Save the native LCD to PNG | ⌘S |
+
+Use the wheel to dismiss any key-on prompts. On the tested configuration, highlight Gauge Mode, then press Right, Down, Down to reach Gauge Detail. Exact prompts and menu positions depend on the input files and module state.
+
+**Cluster** reads the four coil pairs, indicator pins and framebuffer. The GT350 switch changes the printed scale and red zone. It does not change the firmware or remap the motor positions to match the labels. **Display** fits the native picture without changing its aspect ratio. **Signals** controls independent senders for the PCM, BCM, ABS, RCM and SCCM. A switched-off sender stops transmitting. The firmware decides how to handle it.
+
+The hardware monitor shows current execution state and a rolling frame list. Freeze List holds the view while simulation continues. The list shows the newest 160 matches from a 1,200-row window. Use [the CLI CAN report](can.md) for the full log. Sending a frame queues it on a virtual wire. A wire with a disabled or mismatched receiver can still show transmitted traffic.
+
+A checkpoint captures the guest RAM, CPU, timers, chip including pending work, wire queues, vehicle, wheel and display. Restore pauses at the saved position. It clears the monitor history and releases a physical key held while restoring. It cannot rewind external processes. Only the current session holds a checkpoint.
+
+## Source layout
+
+The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over private process pipes. It can be replaced without modifying a core crate.
+
+| Change | File |
+| --- | --- |
+| Window and menus | [Main.swift](../full_emulator/macos/Main.swift) |
+| Tabs, navigation, start control | [Shell.swift](../full_emulator/macos/Shell.swift) |
+| Dial printing, pointers, telltales | [Cluster.swift](../full_emulator/macos/Cluster.swift) |
+| Profile editor and input controls | [Controls.swift](../full_emulator/macos/Controls.swift) |
+| Debug display and bus viewer | [Inspector.swift](../full_emulator/macos/Inspector.swift) |
+| GUI timing and interaction | [Workbench.swift](../full_emulator/macos/Workbench.swift) |
+| Image choices and process framing | [Session.swift](../full_emulator/macos/Session.swift) |
+| Reusable Rust session endpoint | [session](../full_emulator/src/session/mod.rs) and [protocol notes](session.md) |
+
+Run `./build-mac.command --test` to compile a separate test bundle, launch an offscreen window and capture the synthetic test under `target/mac`. Pass a private AJ/RH profile as the second argument for the development-board scenario. Captures can contain personal data and must stay out of version control. The app is locally signed for development. Distribution signing and notarization are separate release work.

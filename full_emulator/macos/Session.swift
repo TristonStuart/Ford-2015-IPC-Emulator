@@ -1,0 +1,191 @@
+import CoreGraphics
+// Host framing only. The Rust process owns clocks, firmware and all devices.
+import Foundation
+
+struct Profile: Codable, Equatable {
+    enum Boot: String, Codable, CaseIterable {
+        case reset = "PBL reset"
+        case application = "Application only"
+        case pattern = "LCD self-test"
+    }
+    enum Memory: String, Codable, CaseIterable {
+        case logical = "Logical dump"
+        case physical = "Physical dump"
+        case asBuilt = "FORScan As-Built"
+        var flag: String {
+            switch self {
+            case .logical: return "--eeprom-logical"
+            case .physical: return "--eeprom-physical"
+            case .asBuilt: return "--as-built"
+            }
+        }
+    }
+    var pbl = ""
+    var exe = ""
+    var graphics = ""
+    var eeprom = ""
+    var flash = ""
+    var naming = ""
+    var boot = Boot.reset
+    var memory = Memory.logical
+    var fallback = false
+    var crystal = 4_000_000
+    var pll = 200
+    var rate0 = 500_000
+    var rate1 = 500_000
+    var label: String {
+        if boot == .pattern { return boot.rawValue }
+        if !naming.isEmpty { return naming }
+        let name = !exe.isEmpty ? exe : pbl
+        return name.isEmpty ? "Select firmware" : URL(fileURLWithPath: name).lastPathComponent
+    }
+    var complete: Bool {
+        switch boot {
+        case .reset: return !pbl.isEmpty
+        case .application: return !exe.isEmpty
+        case .pattern: return true
+        }
+    }
+    var arguments: [String] {
+        var result = ["--session"]
+        guard boot != .pattern else { return result }
+        if boot == .application { result += ["--application-only"] } else { result += ["--pbl", pbl] }
+        if fallback { result += ["--compat"] }
+        for (flag, path) in [
+            ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash),
+        ] where !path.isEmpty {
+            result += [flag, path]
+        }
+        return result + [
+            "--crystal-hz", String(crystal), "--pll-lock-us", String(pll),
+            "--can0-rate", String(rate0), "--can1-rate", String(rate1),
+        ]
+    }
+    static func initial() -> Profile {
+        if let bytes = UserDefaults.standard.data(forKey: "lastProfile"),
+            let last = try? JSONDecoder().decode(Profile.self, from: bytes)
+        {
+            return last
+        }
+        // A local development copy can carry an explicitly selected manifest.
+        // The public app and the source archive ship without this file.
+        if let url = Bundle.main.url(forResource: "LocalProfile", withExtension: "json"),
+            let bytes = try? Data(contentsOf: url),
+            let local = try? JSONDecoder().decode(Profile.self, from: bytes)
+        {
+            return local
+        }
+        return Profile()
+    }
+}
+
+struct Reading {
+    var fields = [String: String]()
+    var error: String?
+    var image: CGImage?
+    var traffic: [String] = []
+    subscript(_ name: String) -> Int { Int(fields[name] ?? "") ?? 0 }
+    var ms: Double { Double(self["tick"]) / 64000 }
+    func hex(_ name: String) -> String { String(format: "%08X", self[name]) }
+}
+
+enum LinkError: LocalizedError {
+    case issue(String)
+    var errorDescription: String? {
+        switch self {
+        case .issue(let message): return message
+        }
+    }
+}
+
+// All synchronous reads and writes run on one worker queue. The next
+// request is sent only after the previous response has been consumed.
+final class Session: @unchecked Sendable {
+    private let process = Process()
+    private let source = Pipe()
+    private let sink = Pipe()
+    private let errors = Pipe()
+    private var last: CGImage?
+    private(set) var stopped = false
+    init(profile: Profile, executable: URL) throws {
+        guard profile.complete else { throw LinkError.issue("Select the required boot image.") }
+        process.executableURL = executable
+        process.arguments = profile.arguments
+        process.standardInput = source
+        process.standardOutput = sink
+        process.standardError = errors
+        try process.run()
+    }
+    // Process termination is independent of the worker, so a file-open
+    // prompt cannot block ending a session or opening another profile.
+    func cancel() {
+        if process.isRunning { process.terminate() }
+    }
+    func close() {
+        if stopped { return }
+        stopped = true
+        try? source.fileHandleForWriting.close()
+        if process.isRunning { process.terminate() }
+        try? sink.fileHandleForReading.close()
+        try? errors.fileHandleForReading.close()
+    }
+    deinit { close() }
+    private func readBytes(_ count: Int) throws -> Data {
+        var out = Data()
+        out.reserveCapacity(count)
+        while out.count < count {
+            guard let next = try sink.fileHandleForReading.read(upToCount: count - out.count), !next.isEmpty
+            else {
+                let message = String(
+                    decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                throw LinkError.issue(message.isEmpty ? "The emulator process exited." : message)
+            }
+            out.append(next)
+        }
+        return out
+    }
+    func exchange(_ commands: [String]) throws -> Reading {
+        let command = commands.joined(separator: "\n") + "\n"
+        try source.fileHandleForWriting.write(contentsOf: Data(command.utf8))
+        let count = try readBytes(4).reduce(0) { $0 * 256 + Int($1) }
+        let metadata = String(decoding: try readBytes(count), as: UTF8.self)
+        let lines = metadata.split(separator: "\n")
+        guard let info = lines.first, info.hasPrefix("IPC1 ") else {
+            throw LinkError.issue("Unexpected session response.")
+        }
+        var result = Reading()
+        for item in info.split(separator: " ").dropFirst() {
+            let kv = item.split(separator: "=", maxSplits: 1)
+            if kv.count == 2 { result.fields[String(kv[0])] = String(kv[1]) }
+        }
+        for line in lines.dropFirst() {
+            if line.hasPrefix("!") {
+                result.error = String(line.dropFirst())
+            } else {
+                result.traffic.append(String(line))
+            }
+        }
+        let width = result["width"]
+        let height = result["height"]
+        let size = result["pixels"]
+        if width == 0 || height == 0 { last = nil }
+        if size > 0 {
+            guard width > 0, height > 0, width <= 1024, height <= 512, size == width * height * 4 else {
+                throw LinkError.issue("Invalid LCD buffer dimensions.")
+            }
+            let bytes = try readBytes(size)
+            guard let data = CGDataProvider(data: bytes as CFData),
+                let frame = CGImage(
+                    width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+                    bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                    provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+            else {
+                throw LinkError.issue("Could not display this framebuffer.")
+            }
+            last = frame
+        }
+        result.image = last
+        return result
+    }
+}

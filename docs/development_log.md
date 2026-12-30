@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-29 · Native Mac host, vehicle and physical outputs
+
+Added dual-bridge phase tracking and timed stall intervals. A sweep of external speed and RPM inputs yielded 256 phase units on both large dials at rest, 41,178 on the tachometer with an 8,000 RPM request and 41,338 on the speedometer with a 160 mph request. The face uses those provisional endpoints only. No intermediate readings are corrected to the requested sensor value. See DIAL-01 and MOTOR-02.
+
+Added the [Mac application](desktop.md), [session endpoint](session.md), independent virtual module controls, rolling trip samples and a one-slot checkpoint. The source has no firmware assets or personal profile. The first AJ/RH menu uses 174 unknown register addresses and encounters 206 separate disputed writes. Key-on, key-off, selector display, hood warning, wheel navigation and motor changes were observed in compatibility mode. A checkpoint replay reproduced the same frame, CAN traffic and motor positions. The live desktop ran at 1×, reached Gauge Detail using the keyboard and restored its previous state after a single step. Lamp, analog and mechanical calibration remain unverified on hardware.
+
+The Mac smoke build can render the test and real input scenarios offscreen. It does not check the installed app’s file access. A live install test exposed an input-open wait from Downloads. The host now shows a cancellable waiting state, and the private development profile points to separate verified working copies.
+
 ## 2026-12-29 · Two timed FlexCAN banks
 
 CAN0 and CAN1 now have independent message buffers, interrupts, masks and clocks. The virtual network includes ID arbitration, CRC-dependent stuffing, intermission and a passive CSV trace. The previous implementation used different receive filters depending on the interrupt mask. Mailbox acceptance now follows the programmed acceptance masks. See [CAN timing and observations](can.md).

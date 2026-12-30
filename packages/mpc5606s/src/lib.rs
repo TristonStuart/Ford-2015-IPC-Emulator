@@ -10,6 +10,8 @@ mod flexcan;
 mod gpio;
 mod interrupts;
 mod mode_entry;
+mod motor;
+pub use motor::Motor;
 mod registers;
 mod reset;
 mod sgl;
@@ -59,6 +61,7 @@ pub struct Tick {
     pub traffic: Vec<Traffic>,
 }
 
+#[derive(Clone)]
 pub struct Peripherals {
     r: Registers,
     clocks: mode_entry::ModeEntry,
@@ -72,6 +75,7 @@ pub struct Peripherals {
     sound: sgl::Sound,
     display: dcu::ScanClock,
     stepper: stepper::Stepper,
+    motors: motor::Driver,
     can: [flexcan::Port; 2],
     mode: Coverage,
     pub unmodeled: BTreeMap<u32, Hits>,
@@ -98,6 +102,7 @@ impl Peripherals {
             sound: Default::default(),
             display: Default::default(),
             stepper: Default::default(),
+            motors: Default::default(),
             can: Channel::ALL.map(flexcan::Port::new),
             mode,
             unmodeled: Default::default(),
@@ -108,6 +113,9 @@ impl Peripherals {
     }
     pub fn coverage_mode(&self) -> Coverage {
         self.mode
+    }
+    pub fn motors(&self) -> &[Motor; 6] {
+        &self.motors.motors
     }
     pub fn system_hz(&self) -> u32 {
         self.clocks.domain.hz()
@@ -193,6 +201,9 @@ impl Peripherals {
         {
             return Some(self.can[flexcan::index(a)].timer_value(a, w, now));
         }
+        if stepper::handles(a, w) {
+            return Some(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
+        }
         if timers::handles(a, w) {
             Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
         } else if a == STM + 4 && w == Width::Word {
@@ -243,9 +254,7 @@ impl Peripherals {
         // Access elsewhere either stops or is counted as a compatibility fallback.
         let known = matches!(
             a,
-            0xffe60020..=0xffe6002f
-                | 0xffe61000..=0xffe63fff
-                | 0xffe7c000..=0xffe7ffff
+            0xffe7c000..=0xffe7ffff
                 | 0xfff4401c..=0xfff4401f
                 | 0xfff44024
                 | 0xfff45000..=0xfff453ff
@@ -384,13 +393,14 @@ impl Peripherals {
         if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
             return Ok(self.can[flexcan::index(a)].read(&mut self.r, &mut self.irq, a, w, now));
         }
-        self.coverage(a, w, Access::Read, now)?;
-        let raw = self.r.read(a, w);
-
-        if w == Width::Half && (0xffe61000..0xffe64000).contains(&a) && a & 2047 <= 4 {
-            return Ok(self.stepper.status(&mut self.r, a, now));
+        if stepper::handles(a, w) {
+            return Ok(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
         }
-        Ok(raw)
+        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
+            return Ok(self.r.read(a, w));
+        }
+        self.coverage(a, w, Access::Read, now)?;
+        Ok(self.r.read(a, w))
     }
     pub fn write(
         &mut self,
@@ -509,13 +519,26 @@ impl Peripherals {
             }
             return Ok(None);
         }
+        if stepper::handles(a, w) {
+            self.stepper
+                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            return Ok(None);
+        }
+        if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
+            self.motors.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                w,
+                v,
+                self.clocks.domain.at(now),
+            );
+            return Ok(None);
+        }
         self.coverage(a, w, Access::Write, now)?;
         let r = &mut self.r;
         let old = r.read(a, w);
         r.set(a, w, v);
-        if (0xffe61000..0xffe64000).contains(&a) && w == Width::Half {
-            self.stepper.write(r, a, v, old, now)
-        }
         if a == DCU + 0x1ec {
             r.set(a, w, old & !v);
         }
@@ -582,7 +605,14 @@ impl Peripherals {
     pub fn deadline(&self) -> u64 {
         self.clocks
             .domain
-            .time_of(self.timers.next().min(self.stm.next()).min(self.adc.due))
+            .time_of(
+                self.timers
+                    .next()
+                    .min(self.stm.next())
+                    .min(self.adc.due)
+                    .min(self.stepper.deadline())
+                    .min(self.motors.deadline()),
+            )
             .min(self.clocks.domain.time_of(self.sound.deadline()))
             .min(self.emios.deadline())
             .min(self.clocks.deadline())
@@ -640,6 +670,8 @@ impl Peripherals {
         self.timers.advance(&mut self.r, &mut self.irq, sysclk);
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
         self.adc.advance(&mut self.r, &mut self.irq, sysclk);
+        self.stepper.advance(&mut self.r, &mut self.irq, sysclk);
+        self.motors.advance(&mut self.r, &mut self.irq, sysclk);
         let frame_due = self.display.advance(&mut self.r, &mut self.irq, time);
         Tick {
             frame_due,

@@ -3,7 +3,9 @@
 //! of the running firmware. No physical CAN back end.
 mod abs;
 mod bcm;
+mod network;
 mod pcm;
+pub use network::Network;
 mod rcm;
 mod sccm;
 use can::Frame;
@@ -14,7 +16,33 @@ pub struct Vehicle {
     pub ignition: bool,
     pub rpm: u16,
     pub speed_centi_kph: u16,
-    pub coolant_c: i8,
+    pub network: Network,
+    pub selector: Option<u8>,
+    pub turn: u8,
+    pub coolant_c: i16,
+    pub intake_c: i16,
+    pub afr_tenths: u16,
+    pub consumption_tenths: u16,
+    pub pressure_kpa: [u16; 4],
+    pub lateral_centi_g: i16,
+    pub longitudinal_centi_g: i16,
+    pub parking: bool,
+    pub high_beam: bool,
+    pub fog: bool,
+    pub driver: bool,
+    pub passenger: bool,
+    pub park_brake: bool,
+    pub airbag_fault: bool,
+    pub abs_fault: bool,
+    pub slip: bool,
+    pub stability_off: bool,
+    pub mil_fault: bool,
+    pub pedal: bool,
+    pub incomplete: bool,
+    pub abs_online: bool,
+    pub sccm_online: bool,
+    pub rcm_online: bool,
+    pub charging: bool,
     pub hood: bool,
     pub brake_warning: bool,
     pub belt: bool,
@@ -29,7 +57,33 @@ impl Default for Vehicle {
             ignition: true,
             rpm: 0,
             speed_centi_kph: 0,
+            network: Default::default(),
+            selector: None,
+            turn: 0,
             coolant_c: 90,
+            intake_c: 25,
+            afr_tenths: 147,
+            consumption_tenths: 100,
+            pressure_kpa: [220, 225, 235, 230],
+            lateral_centi_g: 0,
+            longitudinal_centi_g: 0,
+            parking: false,
+            high_beam: false,
+            fog: false,
+            driver: false,
+            passenger: false,
+            park_brake: false,
+            airbag_fault: false,
+            abs_fault: false,
+            slip: false,
+            stability_off: false,
+            mil_fault: false,
+            pedal: false,
+            incomplete: false,
+            abs_online: true,
+            sccm_online: true,
+            rcm_online: true,
+            charging: true,
             hood: false,
             brake_warning: false,
             belt: false,
@@ -49,11 +103,11 @@ impl Vehicle {
     /// leave the bus idle. The controller decides which identifiers it accepts.
     pub fn frame(&self, millisecond: u64) -> Option<Frame> {
         let phase = (millisecond % 40) as u8;
-        self.pcm(phase)
-            .or_else(|| self.bcm(phase))
-            .or_else(|| self.brakes(phase))
-            .or_else(|| self.steering(phase))
-            .or_else(|| self.restraints(phase))
+        self.pcm(phase, millisecond)
+            .or_else(|| self.bcm(phase, millisecond))
+            .or_else(|| self.brakes(phase).filter(|_| self.abs_online))
+            .or_else(|| self.steering(phase).filter(|_| self.sccm_online))
+            .or_else(|| self.restraints(phase).filter(|_| self.rcm_online))
     }
     pub fn observe(&mut self, f: Frame) {
         if !f.is_extended()

@@ -58,11 +58,13 @@ pub(super) fn read(r: &mut Registers, a: u32) -> u32 {
     value
 }
 
+#[derive(Clone)]
 enum Phase {
     Idle,
     Sampling { evaluation: u64 },
     Evaluating { sample: u32 },
 }
+#[derive(Clone)]
 pub(super) struct Adc {
     pub inputs: [u16; 17],
     remaining: u32,

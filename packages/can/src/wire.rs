@@ -51,6 +51,7 @@ pub struct Traffic {
     pub controller_hz: u32,
 }
 
+#[derive(Clone)]
 pub struct Wire {
     hz: u64,
     rate: u32,

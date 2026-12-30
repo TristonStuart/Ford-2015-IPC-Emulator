@@ -52,6 +52,13 @@ pub fn report(bench: &Bench) {
             bus.timing_errors
         );
     }
+    if p.motors().iter().any(|m| m.updates != 0) {
+        let motors = p.motors();
+        println!(
+            "SMC    Tach {}   speed {}   coolant {}   fuel {}   phase steps",
+            motors[3].position, motors[0].position, motors[2].position, motors[1].position
+        );
+    }
     let s = p.sound_signal(m.cycles());
     if s.mode != 0 || s.edges != 0 || s.completions != 0 {
         let pads = (0..133)

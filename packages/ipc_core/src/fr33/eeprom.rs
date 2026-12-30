@@ -7,6 +7,7 @@ pub struct Activity {
     pub writes: u64,
     pub erases: u64,
 }
+#[derive(Clone)]
 struct Pending {
     at: u64,
     all: bool,
@@ -15,6 +16,7 @@ struct Pending {
     value: u16,
 }
 
+#[derive(Clone)]
 pub struct Eeprom {
     bytes: [u8; CHIP_SIZE],
     selected: bool,

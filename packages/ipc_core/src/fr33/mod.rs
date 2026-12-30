@@ -1,5 +1,7 @@
 //! FR33 board wiring. All inputs are explicit, including unknown register handling.
 pub mod eeprom;
+mod outputs;
+pub use outputs::{Indicators, LAMPS};
 mod memory_map;
 use e200::{Access, Bus, BusFault, FaultKind, Width};
 use eeprom::Eeprom;
@@ -7,6 +9,7 @@ use images::{Encoding, ImageSet, Slot};
 use memory_map::Memory;
 use mpc5606s::{Coverage, Peripherals, Transfer};
 
+#[derive(Clone)]
 pub struct Board {
     pub(crate) mem: Memory,
     pub(crate) mcu: Peripherals,

@@ -16,6 +16,7 @@ pub(super) fn handles(a: u32, w: Width) -> bool {
             || a == COUNT
             || (FIRST..STM + 0x50).contains(&a) && matches!(a & 15, 0 | 4 | 8))
 }
+#[derive(Clone)]
 pub(super) struct SystemTimer {
     start: u64,
     due: [u64; 4],

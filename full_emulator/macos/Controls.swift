@@ -1,0 +1,287 @@
+import AppKit
+import SwiftUI
+
+struct ProfileEditor: View {
+    @ObservedObject var model: Workbench
+    @State var selection: Profile
+    @State private var message = ""
+    @State private var advanced = false
+    func file(_ title: String, _ key: WritableKeyPath<Profile, String>, _ hint: String) -> some View {
+        let path = selection[keyPath: key]
+        return HStack(spacing: 11) {
+            Text(title).fontWeight(.medium).frame(width: 104, alignment: .leading)
+            Text(path.isEmpty ? hint : URL(fileURLWithPath: path).lastPathComponent)
+                .font(.system(size: 12, design: .monospaced)).foregroundColor(
+                    path.isEmpty ? .secondary : .primary
+                )
+                .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
+                .help(path)
+            Button("Choose…") {
+                let dialog = NSOpenPanel()
+                dialog.title = "Choose " + title
+                dialog.canChooseDirectories = false
+                dialog.allowsMultipleSelection = false
+                if dialog.runModal() == .OK, let url = dialog.url {
+                    selection[keyPath: key] = url.path
+                    selection.naming = ""
+                    if key == \.eeprom && ["ab", "abt"].contains(url.pathExtension.lowercased()) {
+                        selection.memory = .asBuilt
+                    } else if key == \.eeprom && selection.memory == .asBuilt {
+                        selection.memory = .logical
+                    }
+                }
+            }
+            Button {
+                selection[keyPath: key] = ""
+                selection.naming = ""
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+            }.buttonStyle(.plain).foregroundColor(.secondary).disabled(path.isEmpty)
+        }.frame(height: 30)
+    }
+    func save() {
+        let p = NSSavePanel()
+        p.nameFieldStringValue = "Mustang.ipcprofile"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try encoder.encode(selection).write(to: url, options: .atomic)
+        } catch { message = error.localizedDescription }
+    }
+    func open() {
+        let p = NSOpenPanel()
+        p.title = "Choose a local .ipcprofile"
+        if p.runModal() == .OK, let url = p.url {
+            do {
+                selection = try JSONDecoder().decode(Profile.self, from: Data(contentsOf: url))
+                message = ""
+            } catch { message = "Could not read this profile." }
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Firmware profile").font(.title2.weight(.semibold))
+                Spacer()
+                Button("Open profile…", action: open)
+                Button("Save as…", action: save)
+            }
+            Divider()
+            Picker("Boot path", selection: $selection.boot) {
+                ForEach(Profile.Boot.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented)
+            if selection.boot != .pattern {
+                VStack(spacing: 4) {
+                    if selection.boot == .reset { file("Primary loader", \.pbl, "Required   ·   BIN or VBF") }
+                    file(
+                        "Application", \.exe,
+                        selection.boot == .reset
+                            ? "Optional for PBL-only testing" : "Required   ·   BIN or VBF")
+                    file("Graphics", \.graphics, "BIN or VBF")
+                    file("Data flash", \.flash, "Optional 64 KiB dump")
+                    file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
+                    Picker("EEPROM format", selection: $selection.memory) {
+                        ForEach(Profile.Memory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.disabled(selection.eeprom.isEmpty).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if selection.memory == .asBuilt && !selection.eeprom.isEmpty {
+                    Text("As-Built fills six option blocks. Other EEPROM words start erased.")
+                        .foregroundColor(.amber)
+                }
+                Divider()
+                Picker("Hardware model", selection: $selection.fallback) {
+                    Text("Strict").tag(false)
+                    Text("Compatibility").tag(true)
+                }.pickerStyle(.segmented).frame(width: 380)
+                Text(
+                    selection.fallback
+                        ? "Counts unsupported accesses and continues through absent eMIOS slots. Results have unverified hardware behavior."
+                        : "Delivers modeled bus errors to the CPU and stops at unknown registers. Some FR33 images encounter a repeating checkstop reset."
+                )
+                .foregroundColor(selection.fallback ? .amber : .dim).fixedSize(
+                    horizontal: false, vertical: true)
+                DisclosureGroup("Clock and CAN configuration", isExpanded: $advanced) {
+                    HStack {
+                        ForEach(["Crystal Hz", "PLL µs", "CAN0 bit/s", "CAN1 bit/s"], id: \.self) { name in
+                            let value =
+                                name == "Crystal Hz"
+                                ? $selection.crystal
+                                : name == "PLL µs"
+                                    ? $selection.pll
+                                    : name == "CAN0 bit/s" ? $selection.rate0 : $selection.rate1
+                            VStack(alignment: .leading) {
+                                Text(name).font(.caption)
+                                TextField(name, value: value, format: .number.grouping(.never))
+                                    .monospacedDigit()
+                            }
+                        }
+                    }.padding(.vertical, 6)
+                    Text("Set the crystal to zero to test startup without an external source.").font(.caption)
+                }
+            } else {
+                Text(
+                    "Runs the bundled test program through the VLE processor and display controller. No vehicle or firmware files are used."
+                )
+                .foregroundColor(.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            if !message.isEmpty { Text(message).foregroundColor(.amber) }
+            if model.connected {
+                Text("Applying changes closes this session and clears its in-memory checkpoint.")
+                    .foregroundColor(.amber)
+            }
+            Divider()
+            HStack {
+                Text("Profile files contain local paths. Inputs are read-only.").font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("Cancel") { model.selection = false }.keyboardShortcut(.cancelAction)
+                Button("Apply") { model.load(selection) }.keyboardShortcut(.defaultAction).disabled(
+                    !selection.complete)
+            }
+        }.padding(23).frame(width: 610).background(Color.panel).preferredColorScheme(.dark)
+    }
+}
+
+private struct SignalGroup<Content: View>: View {
+    let title: String
+    let subtitle: String
+    var active: Binding<Bool>
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text(title).font(.system(size: 15, weight: .bold, design: .monospaced))
+                Text(subtitle).foregroundColor(.dim).font(.system(size: 12))
+                Spacer()
+                Toggle(active.wrappedValue ? "Online" : "Offline", isOn: active).toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            Divider()
+            content().disabled(!active.wrappedValue)
+        }.frame(maxWidth: .infinity, alignment: .topLeading).padding(.vertical, 6)
+    }
+}
+struct SignalsView: View {
+    @ObservedObject var model: Workbench
+    private func bool(_ key: String) -> Binding<Bool> {
+        Binding(get: { model.inputs.values[key] == 1 }, set: { model.set(key, $0 ? 1 : 0) })
+    }
+    private func value(_ key: String) -> Binding<Int> {
+        Binding(get: { model.inputs.values[key, default: 0] }, set: { model.set(key, $0) })
+    }
+    func slider(
+        _ label: String, _ key: String, _ range: ClosedRange<Double>, _ step: Double = 1, _ unit: String = "",
+        _ scale: Double = 1
+    ) -> some View {
+        let number = Double(model.inputs.values[key, default: 0])
+        let text =
+            scale == 1 ? String(Int(number)) : String(format: scale == 10 ? "%.1f" : "%.2f", number / scale)
+        return HStack(spacing: 9) {
+            Text(label).frame(width: 96, alignment: .leading)
+            Slider(
+                value: Binding(
+                    get: { Double(model.inputs.values[key, default: 0]) },
+                    set: { model.set(key, Int(($0 / step).rounded() * step)) }), in: range
+            )
+            .controlSize(.small).accessibilityLabel(label)
+            Text(text + " " + unit).font(.system(size: 12, weight: .medium, design: .monospaced)).frame(
+                width: 80, alignment: .trailing)
+        }.frame(height: 22)
+    }
+    func flags(_ items: [(String, String)]) -> some View {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading),
+            ], spacing: 11
+        ) {
+            ForEach(items, id: \.0) { item in Toggle(item.1, isOn: bool(item.0)) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Virtual vehicle").font(.title2.weight(.semibold))
+                    Text("CAN1").font(.system(size: 12, design: .monospaced)).foregroundColor(.dim)
+                    Spacer()
+                    Text(model.inputs.power.rawValue).foregroundColor(.dim)
+                    Button(
+                        model.inputs.power == .off
+                            ? "Power on" : model.inputs.power == .on ? "Start engine" : "Switch off"
+                    ) { model.power() }
+                    Button("Restore defaults") {
+                        for (name, defaultValue) in Inputs().values { model.set(name, defaultValue) }
+                    }
+                }
+                Divider()
+                HStack(alignment: .top, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 19) {
+                        SignalGroup(title: "PCM", subtitle: "Powertrain", active: bool("pcm")) {
+                            slider("Engine speed", "rpm", 0...9000, 50, "RPM")
+                            slider("Road speed", "speed", 0...200, 1, "mph")
+                            slider("Coolant", "coolant", -30...135, 1, "°C")
+                            slider("Intake", "intake", -20...90, 1, "°C")
+                            slider("Air / fuel", "afr", 100...200, 1, "", 10)
+                            slider("Consumption", "consumption", 10...300, 5, "L/100", 10)
+                            Picker("Selector", selection: value("selector")) {
+                                Text("Auto").tag(-1)
+                                ForEach(0..<5, id: \.self) { Text(["P", "R", "N", "D", "S"][$0]).tag($0) }
+                            }.pickerStyle(.segmented)
+                            flags([
+                                ("mil", "Check engine"), ("readiness", "Readiness pending"),
+                                ("stability", "Stability off"), ("pedal", "Brake pedal"),
+                            ])
+                            if model.inputs.power != .running {
+                                Text("RPM request applies after engine start.").font(.caption)
+                                    .foregroundColor(.dim)
+                            }
+                        }
+                        SignalGroup(title: "ABS", subtitle: "Brakes and dynamics", active: bool("abs")) {
+                            slider("Lateral", "lat", -150...150, 1, "g", 100)
+                            slider("Longitudinal", "lon", -150...150, 1, "g", 100)
+                            flags([
+                                ("parkbrake", "Parking brake"), ("absfault", "ABS fault"),
+                                ("brake", "Brake warning"), ("slip", "Wheel slip"), ("high", "High beams"),
+                            ])
+                        }
+                    }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 19) {
+                        SignalGroup(title: "BCM", subtitle: "Body and lighting", active: bool("bcm")) {
+                            Picker("Indicators", selection: value("turn")) {
+                                Text("Off").tag(0)
+                                Text("Left").tag(1)
+                                Text("Right").tag(2)
+                                Text("Hazard").tag(3)
+                            }.pickerStyle(.segmented)
+                            flags([
+                                ("parking", "Parking lights"), ("fog", "Fog lights"),
+                                ("driver", "Driver door"), ("passenger", "Passenger door"),
+                                ("hood", "Hood open"), ("charging", "Charging"),
+                            ])
+                            Divider()
+                            Text("Tire pressure").fontWeight(.medium)
+                            slider("Left front", "lf", 70...350, 1, "kPa")
+                            slider("Right front", "rf", 70...350, 1, "kPa")
+                            slider("Left rear", "lr", 70...350, 1, "kPa")
+                            slider("Right rear", "rr", 70...350, 1, "kPa")
+                        }
+                        SignalGroup(title: "RCM", subtitle: "Restraints", active: bool("rcm")) {
+                            flags([("belt", "Belt fastened"), ("airbag", "Airbag fault")])
+                        }
+                        SignalGroup(title: "SCCM", subtitle: "Steering wheel", active: bool("sccm")) {
+                            HStack {
+                                ForEach(["left", "up", "ok", "down", "right"], id: \.self) { k in
+                                    Button(k == "ok" ? "OK" : k.capitalized) { model.tap(k) }.disabled(
+                                        !model.canDrive)
+                                }
+                            }
+                        }
+                    }
+                }
+            }.padding(.horizontal, 30).padding(.vertical, 20)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.panel).font(.system(size: 13))
+            .tint(.signal)
+    }
+}

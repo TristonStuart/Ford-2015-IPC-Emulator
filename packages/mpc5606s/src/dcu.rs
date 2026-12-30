@@ -5,7 +5,7 @@ use crate::{
 // [ASSUMPTION LCD-01] Two phases per scan. Fractional clocks are carried
 // forward to avoid drift during long runs.
 const CLOCKS: u64 = 64_000_000;
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct ScanClock {
     start: Option<u64>,
     phase: u64,

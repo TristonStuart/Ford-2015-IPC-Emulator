@@ -4,3 +4,5 @@ mod pacing;
 pub mod synthetic;
 pub use bench::{Bench, ClockObservation, Progress};
 pub use pacing::Pacing;
+
+pub mod session;

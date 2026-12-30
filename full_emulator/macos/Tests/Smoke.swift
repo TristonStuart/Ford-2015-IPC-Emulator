@@ -1,0 +1,118 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+func startTest(_ app: App) {
+    let args = CommandLine.arguments
+    guard args.count >= 2 else {
+        fputs("Expected an output directory.\n", stderr)
+        exit(2)
+    }
+    let dir = URL(fileURLWithPath: args[1], isDirectory: true)
+    let model = app.model
+    let window = app.window!
+    func capture(_ name: String) throws {
+        let view = window.contentView!
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let bmp = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw LinkError.issue("No backing bitmap")
+        }
+        view.cacheDisplay(in: view.bounds, to: bmp)
+        guard let png = bmp.representation(using: .png, properties: [:]) else {
+            throw LinkError.issue("No PNG encoder")
+        }
+        try png.write(to: dir.appendingPathComponent(name + ".png"), options: .withoutOverwriting)
+    }
+    Task { @MainActor in
+        do {
+            var profile = Profile()
+            if args.count > 2 {
+                profile = try JSONDecoder().decode(
+                    Profile.self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
+            } else {
+                profile.boot = .pattern
+            }
+            model.profile = profile
+            window.setContentSize(NSSize(width: 1280, height: 764))
+            window.setFrameOrigin(NSPoint(x: -4096, y: -4096))
+            window.orderBack(nil)
+            func settle() async throws { try await Task.sleep(nanoseconds: 160_000_000) }
+            try await settle()
+            try capture("off")
+            let engine = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent(
+                "full_emulator")
+            let pipe = try Session(profile: profile, executable: engine)
+            defer { pipe.close() }
+            model.connected = true
+            model.inputs.power = .on
+            var current = try pipe.exchange(
+                profile.boot == .pattern ? ["run 20"] : model.inputs.initial + ["run 550"])
+            model.reading = current
+            try await settle()
+            try capture("power")
+            if profile.boot != .pattern {
+                current = try pipe.exchange(["run 3000"])
+                model.reading = current
+                try await settle()
+                try capture("prompt")
+                current = try pipe.exchange(["tap ok", "run 800"])
+                current = try pipe.exchange(["set rpm 800", "run 900"])
+                model.inputs.power = .running
+                model.reading = current
+                try await settle()
+                try capture("main")
+                current = try pipe.exchange(["tap ok", "tap right", "tap down", "tap down", "run 2400"])
+                model.reading = current
+                model.log.append(current.traffic)
+                try await settle()
+                try capture("gauge")
+                current = try pipe.exchange([
+                    "set speed 9656", "set rpm 4000", "set high 1", "set turn 1", "run 2250",
+                ])
+                model.reading = current
+                guard current["m0"] > 10000, current["m3"] > 15000, current["lamps"] & 256 != 0 else {
+                    throw LinkError.issue("Signal outputs failed")
+                }
+                try await settle()
+                try capture("driving")
+            }
+            guard current.image != nil, current.error == nil else {
+                throw LinkError.issue("Failed to receive LCD")
+            }
+            model.gt350 = true
+            try await settle()
+            try capture("gt350")
+            model.page = 1
+            try await settle()
+            try capture("display")
+            model.page = 2
+            try await settle()
+            try capture("signals")
+            model.page = 0
+            window.setContentSize(NSSize(width: 960, height: 645))
+            try await settle()
+            try capture("compact")
+            for (name, screen) in [
+                (
+                    "firmware",
+                    NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: model.profile)))
+                ),
+                ("monitor", NSHostingView(rootView: AnyView(Inspector(model: model, log: model.log)))),
+            ] {
+                let original = window.contentView!
+                window.contentView = screen
+                window.setContentSize(screen.fittingSize)
+                try await settle()
+                try capture(name)
+                window.contentView = original
+            }
+            print("PASS Mac window and Rust session. Scan", current["scans"])
+            pipe.close()
+            NSApp.terminate(nil)
+        } catch {
+            fputs("Mac test failed: \(error)\n", stderr)
+            exit(1)
+        }
+    }
+}

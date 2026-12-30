@@ -25,6 +25,7 @@ impl ClockObservation {
         }
     }
 }
+#[derive(Clone)]
 pub struct Bench {
     pub observe_clock: Option<fn(u64, ClockObservation)>,
     previous_clock: Option<ClockObservation>,
@@ -96,9 +97,10 @@ impl Bench {
             }
             if m.cycles() >= self.next_sample {
                 let ms = m.cycles() / CYCLES_PER_MS;
-                if let Some(v) = &self.vehicle {
+                if let Some(v) = &mut self.vehicle {
+                    v.advance(ms);
                     if ms % 40 == 28 {
-                        m.drive_pin(0x7d, v.ignition && v.speed_centi_kph != 0)
+                        m.drive_pin(0x7d, v.gear() != 0)
                     }
                     if let Some(f) = v.frame(ms) {
                         m.enqueue(ipc_core::Channel::Can1, ipc_core::Node::Vehicle, f);

@@ -19,6 +19,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --dflash FILE            64 KiB internal data flash
   --compat                 Log unknown MMIO and keep running through transfer errors
                            Strict mode delivers transfer errors and stops on unknown MMIO
+  --session                Drive the bench over standard input and output
   --silent                 No virtual vehicle
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
@@ -43,6 +44,7 @@ fn run() -> Result<(), String> {
     let mut images = ImageSet::default();
     let mut clocks = ClockConfig::default();
     let mut trace_clocks = false;
+    let mut session = false;
     let mut pwm = None;
     let mut can_log = None;
     let mut rates = [500_000; 2];
@@ -77,6 +79,10 @@ fn run() -> Result<(), String> {
             "--as-built" | "--eeprom-physical" => Slot::Eeprom(Encoding::Physical),
             "--application-only" => {
                 mode = Boot::Application;
+                continue;
+            }
+            "--session" => {
+                session = true;
                 continue;
             }
             "--compat" => {
@@ -166,7 +172,9 @@ fn run() -> Result<(), String> {
         if mode != Boot::Reset {
             return Err("application-only mode requires --exe".into());
         }
-        println!("Synthetic CPU and LCD self-test. No vehicle firmware loaded.");
+        if !session {
+            println!("Synthetic CPU and LCD self-test. No vehicle firmware loaded.");
+        }
         images = synthetic::pattern();
         silent = true;
         until = true;
@@ -174,7 +182,7 @@ fn run() -> Result<(), String> {
     if silent && (idle != 0 || !keys.is_empty()) {
         return Err("wheel and idle inputs require the virtual vehicle".into());
     }
-    if real {
+    if real && !session {
         for slot in [
             Slot::Pbl,
             Slot::Application,
@@ -195,6 +203,9 @@ fn run() -> Result<(), String> {
     let mut bench = Bench::new(
         Machine::with_clocks(&images, mode, coverage, clocks).map_err(|e| e.to_string())?,
     );
+    if session && trace_clocks {
+        return Err("use session metadata for clock observations".into());
+    }
     if trace_clocks {
         bench.observe_clock = Some(|tick, c| {
             println!(
@@ -213,6 +224,13 @@ fn run() -> Result<(), String> {
     }
     if !silent {
         bench.vehicle = Some(Vehicle::default())
+    }
+    if session {
+        return full_emulator::session::serve(
+            bench,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+        );
     }
     if trace {
         bench.trace = Some(Trace::new(AJ_SYMBOLS))

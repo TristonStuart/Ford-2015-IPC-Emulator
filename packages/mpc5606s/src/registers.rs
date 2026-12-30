@@ -9,6 +9,7 @@ pub(crate) const STM: u32 = 0xfff3c000;
 pub(crate) const ME: u32 = 0xc3fdc000;
 pub(crate) const CGM: u32 = 0xc3fe0000;
 
+#[derive(Clone)]
 pub(crate) struct Registers(Box<[u8]>);
 impl Registers {
     pub(crate) fn cold() -> Self {
