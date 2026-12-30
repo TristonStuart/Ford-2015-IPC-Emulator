@@ -31,6 +31,8 @@ Ford 2015 IPC emulator · Rust bench
   --trace-aj               Print passive first-visit labels from the AJ reference
   --trace-regions          Count attempts and retirements by executable region
   --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N, bus-off@0, bus-off@1 or scan
+  --events N               Keep the latest N observed system transitions
+  --event-report PATH.csv  Save retained transitions (default 256)
   --history N              Retain the last N attempted instruction positions
   --no-decode-cache        Decode every instruction for comparison runs
   --timing PROFILE         fixed (4 clocks), core, or board with estimated waits

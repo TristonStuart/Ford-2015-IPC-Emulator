@@ -13,6 +13,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
 | `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
+| `events 64`, `events 0` | Set retained system event depth. Zero releases the timeline. Re-enabling starts at the current machine boundary. See [event history](debugger.md#event-history). |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `bus-off@0`, `bus-off@1`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
 | `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
@@ -48,6 +49,8 @@ Switches take 0 or 1. Module presence uses `pcm bcm abs rcm sccm`. Other switche
 When started with `--session --can-report PATH`, the CLI writes one report of completed attempts across replies, flushing after each slice. CLI snapshots requested by `--frame`, `--save-logical`, `--save-physical`, `--save-dflash`, `--eeprom-report`, `--pwm-report` and `--mmio-report` are written from the last state on clean quit or EOF. The client remains responsible for reading the reply stream. A restore can move the board clock backward, so for a replayable recording start a separate output when restoring. The desktop closes a recording before it restores.
 
 [Drive](driving.md) reports `road`, `ground` and `rpm`. The first two use hundredths of km/h. `groundAuto`, `speedStatus` and `pedalStatus` describe ABS inputs. `lat` and `lon` use hundredths of a g. A segment reports `rampLeft` and `rampMs` in virtual milliseconds and its endpoints as `rampTo` and `rampRpm`. `rampBrake` is the segment request, `pedal` is the current switch. The five ramp fields return to zero on completion or hold.
+
+When enabled, `eventDepth`, `eventTotal` and `eventDropped` describe the retained window. `eventLog` contains the current entries oldest first, separated by commas. Each row is `sequence@event_tick@observation_tick@pc@retired@kind@reason@value@instruction_pc`. Numbers in the session are decimal. A dash marks an unavailable value or instruction. The desktop defaults to 64 events. CLI sessions and scripts allow 0 through 256 to bound the header. The standalone debugger accepts any caller-selected depth. Reading a header never drains the timeline. A checkpoint restores it. [EVT-01](restrictions.md) describes sampling limits.
 
 The [data flash](data_flash.md) reports `dflashPhase`, `dflashDue` (zero without a scheduled deadline) and `dflashChanged` (latest changed tick, absent until a change). `dflashPrograms` and `dflashErases` count processed double words and writable erased sectors. Check `dflashProtected`, `dflashFailures`, `dflashInterrupted`, `dflashSuspends`, `dflashWaits`, `dflashBlocked` and `dflashUnknown` for exceptions to ordinary completion. `busHeld` and `busWaitTicks` show a held CPU read and cumulative reference ticks spent waiting. Inspect the phase even if the deadline is zero. Staged and suspended operations have no deadline.
 

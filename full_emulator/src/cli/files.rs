@@ -10,6 +10,7 @@ use images::Encoding;
 pub(super) struct Reports {
     pub artifacts: Option<PathBuf>,
     pub frame: Option<PathBuf>,
+    pub events: Option<PathBuf>,
     pub can: Option<PathBuf>,
     pub mmio: Option<PathBuf>,
     pub lighting: Option<PathBuf>,
@@ -20,6 +21,9 @@ pub(super) struct Reports {
 }
 impl Reports {
     pub fn devices(&self, b: &Bench) -> Result<(), String> {
+        if let Some(path) = &self.events {
+            output::event_report(b, path).map_err(|e| format!("event report: {e}"))?
+        }
         if let Some(path) = &self.mmio {
             output::mmio(b, path).map_err(|e| format!("MMIO export: {e}"))?
         }

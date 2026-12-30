@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Reusable event history
+
+Added a [generic timestamped history](../packages/debugger/src/timeline.rs), the [bench observer](../full_emulator/src/events.rs), desktop **Processor → Events**, session metadata and retained CSV exports. This view separates the device tick, the observation boundary and a faulting instruction. A report never performs a peripheral bus read. See [coverage and usage](debugger.md#event-history).
+
+392 tests passed. The strict run showed checkstop and reset at the same tick, with the original instruction PC and new entry PC both recorded. The standalone PBL and application bus-off cases recorded distinct exits. The shutdown case retained the final blank scan, display off, standby, CAN wake and first populated screen after wake. The Mac and CLI produced byte-identical CSVs for the synthetic case and first strict reset. An independent replay matched 3,668 recorded events with the full native checks enabled.
+
 ## 2026-12-30 · Mapped graphics transfers
 
 The [Board estimate](timing.md) now uses the serial clock and programmed AHB read bursts for CPU and eDMA graphics accesses. Fixed and CPU-only keep the earlier direct path. The [controller notes](quadspi.md#memory-mapped-bursts) separate data already in the buffer, an outstanding delivered word, the effect of a clock pause and unavailable chip behavior. A direct write to the active serial aperture now goes through guest bus error handling.

@@ -78,6 +78,10 @@ Run `./build-mac.command --test` to compile a separate test bundle, launch an of
 
 Open **Signals → Sensors** for independent PCM gauge samples, oil pressure, idle notices and three analog inputs. Watch the live firmware display beside the controls. Option + arrows and Option + Return operate the wheel there. Unmodified arrows remain available to the sliders. The [sensor guide](sensors.md) explains timing, units and why direct fuel inputs can take time to move the needle.
 
+### Review a reset or an outage
+
+Open **View → Processor** with ⌘B and select **Events**. The [event log](debugger.md#event-history) shows the source tick, processor position and, for faults, the instruction that made the request. Choose **Save CSV** to keep the visible history. Exports from a live machine may include local run information.
+
 ### Drive a timed speed change
 
 Open **Signals → Drive**. Start the engine, navigate the firmware with the wheel or Option plus the arrow keys and Return, then choose an endpoint and **Run ramp**. Use **Hold speed** to end the change early. Selecting a preset only fills the controls. The [drive guide](driving.md) includes the exact Track Apps routes, three runnable scenarios, units and evidence limits.

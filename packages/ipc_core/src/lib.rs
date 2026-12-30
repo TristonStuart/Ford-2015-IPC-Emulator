@@ -3,7 +3,7 @@ pub mod fr33;
 mod machine;
 mod timing;
 pub use machine::{Checkstop, Event, Machine};
-pub use mpc5606s::{ClockConfig, ClockPhase, Coverage, REFERENCE_HZ, ResetCause};
+pub use mpc5606s::{BusOffHistory, ClockConfig, ClockPhase, Coverage, REFERENCE_HZ, ResetCause};
 pub use mpc5606s::{DataFlashActivity, DataFlashPhase, FlashActivity, FlashBank, FlashPhase};
 pub use timing::{CycleCounts, Timing};
 /// Reference time, independent of CPU frequency.

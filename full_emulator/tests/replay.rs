@@ -118,11 +118,29 @@ fn strict_reset_stop_preserves_faulting_attempt_and_new_vector() {
     let mut images = ImageSet::default();
     images.put(Slot::Pbl, &p).unwrap();
     let mut b = Bench::new(Machine::new(&images, Boot::Reset, Coverage::Strict).unwrap());
+    b.set_event_depth(2);
     b.debug.set_depth(2);
     b.debug.arm(Some(debugger::Target::Reset));
     assert_eq!(b.run(10, false).unwrap(), Progress::Stopped);
     assert_eq!(b.machine.regs().pc, 8);
     assert_eq!(b.machine.last_checkstop().unwrap().pc, 16);
+    {
+        let log = b.event_history().unwrap();
+        assert_eq!((log.total(), log.dropped()), (3, 1));
+        let mut rows = log.rows();
+        let fault = rows.next().unwrap();
+        assert_eq!(
+            (fault.event.kind, fault.event.instruction, fault.event.value),
+            ("Checkstop", Some(16), Some(0xc3fa0020))
+        );
+        let reset = rows.next().unwrap();
+        assert_eq!(
+            (reset.event.kind, reset.event.reason.as_str()),
+            ("Reset", "Checkstop")
+        );
+        assert_eq!(fault.boundary, reset.boundary);
+        assert_eq!((reset.tick, reset.boundary.pc), (fault.tick, 8));
+    }
     let attempt = b.debug.history().back().unwrap();
     let hit = b.debug.hit().unwrap();
     assert_eq!(attempt.pc, 16);

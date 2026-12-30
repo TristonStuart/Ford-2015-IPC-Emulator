@@ -464,3 +464,51 @@ fn manual_drive_edits_stop_only_the_inputs_owned_by_a_ramp() {
     assert!(ui.bench().vehicle.as_ref().unwrap().ramp().is_none());
     assert!(ui.submit("ramp 1 800 60").is_err());
 }
+
+#[test]
+fn events_have_separate_depth_and_checkpoint_sequence() {
+    let commands=b"events 6\nrun 24\nsave\nreset\nrun 24\nrestore\nreset\nrun 24\nevents 1\nrun 0\nevents 0\nrun 0\nquit\n";
+    let mut bytes = Vec::new();
+    session::serve(make(&synthetic::pattern()), commands.as_slice(), &mut bytes).unwrap();
+    let observations = packets(&bytes);
+    assert!(
+        observations[0]
+            .0
+            .contains(" eventDepth=6 eventTotal=2 eventDropped=0 ")
+    );
+    assert!(observations[0].0.contains("@LCD@Populated@1@-"));
+    assert!(observations[1].0.contains("@Reset@Host@8@-"));
+    assert_eq!(observations[1], observations[2]);
+    assert!(
+        observations[3]
+            .0
+            .contains(" eventDepth=1 eventTotal=5 eventDropped=4 ")
+    );
+    assert!(!observations[4].0.contains("eventLog="));
+    assert!(
+        observations
+            .iter()
+            .all(|(header, _)| header.contains(" history=0 "))
+    );
+    let mut session = session::Session::new(make(&synthetic::pattern()));
+    assert!(session.submit("events 257").is_err());
+}
+
+#[test]
+fn an_event_observer_does_not_change_the_processor_scanout_or_wire() {
+    let mut a = make(&synthetic::pattern());
+    let mut b = a.clone();
+    a.traffic = Some(Vec::new());
+    b.traffic = Some(Vec::new());
+    b.set_event_depth(32);
+    a.run_ms(45).unwrap();
+    for _ in 0..45 {
+        b.run_ms(1).unwrap();
+    }
+    assert_eq!(a.machine.cycles(), b.machine.cycles());
+    assert_eq!(a.machine.retired(), b.machine.retired());
+    assert_eq!(a.machine.regs(), b.machine.regs());
+    assert_eq!(a.machine.scans(), b.machine.scans());
+    assert_eq!(a.display.unwrap().rgba, b.display.unwrap().rgba);
+    assert_eq!(a.traffic, b.traffic);
+}

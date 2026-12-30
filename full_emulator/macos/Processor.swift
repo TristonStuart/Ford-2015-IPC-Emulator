@@ -35,6 +35,7 @@ private enum StopKind: String, CaseIterable, Identifiable {
 
 struct ProcessorView: View {
     @ObservedObject var model: Workbench
+    @State var showEvents = false
     @State private var kind = StopKind.pc
     @State private var input = ""
     private var r: Reading { model.reading }
@@ -134,6 +135,10 @@ struct ProcessorView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 Text("Processor").font(.title2.weight(.semibold))
+                Picker("View", selection: $showEvents) {
+                    Text("Registers").tag(false)
+                    Text("Events").tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 182)
                 Spacer()
                 if model.connected {
                     Button(model.paused ? "Resume" : "Pause") { model.paused.toggle() }
@@ -159,7 +164,7 @@ struct ProcessorView: View {
                 Button("Arm once") { model.arm(target) }.disabled(target == nil)
                 Button("Clear") { model.arm(nil) }.disabled(active == nil && r.fields["stopped"] == nil)
                 Spacer()
-                Toggle("History", isOn: Binding(
+                Toggle("PC history", isOn: Binding(
                     get: { model.connected ? r["history"] > 0 : model.onBootHistory },
                     set: { model.setHistory($0) }))
                     .help("Keep the 48 most recent attempted instruction addresses, newest first.")
@@ -170,10 +175,14 @@ struct ProcessorView: View {
                 Text("Retired \(r["ops"])    Tick \(r["tick"])")
             }.font(.system(size: 12, design: .monospaced))
             Divider()
-            HStack(alignment: .top, spacing: 18) {
-                registers
-                Divider().frame(height: 360)
-                trace
+            if showEvents {
+                EventsView(r: r)
+            } else {
+                HStack(alignment: .top, spacing: 18) {
+                    registers
+                    Divider().frame(height: 360)
+                    trace
+                }
             }
             Divider()
             Text("PC stops before fetch. Event stops follow delivery. CHKPC is the last checkstop address. Registers are read-only.")

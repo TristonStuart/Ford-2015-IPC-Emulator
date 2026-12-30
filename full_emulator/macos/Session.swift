@@ -88,7 +88,9 @@ struct Profile: Codable, Equatable {
         case .pattern: return true
         }
     }
-    var arguments: [String] { ["--session"] + setupArguments }
+    // [OBSERVER EVT-01] Bounded transitions only. Instruction history
+    // is a separate, opt-in observer.
+    var arguments: [String] { ["--session", "--events", "64"] + setupArguments }
     var setupArguments: [String] {
         var result = [String]()
         guard boot != .pattern else { return result }

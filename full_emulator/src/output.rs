@@ -8,7 +8,58 @@ use std::{
     path::Path,
 };
 
+/// Only fixed emulator labels and numeric fields are serialized.
+pub fn event_report(bench: &Bench, path: &Path) -> io::Result<()> {
+    let mut out = io::BufWriter::new(private_output(path)?);
+    writeln!(
+        out,
+        "sequence,event_tick,observation_tick,pc,retired,kind,reason,value,instruction_pc"
+    )?;
+    if let Some(log) = bench.event_history() {
+        for row in log.rows() {
+            let pos = row.boundary;
+            let e = &row.event;
+            write!(
+                out,
+                "{},{},{},{:#010x},{},{},{},",
+                row.sequence, row.tick, pos.tick, pos.pc, pos.retired, e.kind, e.reason
+            )?;
+            if let Some(v) = e.value {
+                write!(out, "{v}")?
+            }
+            write!(out, ",")?;
+            if let Some(pc) = e.instruction {
+                write!(out, "{pc:#010x}")?
+            }
+            writeln!(out)?;
+        }
+    }
+    out.flush()
+}
+
 pub fn report(bench: &Bench) {
+    if let Some(log) = bench.event_history() {
+        println!(
+            "Events {} retained   {} previous observations dropped",
+            log.rows().len(),
+            log.dropped()
+        );
+        for row in log.rows() {
+            let pos = row.boundary;
+            let e = &row.event;
+            println!(
+                "Event  {:>5}   {:>12}   PC {:#010x}   {} {}{}{}",
+                row.sequence,
+                row.tick,
+                pos.pc,
+                e.kind,
+                e.reason,
+                e.value.map_or(String::new(), |v| format!("   {v:#x}")),
+                e.instruction
+                    .map_or(String::new(), |pc| format!("   instruction {pc:#010x}"))
+            );
+        }
+    }
     let m = &bench.machine;
     let chip = m.board().eeprom();
     let p = m.board().peripherals();

@@ -3,7 +3,9 @@
 use e200::Registers;
 mod regions;
 mod stops;
+pub mod timeline;
 pub use regions::{Activity, Regions};
+pub use timeline::{Record, Timeline};
 mod symbols;
 pub use stops::{Control, Hit, Position, Target};
 pub use symbols::AJ_SYMBOLS;

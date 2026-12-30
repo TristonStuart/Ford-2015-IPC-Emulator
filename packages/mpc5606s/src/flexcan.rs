@@ -119,6 +119,10 @@ impl Port {
             stats: Default::default(),
         }
     }
+    #[inline]
+    pub fn bus_off_history(&self) -> &BusOffHistory {
+        &self.stats.history
+    }
     pub fn stats(&self, r: &Registers) -> Statistics {
         let ecr = r.word(self.base + 28);
         Statistics {

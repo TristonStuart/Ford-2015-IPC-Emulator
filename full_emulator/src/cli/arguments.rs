@@ -218,6 +218,14 @@ pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Option<O
                 }
                 run.target = Some(number()?.parse()?)
             }
+            "--event-report" => out.events = Some(value()?.into()),
+            "--events" => {
+                run.events = Some(
+                    number()?
+                        .parse()
+                        .map_err(|_| "expected an unsigned event depth")?,
+                )
+            }
             "--history" => {
                 run.history = number()?
                     .parse()

@@ -235,10 +235,43 @@ func startTest(_ app: App) {
             window.setContentSize(screen.fittingSize)
             try await settle()
             try capture("processor")
+            let events = NSHostingView(rootView: ProcessorView(model: model, showEvents: true))
+            window.contentView = events
+            window.setContentSize(events.fittingSize)
+            try await settle()
+            try capture("events")
+            guard !boundary.events.isEmpty, boundary.events.contains(where: {
+                $0.kind == "LCD" && $0.reason == "Populated"
+            }) else { throw LinkError.issue("Missing event history in processor window") }
+            try boundary.eventCSV.write(to: dir.appendingPathComponent("events.csv"),
+                options: .withoutOverwriting)
             window.contentView = original
             print("PASS processor stop, history and single step")
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
+
+            if args.contains("--events-check") && profile.boot == .reset {
+                var strict = profile
+                strict.coverage = .strict
+                strict.canLog = nil
+                let early = try Session(profile: strict, executable: engine)
+                defer { early.close() }
+                let result = try early.exchange(["break reset", "step 2000000"])
+                guard let stop = result.events.last(where: { $0.kind == "Checkstop" }),
+                    stop.value == 0xc3fa0020, stop.instruction == 0x884ee, stop.pc == 8,
+                    result.events.contains(where: { $0.kind == "Reset" && $0.reason == "Checkstop" })
+                else { throw LinkError.issue("Missing checkstop timeline") }
+                model.reading = result
+                let view = NSHostingView(rootView: ProcessorView(model: model, showEvents: true))
+                window.contentView = view
+                window.setContentSize(view.fittingSize)
+                try await settle()
+                try capture("events-reset")
+                window.contentView = original
+                try result.eventCSV.write(to: dir.appendingPathComponent("events-reset.csv"),
+                    options: .withoutOverwriting)
+                print("PASS separate checkstop address, fault PC and resumed PC")
+            }
 
             if args.contains("--drive") && profile.boot == .reset {
                 try await driveChecks(model, profile, engine, window, capture)

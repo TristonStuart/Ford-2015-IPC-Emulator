@@ -675,6 +675,10 @@ impl Peripherals {
     pub fn set_playback(&mut self, bus: Channel, playback: can::Playback) {
         self.can[bus as usize].set_playback(playback);
     }
+    #[inline]
+    pub fn bus_off_history(&self, bus: Channel) -> &BusOffHistory {
+        self.can[bus as usize].bus_off_history()
+    }
     pub fn can_stats(&self, bus: Channel) -> CanStatistics {
         self.can[bus as usize].stats(&self.r)
     }

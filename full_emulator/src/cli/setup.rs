@@ -130,6 +130,7 @@ pub(super) fn prepare(opts: &Options) -> Result<Bench, String> {
     }
     bench.debug.arm(run.target);
     bench.debug.set_depth(run.history);
+    bench.set_event_depth(run.events.unwrap_or_default());
     if run.trace_clocks {
         bench.observe_clock = Some(|tick, c| {
             println!(

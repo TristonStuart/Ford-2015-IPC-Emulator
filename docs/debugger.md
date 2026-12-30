@@ -6,7 +6,7 @@ The [debugger package](../packages/debugger/src/stops.rs) handles host stop cond
 
 Open **View → Processor** with ⌘B. Choose an event or enter a hex instruction address. Select **Arm once**. You can do this before power on to stop at the reset vector or during boot. If already paused, choose **Resume** after arming. Step executes one slot. The processor view shows all general registers and the implemented exception and control registers. CHKPC is a host observation of the last checkstop PC. WAIT reports a held bus read. Dashes denote unavailable data. PVR and SVR are [explicit identity inputs](processor.md#register-access-and-identity).
 
-Enable **History** to keep 48 recent positions. The newest attempt appears first. Hover a row to see the number of instructions retired before it. Turning off history removes the stored positions. The checkpoint includes active conditions, a pending stop, history and the board. Restore pauses the Mac session. A serial client remains external.
+Enable **PC history** to keep 48 recent positions. The newest attempt appears first. Hover a row to see the number of instructions retired before it. Turning off history removes the stored positions. The checkpoint includes active conditions, a pending stop, history and the board. Restore pauses the Mac session. A serial client remains external.
 
 | Target | Boundary |
 | --- | --- |
@@ -39,6 +39,33 @@ cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logi
 In the local AJ/RH experiment the first guest reset entered PC `0x00000008` after 635,791 retirements, at reference tick 3,463,904. The last attempted PC was `0x000884EE`. The instruction did not retire. At the display interrupt the next PC was `0x0000CAE0`, the current software vector. The interrupt handler label in the AJ trace occurs later. These observations depend on this board model and the selected images.
 
 The CLI prints recent attempts in chronological order. The [session protocol](session.md) accepts 0–4096 positions per reply. That bound is a transport decision, recorded under DBG-01 in [the ledger](restrictions.md). The debugger package and standalone CLI use the requested depth without a fixed history cap. A large history costs memory and execution time. A target that the run did not reach produces an inconclusive CLI result. A successful break reports the selected boundary only.
+
+## Event history
+
+Choose **Processor → Events**. This view keeps the most recent 64 transitions. It works independently of PC history. The latest event appears first. Hover over a row to see when the host observed it and how many instructions had retired. **Save CSV** writes a copy in chronological order to a new file.
+
+The CLI defaults to no recorder. Use `--events 64` to print the latest 64 observations, or `--event-report events.csv` for a file with a default depth of 256. Combine the two for a different depth. These are snapshots of the retained window. Read the dropped count or first sequence number before interpreting an incomplete timeline.
+
+```sh
+cargo run --release --locked --offline -- --events 32 --event-report bars.csv
+cargo run --release --locked --offline -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --break reset --events 32 --event-report reset.csv
+```
+
+| Column | Meaning |
+| --- | --- |
+| `sequence` | Sequence number within the current observer branch. Restoring a checkpoint rewinds the branch. |
+| `event_tick` | Device or reset timestamp when available. For sampled changes, this is the observation tick. |
+| `observation_tick` | The 64 MHz reference time when the bench recorded the observation. |
+| `pc` and `retired` | Processor position at that boundary, possibly already at a new reset entry or handler. |
+| `kind` and `reason` | Source and change. The desktop expands some names for readability. |
+| `value` | Decimal address, vector, clock frequency, wake mask, scan number or register identifier when applicable. |
+| `instruction_pc` | Issuing instruction address for a fault, when known. |
+
+In the strict AJ case the write at `0x000884EE` targeted `0xC3FA0020`. Both the checkstop and reset were observed at tick 3,463,904. The reported boundary PC was already `0x00000008`. In the [bus-off case](can.md#bus-off-and-recovery), hardware state changed during an instruction. The controller tick therefore preceded the observation tick. The PC at observation is not a claim that the corresponding instruction caused the bus fault.
+
+[EVT-01](restrictions.md) describes the observer’s coverage. The [event adapter](../full_emulator/src/events.rs) samples clock and power transitions, checkstops, resets, guest exceptions, flash phases, changes in scanout state, bus-off and recovery, and model stops. It can miss a short-lived state that begins and ends between observations. LCD **Populated** uses the same foreground threshold as the screen stop. For individual interrupts, frames, MMIO or instruction attempts use their separate observers. The timeline records the current branch only. A restore removes future observations instead of appending a second branch.
+
+For another host, call `bench.set_event_depth(100)` and iterate `bench.event_history().unwrap().rows()`. The [generic timeline](../packages/debugger/src/timeline.rs) takes any caller-owned payload and has no dependency on the board, session or desktop.
 
 ## Embedding
 

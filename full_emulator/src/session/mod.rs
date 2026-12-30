@@ -7,6 +7,9 @@ use std::io::{BufRead, Write};
 /// [OBSERVER DBG-01] Bound the interactive metadata per reply. CLI
 /// reporting outside the session protocol has no equivalent cap.
 pub const HISTORY_LIMIT: usize = 4096;
+/// [OBSERVER EVT-01] Retained events share the reply header. This
+/// host limit does not constrain direct library or batch observations.
+pub const EVENT_LIMIT: usize = 256;
 
 #[derive(Clone, Copy)]
 enum Snapshot {

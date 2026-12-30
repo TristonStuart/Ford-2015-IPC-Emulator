@@ -81,6 +81,7 @@ struct Execution {
     regions: bool,
     target: Option<debugger::Target>,
     history: usize,
+    events: Option<usize>,
 }
 
 #[derive(Default)]
@@ -143,6 +144,18 @@ impl Options {
             && run.history > full_emulator::session::HISTORY_LIMIT
         {
             return Err("session history supports up to 4096 instruction positions".into());
+        }
+        if self.reports.events.is_some() {
+            if run.events == Some(0) {
+                return Err("choose a positive --events count for an event report".into());
+            }
+            run.events
+                .get_or_insert(full_emulator::session::EVENT_LIMIT);
+        }
+        if (scripted || self.action == Action::Session)
+            && run.events.unwrap_or_default() > full_emulator::session::EVENT_LIMIT
+        {
+            return Err("sessions support up to 256 system events per reply".into());
         }
         if !self.hardware.led_pair && self.reports.lighting.is_some() {
             return Err("--lighting-report requires --led-pair".into());

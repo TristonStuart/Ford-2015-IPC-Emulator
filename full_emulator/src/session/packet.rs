@@ -273,6 +273,38 @@ impl Runtime {
                 )?;
             }
         }
+        if let Some(log) = self.bench.event_history() {
+            write!(
+                header,
+                " eventDepth={} eventTotal={} eventDropped={} eventLog=",
+                log.limit(),
+                log.total(),
+                log.dropped()
+            )?;
+            for (i, row) in log.rows().enumerate() {
+                if i > 0 {
+                    write!(header, ",")?
+                }
+                let p = row.boundary;
+                let e = &row.event;
+                write!(
+                    header,
+                    "{}@{}@{}@{}@{}@{}@{}@",
+                    row.sequence, row.tick, p.tick, p.pc, p.retired, e.kind, e.reason
+                )?;
+                if let Some(value) = e.value {
+                    write!(header, "{value}")?
+                } else {
+                    write!(header, "-")?
+                }
+                write!(header, "@")?;
+                if let Some(pc) = e.instruction {
+                    write!(header, "{pc}")?
+                } else {
+                    write!(header, "-")?
+                }
+            }
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

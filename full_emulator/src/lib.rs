@@ -1,5 +1,6 @@
 //! Desktop-independent composition of board, vehicle and observers.
 mod bench;
+pub mod events;
 mod pacing;
 pub mod regions;
 pub mod synthetic;

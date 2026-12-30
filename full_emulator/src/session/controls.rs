@@ -196,6 +196,13 @@ impl Runtime {
                 .bench
                 .debug
                 .arm(Some(target.parse::<debugger::Target>()?)),
+            ["events", n] => {
+                let depth = number(n)? as usize;
+                if depth > super::EVENT_LIMIT {
+                    return Err("sessions support up to 256 system events per reply".into());
+                }
+                self.bench.set_event_depth(depth);
+            }
             ["history", n] => {
                 let depth = number(n)?;
                 // [OBSERVER DBG-01] Bound the interactive metadata only.
@@ -244,6 +251,7 @@ impl Runtime {
                 self.bench.machine.functional_reset();
                 self.bench.display = None;
                 self.bench.first_lcd = None;
+                self.bench.sample_events();
                 self.failure = None;
             }
             ["send", bus, format, id, data] => {

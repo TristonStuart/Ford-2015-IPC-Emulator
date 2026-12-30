@@ -32,6 +32,7 @@ impl ClockObservation {
 }
 #[derive(Clone)]
 pub struct Bench {
+    pub(crate) events: Option<Box<crate::events::Events>>,
     pub observe_clock: Option<fn(u64, ClockObservation)>,
     previous_clock: Option<ClockObservation>,
     pub machine: Machine,
@@ -58,6 +59,7 @@ impl Bench {
     pub fn new(machine: Machine) -> Self {
         Self {
             machine,
+            events: None,
             vehicle: None,
             observe_clock: None,
             previous_clock: None,
@@ -175,6 +177,12 @@ impl Bench {
             && v.ramp().is_some()
         {
             v.advance(self.machine.cycles() / CYCLES_PER_MS);
+        }
+        self.sample_events();
+        if let Err(ref failure) = result
+            && let Some(log) = &mut self.events
+        {
+            log.fault(&self.machine, failure);
         }
         result
     }
@@ -312,6 +320,9 @@ impl Bench {
                     self.first_lcd.get_or_insert(m.cycles());
                     captured = stop_on_frame;
                 }
+            }
+            if let Some(log) = &mut self.events {
+                log.sample(m, self.display.as_ref().map(|f| f.populated()))
             }
             // Deliver a completed slot's frame, interrupts and traffic
             // before reporting a stop at the following host boundary.
