@@ -52,6 +52,7 @@ cargo run --release -- --application-only --exe EXE.vbf --data DATA.vbf --as-bui
 | Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
 | Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) |
 | Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) |
+| Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) |
 | Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) |
 | Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
 | Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |

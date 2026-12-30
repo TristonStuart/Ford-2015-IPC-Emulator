@@ -8,6 +8,7 @@ mod dma;
 mod emios;
 mod flash;
 mod flexcan;
+mod gates;
 mod gpio;
 mod i2c;
 mod lcd;
@@ -80,6 +81,7 @@ pub struct Tick {
 pub struct Peripherals {
     r: Registers,
     clocks: mode_entry::ModeEntry,
+    gates: gates::Gates,
     watchdog: watchdog::Watchdog,
     disable: reset::Disable,
     irq: interrupts::Interrupts,
@@ -112,8 +114,21 @@ impl Peripherals {
         Self::with_clocks(mode, ClockConfig::default())
     }
     pub fn with_clocks(mode: Coverage, profile: ClockConfig) -> Self {
+        Self::from_drun(mode, profile, 0)
+    }
+    /// For an isolated peripheral bench that starts from an already
+    /// configured DRUN clock policy. The FR33 reset path always uses
+    /// the cold reset value of zero. A controller reset clears the policy.
+    pub fn from_drun(mode: Coverage, profile: ClockConfig, run_pc0: u8) -> Self {
+        let mut r = Registers::cold();
+        mode_entry::initialize_drun(&mut r, run_pc0);
+        let mut gates = gates::Gates::default();
+        gates.latch(&r, 0, 0);
+        let mut dma = dma::Engine::default();
+        dma.set_mux_clock(&mut r, gates[gates::MUX].enabled, 0);
         Self {
-            r: Registers::cold(),
+            r,
+            gates,
             clocks: mode_entry::ModeEntry::new(profile, 0),
             watchdog: Default::default(),
             disable: Default::default(),
@@ -139,8 +154,17 @@ impl Peripherals {
             i2c: Default::default(),
             spi: Default::default(),
             quad: Default::default(),
-            dma: Default::default(),
+            dma,
         }
+    }
+    pub fn peripheral_masks(&self) -> [u32; 4] {
+        std::array::from_fn(|i| self.r.word(ME + 0x60 + 4 * i as u32))
+    }
+    /// Clock policy latched in ME_PS. None denotes an unknown PCTL index.
+    pub fn peripheral_active(&self, index: u8) -> Option<bool> {
+        mode_entry::PCTL
+            .contains(&u32::from(index))
+            .then(|| self.gates[index as usize].enabled)
     }
     pub fn coverage_mode(&self) -> Coverage {
         self.mode
@@ -161,12 +185,16 @@ impl Peripherals {
     }
     fn sync_i2c(&mut self, index: usize, now: u64) {
         let levels = self.i2c[index].sync(&self.r, &mut self.irq, index);
+        let enabled = self.gates[gates::I2C[index]].enabled;
         for (i, high) in levels.into_iter().enumerate() {
             self.dma
-                .request_line(&mut self.r, (7 + index * 2 + i) as u8, high, now);
+                .request_line(&mut self.r, (7 + index * 2 + i) as u8, enabled && high, now);
         }
     }
     pub fn lin_baud(&self, port: usize) -> Option<u32> {
+        if !self.gates[*gates::LIN.get(port)?].enabled {
+            return None;
+        }
         let divider = self.r.word(CGM + 0x37c) >> 24;
         if divider & 128 == 0 {
             return None;
@@ -198,9 +226,14 @@ impl Peripherals {
     }
     fn sync_spi(&mut self, index: usize, sys: u64) {
         let levels = self.spi[index].sync(&self.r, &mut self.irq, index);
+        let enabled = self.gates[gates::SPI[index]].enabled;
         for (i, active) in levels.into_iter().enumerate() {
-            self.dma
-                .request_line(&mut self.r, (1 + index * 2 + i) as u8, active, sys);
+            self.dma.request_line(
+                &mut self.r,
+                (1 + index * 2 + i) as u8,
+                enabled && active,
+                sys,
+            );
         }
         if index == 2 && self.r.word(quadspi::BASE) & 128 != 0 {
             quadspi::Flash::sync(&self.r, &mut self.irq);
@@ -291,9 +324,18 @@ impl Peripherals {
         self.display.raster()
     }
     fn sync_aux_clocks(&mut self, now: u64) {
-        let source = self.clocks.profile.auxiliary(&self.r, CGM + 0x380);
+        let source = if self.gates[gates::PANEL].enabled {
+            self.clocks.profile.auxiliary(&self.r, CGM + 0x380)
+        } else {
+            clocks::Clock::OFF
+        };
         self.display.clock(source, now);
-        let sources = self.clocks.profile.emios_clocks(&self.r);
+        let mut sources = self.clocks.profile.emios_clocks(&self.r);
+        for (source, index) in sources.iter_mut().zip(gates::EMIOS) {
+            if !self.gates[index].enabled {
+                *source = clocks::Clock::OFF
+            }
+        }
         let sys = self.system_hz();
         self.emios.clocks(&mut self.irq, now, sources, sys);
         self.sync_can_clocks(now);
@@ -308,8 +350,13 @@ impl Peripherals {
         } else {
             0
         };
-        for port in &mut self.can {
-            port.clock(&self.r, hz, osc, now);
+        for (port, index) in self.can.iter_mut().zip(gates::CAN) {
+            let (sys, osc) = if self.gates[index].enabled {
+                (hz, osc)
+            } else {
+                (0, 0)
+            };
+            port.clock(&self.r, sys, osc, now);
         }
     }
     /// Set a physical input in 10-bit ADC codes. Invalid channels and

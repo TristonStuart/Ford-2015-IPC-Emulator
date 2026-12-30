@@ -96,12 +96,13 @@ fn missing_crystal_and_invalid_dividers_never_manufacture_a_lock() {
 
 #[test]
 fn live_pit_tracks_system_clock_across_a_switch() {
-    let mut m = Peripherals::with_clocks(
+    let mut m = Peripherals::from_drun(
         Coverage::Strict,
         ClockConfig {
             lock_us: 0,
             ..ClockConfig::default()
         },
+        0x18,
     );
     m.write(0xc3ff0000, Word, 0, 0).unwrap();
     m.write(PIT, Word, 9999, 0).unwrap();

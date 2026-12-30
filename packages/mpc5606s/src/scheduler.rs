@@ -5,30 +5,65 @@ use can::Outcome;
 
 impl Peripherals {
     pub fn deadline(&self) -> u64 {
+        let g = &self.gates;
+        let sys = self
+            .stm
+            .next()
+            .min(self.dma.next)
+            .min(g[gates::PIT_CLOCK].due(self.timers.next()))
+            .min(g[gates::GAUGE].due(self.motors.deadline().min(self.stepper.deadline())))
+            .min(g[gates::SEGMENT].due(self.lcd.next))
+            .min(g[gates::ADC].due(self.adc.due))
+            .min(g[gates::SOUND].due(self.sound.deadline()));
+        let sys = self
+            .spi
+            .iter()
+            .zip(gates::SPI)
+            .fold(sys, |next, (port, i)| next.min(g[i].due(port.due)));
+        let sys = self
+            .i2c
+            .iter()
+            .zip(gates::I2C)
+            .fold(sys, |next, (port, i)| next.min(g[i].due(port.due)));
         self.clocks
             .domain
-            .time_of(
-                self.timers
-                    .next()
-                    .min(self.stm.next())
-                    .min(self.adc.due)
-                    .min(self.stepper.deadline())
-                    .min(self.dma.next)
-                    .min(self.spi.iter().map(|s| s.due).min().unwrap())
-                    .min(self.lcd.next)
-                    .min(self.i2c.iter().map(|s| s.due).min().unwrap())
-                    .min(self.motors.deadline()),
-            )
-            .min(self.clocks.domain.time_of(self.sound.deadline()))
+            .time_of(sys)
             .min(self.emios.deadline())
             .min(self.clocks.deadline())
             .min(self.watchdog.deadline())
-            .min(self.rtc.deadline())
-            .min(self.quad.due)
-            .min(self.sampler.due)
+            .min(g[gates::RTC].due(self.rtc.deadline()))
+            .min(g.quad().due(self.quad.due))
+            .min(g[gates::SAMPLER].due(self.sampler.due))
             .min(self.can[0].deadline())
             .min(self.can[1].deadline())
             .min(self.display.deadline())
+    }
+    fn latch_gates(&mut self, at: u64) {
+        let sys = self.clocks.domain.at(at);
+        self.gates.latch(&self.r, sys, at);
+        self.dma
+            .set_mux_clock(&mut self.r, self.gates[gates::MUX].enabled, sys);
+        // Deassert or replay peripheral requests at the mux input.
+        for n in 0..4 {
+            self.sync_i2c(n, sys)
+        }
+        for n in 0..3 {
+            self.sync_spi(n, sys)
+        }
+    }
+    fn advance_links(&mut self, time: u64, traffic: &mut Vec<Traffic>) {
+        for port in &mut self.can {
+            port.advance(
+                &mut self.r,
+                &mut self.irq,
+                time,
+                traffic,
+                &mut self.sampler,
+                self.gates[gates::SAMPLER],
+            );
+        }
+        self.sampler
+            .advance(&mut self.r, self.gates[gates::SAMPLER].at(time));
     }
     pub fn hardware_vectors(&self) -> bool {
         interrupts::hardware_vectors(&self.r)
@@ -44,10 +79,14 @@ impl Peripherals {
         }
         // Settle both banks at each edge before sampling the mixer. A
         // complete pulse may be shorter than one guest instruction.
+        let mut traffic = Vec::new();
         let mut frame_due = false;
         loop {
             let clock = self.clocks.deadline();
-            let sound = self.clocks.domain.time_of(self.sound.deadline());
+            let sound = self
+                .clocks
+                .domain
+                .time_of(self.gates[gates::SOUND].due(self.sound.deadline()));
             let raster = self.display.deadline();
             let at = clock.min(self.emios.deadline()).min(sound).min(raster);
             if at > time || at == u64::MAX {
@@ -57,29 +96,34 @@ impl Peripherals {
                 frame_due |= self.display.advance(&mut self.r, &mut self.irq, at);
             }
             if at == clock {
+                // Settle wire events that predate a change of controller
+                // clocks. The clock transition wins a tie at this tick.
+                if at != 0 {
+                    self.advance_links(at - 1, &mut traffic)
+                }
+                let before = self.clocks.transitions;
                 self.clocks.advance(&mut self.r, at);
+                if before != self.clocks.transitions {
+                    self.latch_gates(at)
+                }
                 self.sync_aux_clocks(at);
                 self.sync_clock_irqs();
             }
             self.emios.advance(&mut self.irq, at);
             if at == sound {
-                self.sound
-                    .advance(&mut self.r, &mut self.irq, self.clocks.domain.at(at));
+                self.sound.advance(
+                    &mut self.r,
+                    &mut self.irq,
+                    self.gates[gates::SOUND].at(self.clocks.domain.at(at)),
+                );
             }
-            self.sound.sample(&self.emios, at);
+            if self.gates[gates::SOUND].enabled {
+                self.sound.sample(&self.emios, at)
+            }
         }
-        let mut traffic = Vec::new();
-        for port in &mut self.can {
-            port.advance(
-                &mut self.r,
-                &mut self.irq,
-                time,
-                &mut traffic,
-                &mut self.sampler,
-            );
-        }
-        self.sampler.advance(&mut self.r, time);
-        self.rtc.advance(&mut self.r, &mut self.irq, time);
+        self.advance_links(time, &mut traffic);
+        self.rtc
+            .advance(&mut self.r, &mut self.irq, self.gates[gates::RTC].at(time));
         if traffic.len() > 1 {
             traffic.sort_by_key(|e| e.transfer.end);
         }
@@ -89,26 +133,41 @@ impl Peripherals {
             .map(|e| e.transfer.frame)
             .collect();
         let sysclk = self.clocks.domain.at(time);
-        self.quad.advance(&mut self.r, &mut self.irq, time);
-        for n in 0..3 {
-            if self.spi[n].due <= sysclk {
-                self.spi[n].advance(&mut self.r, n, sysclk);
+        self.quad
+            .advance(&mut self.r, &mut self.irq, self.gates.quad().at(time));
+        for (n, gate) in gates::SPI.into_iter().enumerate() {
+            let local = self.gates[gate].at(sysclk);
+            if self.spi[n].due <= local {
+                self.spi[n].advance(&mut self.r, n, local);
                 self.sync_spi(n, sysclk);
             }
         }
-        for i in 0..4 {
-            let at = self.i2c[i].due;
-            if at <= sysclk && at != u64::MAX {
+        for (i, gate) in gates::I2C.into_iter().enumerate() {
+            let due = self.gates[gate].due(self.i2c[i].due);
+            if due <= sysclk && due != u64::MAX {
                 self.i2c[i].advance(&mut self.r, i);
-                self.sync_i2c(i, at);
+                self.sync_i2c(i, due);
             }
         }
-        self.timers.advance(&mut self.r, &mut self.irq, sysclk);
+        self.timers.advance(
+            &mut self.r,
+            &mut self.irq,
+            self.gates[gates::PIT_CLOCK].at(sysclk),
+        );
         self.stm.advance(&mut self.r, &mut self.irq, sysclk);
-        self.lcd.advance(&mut self.r, &mut self.irq, sysclk);
-        self.adc.advance(&mut self.r, &mut self.irq, sysclk);
-        self.stepper.advance(&mut self.r, &mut self.irq, sysclk);
-        self.motors.advance(&mut self.r, &mut self.irq, sysclk);
+        self.lcd.advance(
+            &mut self.r,
+            &mut self.irq,
+            self.gates[gates::SEGMENT].at(sysclk),
+        );
+        self.adc.advance(
+            &mut self.r,
+            &mut self.irq,
+            self.gates[gates::ADC].at(sysclk),
+        );
+        let gauge = self.gates[gates::GAUGE].at(sysclk);
+        self.stepper.advance(&mut self.r, &mut self.irq, gauge);
+        self.motors.advance(&mut self.r, &mut self.irq, gauge);
         Tick {
             frame_due,
             transmitted,

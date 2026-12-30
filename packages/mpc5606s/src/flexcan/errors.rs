@@ -24,6 +24,7 @@ pub(super) struct Link {
     pub ack: bool,
     pub ack_tick: u64,
     pub suspend_until: u64,
+    pub interrupted: bool,
 }
 impl Default for Link {
     fn default() -> Self {
@@ -31,6 +32,7 @@ impl Default for Link {
             ack: true,
             ack_tick: NEVER,
             suspend_until: 0,
+            interrupted: false,
         }
     }
 }
@@ -119,7 +121,7 @@ impl Port {
         let Some(attempt) = self.wire.active() else {
             return;
         };
-        if !self.running(r) {
+        if self.link.interrupted || !self.running(r) {
             return;
         }
         self.stats.ack_errors += 1;
@@ -153,6 +155,7 @@ impl Port {
         irq: &mut Interrupts,
         tx: Transmission,
     ) {
+        self.link.interrupted = !self.running(r);
         if tx.ack != Acknowledgement::Dominant {
             // The last eight bits of a successful frame follow the ACK slot.
             let bits = u64::from(tx.frame.wire_bits() - 8);

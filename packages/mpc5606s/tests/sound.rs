@@ -14,7 +14,7 @@ fn put(m: &mut Peripherals, a: u32, v: u32, time: u64) {
     m.write(a, Word, v, time).unwrap();
 }
 fn high_source() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     put(&mut m, A16 + 12, 0x81, 0);
     m
 }
@@ -119,7 +119,7 @@ fn same_control_writes_do_not_restart_a_running_period_or_its_duration() {
 }
 #[test]
 fn coincident_opposite_edges_do_not_create_a_false_mixer_pulse() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     for (bank, select, polarity) in [(A16, 0xc3fe0388, 0), (B16, 0xc3fe0390, 128)] {
         put(&mut m, select, 1 << 24, 0);
         put(&mut m, bank - 0x220, 0x14000000, 0);

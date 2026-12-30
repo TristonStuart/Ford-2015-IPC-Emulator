@@ -6,7 +6,7 @@ const FLASH: u32 = 0xfffa8000;
 const WINDOW: u32 = 0x87ff_fffc;
 const INTC: u32 = 0xfff48000;
 fn setup(vector: u32) -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(INTC, Word, 1, 0).unwrap();
     m.write(INTC + 8, Word, 0, 0).unwrap();
     m.write(INTC + 64 + vector, Byte, 4, 0).unwrap();
@@ -86,6 +86,14 @@ fn serial_and_direct_reads_share_the_supplied_data_and_word_order() {
     let data: Arc<[u8]> = Arc::from([0x1a, 0x2b, 0x3c, 0x4d, 0x5e, 0x6f, 0x7a, 0x8b]);
     m.attach_graphics(data);
     for time in [0, 1000] {
+        if time != 0 {
+            // A reset removed the prior run policy. Explicitly clock
+            // the flash command engine before issuing another transfer.
+            m.write(0xc3fdc080, Word, 8, time - 2).unwrap();
+            m.write(0xc3fdc004, Word, 0x30005af0, time - 2).unwrap();
+            m.write(0xc3fdc004, Word, 0x3000a50f, time - 2).unwrap();
+            m.advance(time - 1);
+        }
         m.write(FLASH, Word, 0x88, time).unwrap();
         m.write(FLASH + 0x100, Word, 1, time).unwrap();
         m.write(FLASH + 0x104, Word, 0x70003, time).unwrap();

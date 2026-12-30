@@ -15,7 +15,7 @@ const PLL: u32 = 0x40;
 const AUX_PLL: u32 = 0x80;
 const MODES: u32 = 0x25ff;
 const MANDATORY: u32 = 0x1d;
-const PCTL: &[u32] = &[
+pub(super) const PCTL: &[u32] = &[
     4, 5, 10, 16, 17, 23, 32, 44, 45, 46, 47, 48, 49, 56, 60, 61, 62, 63, 68, 69, 72, 73, 91, 92,
     104,
 ];
@@ -81,8 +81,8 @@ fn pctl(a: u32) -> bool {
 }
 
 fn readback(r: &Registers, mode: u32) -> [u32; 4] {
-    // [MODEL MODE-02] Latch the selectable peripheral run states at
-    // mode entry. Full clock gating of attached peripherals remains open.
+    // [MODEL MODE-02] Run states latch at mode entry. The autonomous
+    // system timer, wake logic and watchdog have separate clock paths.
     let mut gates = [0; 4];
     for &index in PCTL {
         let selector = r.read(ME + 0xc0 + index, Width::Byte) & 7;
@@ -91,6 +91,12 @@ fn readback(r: &Registers, mode: u32) -> [u32; 4] {
         }
     }
     gates
+}
+pub(super) fn initialize_drun(r: &mut Registers, run_pc0: u8) {
+    r.put(ME + 0x80, u32::from(run_pc0));
+    for (i, mask) in readback(r, 3).into_iter().enumerate() {
+        r.put(ME + 0x60 + i as u32 * 4, mask)
+    }
 }
 pub(crate) fn readable(a: u32, w: Width) -> bool {
     let offset = (a & !3) - ME;

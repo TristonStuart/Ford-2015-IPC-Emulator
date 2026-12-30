@@ -65,6 +65,9 @@ impl Runtime {
                 images::CHIP_SIZE
             )?;
         }
+        for (i, mask) in p.peripheral_masks().into_iter().enumerate() {
+            write!(header, " ps{i}={mask}")?
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

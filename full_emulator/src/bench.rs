@@ -15,6 +15,7 @@ pub struct ClockObservation {
     pub phase: ClockPhase,
     pub system_hz: u32,
     pub completed: u64,
+    pub peripheral_masks: [u32; 4],
 }
 impl ClockObservation {
     pub fn sample(machine: &Machine) -> Self {
@@ -23,6 +24,7 @@ impl ClockObservation {
             phase: m.clock_phase(),
             system_hz: m.system_hz(),
             completed: m.mode_transitions(),
+            peripheral_masks: m.peripheral_masks(),
         }
     }
 }

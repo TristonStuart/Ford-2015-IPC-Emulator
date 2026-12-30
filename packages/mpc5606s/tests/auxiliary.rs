@@ -7,7 +7,7 @@ const SAMPLE: u32 = 0xffe70000;
 const LIN: u32 = 0xffe40000;
 const INTC: u32 = 0xfff48000;
 fn board(vector: u32) -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(INTC, Word, 1, 0).unwrap();
     m.write(INTC + 8, Word, 0, 0).unwrap();
     m.write(INTC + 64 + vector, Byte, 4, 0).unwrap();

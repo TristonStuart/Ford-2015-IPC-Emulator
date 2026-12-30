@@ -10,7 +10,7 @@ const INTC: u32 = 0xfff48000;
 const EOI: u32 = INTC + 24;
 
 fn panel() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     // 16x4, 20 clocks per line, 8 lines per frame, 8 MHz pixels.
     // 160 reference ticks/line. VSYNC precedes two lines of back porch.
     for (a, v) in [

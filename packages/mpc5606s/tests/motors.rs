@@ -4,7 +4,7 @@ const SMC: u32 = 0xffe60000;
 const SSD: u32 = 0xffe61000;
 const INTC: u32 = 0xfff48000;
 fn driver() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(SMC + 2, Half, 64, 0).unwrap();
     for i in 0..2 {
         m.write(SMC + 16 + i, Byte, 0xd0, 0).unwrap();
@@ -81,7 +81,7 @@ fn timer_prescale_latches_on_overflow_and_flag_is_w1c() {
 }
 #[test]
 fn stall_detection_completes_and_interrupts_without_guest_status_reads() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(INTC, Word, 1, 0).unwrap();
     m.write(INTC + 8, Word, 0, 0).unwrap();
     m.write(INTC + 64 + 193, Byte, 6, 0).unwrap();

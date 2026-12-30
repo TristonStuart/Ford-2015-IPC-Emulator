@@ -20,7 +20,7 @@ fn write(m: &mut Peripherals, a: u32, v: u32, t: u64) {
     m.write(a, Word, v, t).unwrap();
 }
 fn board() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     for base in [A, B] {
         write(&mut m, base, RUN, 0);
     }

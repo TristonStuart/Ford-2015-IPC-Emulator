@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Run-mode clock gating
+
+The MCU now applies [peripheral clock gates](clocks.md) to peripheral time and DMA requests. Status words are visible in clock traces and session reports. The guest fixture requests clocks through the real controller interface. Separate peripheral tests can start from an explicitly prepared DRUN group. The FR33 machine starts with all run policies cleared.
+
+195 tests passed. Tested a paused conversion with an active PIT, motor, timer, flash command, mux, display, late CAN enable, and interrupted receive and transmit. An external frame cannot be received from its tail. Active and idle wire timing and the same behavior through large and smaller steps have focused checks. The first AJ menu, its PWM, CAN and assumed-write reports and strict error addresses were unchanged. Bridge documentation and the two observed RUN0 transitions still leave the address-map question open.
+
 ## 2026-12-30 · Committed virtual EEPROM state
 
 Added [pin-level transaction reports, selectable cycle time and saved chip copies](eeprom.md). The guest sees the same virtual Microwire chip. The desktop and CLI save either polarity to new files. Tracing records operations, deadlines and counts without word values. A saved file cannot advance a pending operation, and resetting the CPU leaves the external chip powered.

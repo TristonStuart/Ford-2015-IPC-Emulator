@@ -49,7 +49,13 @@ impl Sampler {
         }
         true
     }
-    pub fn start(&mut self, r: &mut Registers, channel: Channel, tx: Transmission) {
+    pub fn start(
+        &mut self,
+        r: &mut Registers,
+        channel: Channel,
+        tx: Transmission,
+        local_start: u64,
+    ) {
         let ctrl = r.word(BASE);
         if ctrl & (ON | DONE | BUSY) != ON {
             return;
@@ -77,7 +83,7 @@ impl Sampler {
             }
         }
         r.put(BASE, ctrl | BUSY);
-        self.due = tx.start.saturating_add(384 * span);
+        self.due = local_start.saturating_add(384 * span);
     }
     pub fn advance(&mut self, r: &mut Registers, time: u64) {
         if self.due == NEVER || self.due > time {

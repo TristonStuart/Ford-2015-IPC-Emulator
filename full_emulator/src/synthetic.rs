@@ -14,6 +14,13 @@ pub fn pattern() -> ImageSet {
     constant(&mut program, 3, 0xc3fe0000);
     constant(&mut program, 4, 0x01000000);
     program.push(0x54830380); // e_stw r4,CGM_AC0_SC(r3)
+    // The clock policy takes effect only on a requested transition.
+    // Enable group 0 in DRUN and re-enter DRUN on the reset oscillator.
+    constant(&mut program, 3, 0xc3fdc000);
+    for (offset, value) in [(0x80, 8), (4, 0x30005af0), (4, 0x3000a50f)] {
+        constant(&mut program, 4, value);
+        program.push(0x54830000 | offset);
+    }
     constant(&mut program, 3, 0xffe7c000);
     for (offset, value) in [
         (0x214, 1),

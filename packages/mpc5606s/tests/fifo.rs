@@ -12,7 +12,7 @@ const CTRL: u32 = 0x01ba2043;
 const FEN: u32 = 1 << 29;
 const ACTIVE: u32 = 1 << 17 | 15;
 fn setup(format: u32) -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(INTC, Word, 1, 0).unwrap();
     m.write(INTC + 8, Word, 0, 0).unwrap();
     m.write(INTC + 64 + 89, Byte, 5, 0).unwrap();

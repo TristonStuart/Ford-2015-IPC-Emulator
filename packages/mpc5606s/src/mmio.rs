@@ -43,13 +43,21 @@ impl Peripherals {
             return Some(self.can[flexcan::index(a)].timer_value(a, w, now));
         }
         if rtc::handles(a, w) {
-            return Some(self.rtc.read(&self.r, a, now));
+            return Some(self.rtc.read(&self.r, a, self.gates[gates::RTC].at(now)));
         }
         if stepper::handles(a, w) {
-            return Some(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
+            return Some(self.stepper.read(
+                &self.r,
+                a,
+                self.gates[gates::GAUGE].at(self.clocks.domain.at(now)),
+            ));
         }
         if timers::handles(a, w) {
-            Some(self.timers.read(&self.r, a, self.clocks.domain.at(now)))
+            Some(self.timers.read(
+                &self.r,
+                a,
+                self.gates[gates::PIT_CLOCK].at(self.clocks.domain.at(now)),
+            ))
         } else if a == STM + 4 && w == Width::Word {
             Some(self.stm.count(&self.r, self.clocks.domain.at(now)))
         } else {
@@ -131,7 +139,11 @@ impl Peripherals {
             return Ok(adc::read(&mut self.r, a));
         }
         if timers::handles(a, w) {
-            return Ok(self.timers.read(&self.r, a, self.clocks.domain.at(now)));
+            return Ok(self.timers.read(
+                &self.r,
+                a,
+                self.gates[gates::PIT_CLOCK].at(self.clocks.domain.at(now)),
+            ));
         }
         if (emios::BASE..emios::END).contains(&a) {
             return match self.emios.read(a, w, now) {
@@ -149,7 +161,11 @@ impl Peripherals {
             return Ok(self.can[flexcan::index(a)].read(&mut self.r, &mut self.irq, a, w, now));
         }
         if stepper::handles(a, w) {
-            return Ok(self.stepper.read(&self.r, a, self.clocks.domain.at(now)));
+            return Ok(self.stepper.read(
+                &self.r,
+                a,
+                self.gates[gates::GAUGE].at(self.clocks.domain.at(now)),
+            ));
         }
         if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
             return Ok(self.r.read(a, w));
@@ -161,13 +177,13 @@ impl Peripherals {
             let value = self.r.read(a, w);
             if a & 0x3fff == 4 {
                 let at = self.clocks.domain.at(now);
-                self.i2c[i].receive(&mut self.r, i, at);
+                self.i2c[i].receive(&mut self.r, i, self.gates[gates::I2C[i]].at(at));
                 self.sync_i2c(i, at);
             }
             return Ok(value);
         }
         if rtc::handles(a, w) {
-            return Ok(self.rtc.read(&self.r, a, now));
+            return Ok(self.rtc.read(&self.r, a, self.gates[gates::RTC].at(now)));
         }
         if can_sampler::handles(a, w)
             && (a == can_sampler::BASE || self.r.word(can_sampler::BASE) & 1 == 0)
@@ -291,28 +307,46 @@ impl Peripherals {
         }
         if (adc::BASE..adc::BASE + 0x4000).contains(&a)
             && adc::handles(a, w)
-            && self
-                .adc
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
+            && self.adc.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::ADC].at(self.clocks.domain.at(now)),
+            )
         {
             return Ok(());
         }
         if timers::handles(a, w) {
-            self.timers
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            self.timers.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::PIT_CLOCK].at(self.clocks.domain.at(now)),
+            );
             return Ok(());
         }
         if (emios::BASE..emios::END).contains(&a) {
             if let Err(kind) = self.emios.write(&mut self.irq, a, w, v, now) {
                 self.register_fault(a, w, Access::Write, kind, now)?;
             }
-            self.sound.sample(&self.emios, now);
+            if self.gates[gates::SOUND].enabled {
+                self.sound.sample(&self.emios, now);
+            }
             return Ok(());
         }
         if sgl::handles(a, w) {
-            self.sound
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
-            self.sound.sample(&self.emios, now);
+            self.sound.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::SOUND].at(self.clocks.domain.at(now)),
+            );
+            if self.gates[gates::SOUND].enabled {
+                self.sound.sample(&self.emios, now);
+            }
             return Ok(());
         }
         if (flexcan::FIRST..flexcan::END).contains(&a) && flexcan::handles(a, w) {
@@ -323,8 +357,13 @@ impl Peripherals {
             return Ok(());
         }
         if stepper::handles(a, w) {
-            self.stepper
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now));
+            self.stepper.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::GAUGE].at(self.clocks.domain.at(now)),
+            );
             return Ok(());
         }
         if (motor::BASE..motor::BASE + 0x100).contains(&a) && motor::handles(a, w) {
@@ -334,7 +373,7 @@ impl Peripherals {
                 a,
                 w,
                 v,
-                self.clocks.domain.at(now),
+                self.gates[gates::GAUGE].at(self.clocks.domain.at(now)),
             );
             return Ok(());
         }
@@ -353,15 +392,26 @@ impl Peripherals {
         }
         if let Some(i) = i2c::index(a, w) {
             let at = self.clocks.domain.at(now);
-            if self.i2c[i].write(&mut self.r, i, a & 0x3fff, v, at) {
+            if self.i2c[i].write(
+                &mut self.r,
+                i,
+                a & 0x3fff,
+                v,
+                self.gates[gates::I2C[i]].at(at),
+            ) {
                 self.sync_i2c(i, at);
                 return Ok(());
             }
         }
         if rtc::handles(a, w)
-            && self
-                .rtc
-                .write(&mut self.r, &mut self.irq, a, v, now, self.clocks.profile)
+            && self.rtc.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::RTC].at(now),
+                self.clocks.profile,
+            )
         {
             return Ok(());
         }
@@ -372,15 +422,19 @@ impl Peripherals {
             return Ok(());
         }
         if lcd::handles(a, w)
-            && self
-                .lcd
-                .write(&mut self.r, &mut self.irq, a, v, self.clocks.domain.at(now))
+            && self.lcd.write(
+                &mut self.r,
+                &mut self.irq,
+                a,
+                v,
+                self.gates[gates::SEGMENT].at(self.clocks.domain.at(now)),
+            )
         {
             return Ok(());
         }
         if let Some(i) = spi::index(a, w) {
             let sys = self.clocks.domain.at(now);
-            if self.spi[i].write(&mut self.r, i, a, v, sys) {
+            if self.spi[i].write(&mut self.r, i, a, v, self.gates[gates::SPI[i]].at(sys)) {
                 if a == quadspi::BASE {
                     self.quad.configure(&mut self.r, v);
                 }
@@ -392,10 +446,14 @@ impl Peripherals {
         }
         if quadspi::handles(a, w) {
             let hz = self.system_hz();
-            if self
-                .quad
-                .write(&mut self.r, a, v, now, self.clocks.profile, hz)
-            {
+            if self.quad.write(
+                &mut self.r,
+                a,
+                v,
+                self.gates.quad().at(now),
+                self.clocks.profile,
+                hz,
+            ) {
                 quadspi::Flash::sync(&self.r, &mut self.irq);
             } else {
                 self.register_fault(a, w, Access::Write, FaultKind::UnsupportedRegister, now)?;

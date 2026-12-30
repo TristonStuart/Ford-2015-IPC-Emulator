@@ -8,7 +8,7 @@ const START: u32 = 1 << 24;
 const VALID: u32 = 1 << 19;
 const INTC: u32 = 0xfff48000;
 fn board() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     assert_eq!(m.peek(ADC + 4, Word), Some(1));
     m.write(ADC, Word, 0, 0).unwrap();
     m.write(MASK, Word, 1, 0).unwrap();

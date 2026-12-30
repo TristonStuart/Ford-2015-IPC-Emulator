@@ -315,8 +315,8 @@ fn run() -> Result<(), String> {
     if trace_clocks {
         bench.observe_clock = Some(|tick, c| {
             println!(
-                "Clock  {:>12} ticks   {:?}   {} Hz   {} transitions",
-                tick, c.phase, c.system_hz, c.completed
+                "Clock  {:>12} ticks   {:?}   {} Hz   {} transitions   ME_PS {:08x?}",
+                tick, c.phase, c.system_hz, c.completed, c.peripheral_masks
             )
         });
     }

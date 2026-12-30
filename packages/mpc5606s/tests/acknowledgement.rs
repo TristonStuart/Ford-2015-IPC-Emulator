@@ -16,7 +16,7 @@ fn frame() -> Frame {
     Frame::new(0x123, &[1, 2]).unwrap()
 }
 fn start() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     m.write(INTC, Word, 1, 0).unwrap();
     m.write(INTC + 8, Word, 0, 0).unwrap();
     for v in [85, 86, 88] {

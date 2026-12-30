@@ -4,7 +4,7 @@ use mpc5606s::{Coverage, Peripherals};
 
 #[test]
 fn pit_priority_acknowledgement_and_deadline() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     let pit = 0xc3ff0100;
     m.write(0xfff48000, Word, 1, 0).unwrap();
     m.write(0xfff48008, Word, 0, 0).unwrap();
@@ -12,7 +12,7 @@ fn pit_priority_acknowledgement_and_deadline() {
     m.write(0xc3ff0000, Word, 0, 0).unwrap();
     m.write(pit, Word, 9, 0).unwrap();
     m.write(pit + 8, Word, 3, 0).unwrap();
-    // At reset, ten 16 MHz system cycles take forty 64 MHz reference ticks.
+    // In DRUN, ten 16 MHz system cycles take forty 64 MHz reference ticks.
     assert_eq!(m.deadline(), 40);
     m.advance(39);
     assert_eq!(m.interrupt(), None);
@@ -27,7 +27,7 @@ fn pit_priority_acknowledgement_and_deadline() {
 }
 #[test]
 fn normal_telemetry_obeys_guest_mailbox_and_payload_length() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     let base = 0xfffc4000;
     m.write(base + 4, Word, 0x01ba2043, 0).unwrap();
     m.write(base, Word, 0x3003f, 0).unwrap();
@@ -49,7 +49,7 @@ fn normal_telemetry_obeys_guest_mailbox_and_payload_length() {
 }
 #[test]
 fn timed_transmit_completes_and_sets_flag() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     let base = 0xfffc4000;
     m.write(base + 4, Word, 0x01ba2043, 0).unwrap();
     m.write(base, Word, 0x3003f, 0).unwrap();
@@ -83,7 +83,7 @@ fn boundary_errors_are_returned_without_host_panics() {
 
 #[test]
 fn pit_waits_for_the_module_clock_and_reasserts_uncleared_flags() {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     let pit = 0xc3ff0100;
     let mcr = pit - 256;
     m.write(0xfff48000, Word, 1, 0).unwrap();

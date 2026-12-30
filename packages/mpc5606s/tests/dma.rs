@@ -43,7 +43,7 @@ fn until(m: &mut Peripherals, now: u64) -> Vec<Beat> {
     beats
 }
 fn controller() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     write(&mut m, INTC, 1);
     write(&mut m, INTC + 8, 0);
     for n in [10, 11, 12, 13, 126] {

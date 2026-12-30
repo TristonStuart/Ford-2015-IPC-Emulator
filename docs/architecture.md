@@ -29,6 +29,8 @@ The core has no host clock. Board deadlines advance on the guest timeline. The h
 - **Auxiliary clock inputs** drive the two eMIOS banks. Keep the selected nominal parent rate and its divider as a ratio until computing deadlines. Counter matches, delayed pin changes and sound gate transitions are resolved in tick order between instructions. The processor samples interrupt eligibility after this work.
 - `Bench::run_ms` advances to the first instruction boundary at or beyond the requested virtual duration. `Bench::run` counts retired instructions. Setting `--speed` changes host pacing only. The LCD retains nominal timing. FlexCAN derives its clock from peripheral set 2 or the selected external oscillator. Each virtual wire has its own bit rate.
 
+[Peripheral clocks](clocks.md) use the latched run-mode policy. A gated device's local counter does not advance with the rest of the board. The external CAN wires and Microwire chip remain independent.
+
 ### Physical inputs and observation
 
 The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT, STM and eMIOS counts and never acknowledge a pending interrupt.

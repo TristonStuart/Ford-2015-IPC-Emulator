@@ -307,7 +307,16 @@ impl Port {
     fn finish(&mut self, r: &mut Registers, irq: &mut Interrupts, tx: Transmission) -> Outcome {
         self.last_match = None;
         self.last_rx_tick = tx.end;
-        if !self.running(r) {
+        if self.link.interrupted || !self.running(r) {
+            // [ASSUMPTION MODE-03] A controller missing any part of a
+            // frame cannot deliver it. An armed mailbox can contend at
+            // the next opportunity when its clock resumes.
+            if let Sender::Controller(i) = tx.sender
+                && (i >= 8 || r.word(self.base) & FIFO == 0)
+                && matches!(r.word(self.slot(i.into())) >> 24 & 15, 12 | 14)
+            {
+                self.pending_tx |= 1u64 << i;
+            }
             return Outcome::Inactive;
         }
         let loopback = r.word(self.base + 4) & (1 << 12) != 0;
@@ -368,6 +377,7 @@ impl Port {
         now: u64,
         out: &mut Vec<Traffic>,
         sampler: &mut crate::can_sampler::Sampler,
+        sample_gate: crate::gates::Line,
     ) {
         while self.deadline() <= now && self.deadline() != NEVER {
             let at = self.deadline();
@@ -409,11 +419,12 @@ impl Port {
                     .start_with_ack(at, candidate, self.timer.rate, ack)
                 {
                     self.attempt_started(r, irq, tx);
-                    sampler.advance(r, at);
-                    if r.word(self.base + 4) & 0x1000 == 0
-                        || !matches!(tx.sender, Sender::Controller(_))
+                    sampler.advance(r, sample_gate.at(at));
+                    if sample_gate.enabled
+                        && (r.word(self.base + 4) & 0x1000 == 0
+                            || !matches!(tx.sender, Sender::Controller(_)))
                     {
-                        sampler.start(r, self.channel, tx);
+                        sampler.start(r, self.channel, tx, sample_gate.at(at));
                     }
                     self.stamp = self
                         .timer

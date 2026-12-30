@@ -21,6 +21,10 @@ In **compatibility mode** the host records the transfer error, ignores the write
 
 The [Unused slots experiment](board_profiles.md) accepts only regular absent-register writes without allocating register storage. A successful menu in either experiment cannot validate this policy. The next useful physical evidence would be the board's controller marking and mask revision, followed by an independent observation of normal startup around peripheral initialization. A verified variant belongs in the board profile with its own tests.
 
+### Clock and bridge checks
+
+The [run policy observations](clocks.md#startup-evidence) show both timer clocks enabled before the contested operation. A disabled clock does not account for this behavior in the selected model. [PXD10RM §28.2.1.1](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=991) describes a hard-wired bridge without buffered peripheral writes. The current model therefore has no posted-write queue that could be used to explain away the error. This still leaves the actual chip revision, bridge termination and the presence of individual registers to verify.
+
 ## Reading a run
 
 Use the [local comparison commands](validate_accuracy.md#local-board-comparison). Add `--pwm-report pwm.csv` and `--mmio-report accesses.csv`. Both output paths must be new.

@@ -93,6 +93,9 @@ fn executes_code_written_to_ram_by_guest() {
 fn guest_pwm_pulses_shorter_than_an_instruction_reach_the_sound_logic() {
     let mut ops = Vec::new();
     for (addr, value) in [
+        (0xc3fdc080, 8), // enable group 0 in DRUN
+        (0xc3fdc004, 0x30005af0),
+        (0xc3fdc004, 0x3000a50f),
         (0xc3fe0388, 0x01000000), // FIRC
         (0xc3fa0220, 1),
         (0xc3fa0224, 4),

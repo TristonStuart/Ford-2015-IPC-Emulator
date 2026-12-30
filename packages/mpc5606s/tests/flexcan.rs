@@ -15,7 +15,7 @@ fn write(m: &mut Peripherals, a: u32, value: u32, at: u64) {
     m.write(a, Word, value, at).unwrap();
 }
 fn setup() -> Peripherals {
-    let mut m = Peripherals::new(Coverage::Strict);
+    let mut m = Peripherals::from_drun(Coverage::Strict, Default::default(), 0x18);
     write(&mut m, INTC, 1, 0);
     write(&mut m, INTC + 8, 0, 0);
     for base in [A, B] {

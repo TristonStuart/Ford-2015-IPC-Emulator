@@ -51,6 +51,7 @@ pub(super) struct Engine {
     pending: u32,
     previous: u8,
     lines: u64,
+    mux_clock: bool,
     pub next: u64,
     pub completed: u64,
 }
@@ -61,6 +62,7 @@ impl Default for Engine {
             pending: 0,
             previous: 15,
             lines: 0xff00_0000_0000_0000,
+            mux_clock: false,
             next: NEVER,
             completed: 0,
         }
@@ -109,11 +111,17 @@ impl Engine {
         self.lines ^= bit;
         self.refresh(r, now);
     }
+    pub(super) fn set_mux_clock(&mut self, r: &mut Registers, running: bool, now: u64) {
+        if self.mux_clock != running {
+            self.mux_clock = running;
+            self.refresh(r, now)
+        }
+    }
     fn refresh(&mut self, r: &mut Registers, now: u64) {
         let mut value = 0;
         for n in 0..16 {
             let mux = r.read(MUX + n, Width::Byte);
-            if mux & 0xc0 == 0x80 && self.lines & (1 << (mux & 63)) != 0 {
+            if self.mux_clock && mux & 0xc0 == 0x80 && self.lines & (1 << (mux & 63)) != 0 {
                 value |= 1 << n;
             }
         }

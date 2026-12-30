@@ -51,6 +51,9 @@ impl Port {
         } else {
             source / prescale / quanta
         };
+        if rate == 0 && self.wire.active().is_some() {
+            self.link.interrupted = true;
+        }
         self.timer.select(rate, now);
         if rate != 0 && self.pending_tx != 0 {
             self.request(now);
