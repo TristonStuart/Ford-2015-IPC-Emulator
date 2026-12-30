@@ -12,9 +12,11 @@ On first launch, choose **LCD self-test** for a quick check, or configure the [i
 
 The app starts with the ignition off. The first press starts the session with power on, the next requests engine operation, and a third sends key-off. The worker stays powered so firmware can park the gauges, update memory and continue its shutdown sequence. The odometer can stay visible. **Session → End Session** removes virtual power and releases the worker. All writes are in memory. Opening a profile again reloads the original files.
 
-**Timing and buses** selects [instruction costs](timing.md), oscillator and PLL timing, EEPROM cycle time, both peer rates and the synthetic I²C pair. Earlier profiles open with fixed timing and a 2,000 µs EEPROM cycle. Profile files and screenshots cannot replace a selected input path through the save panels.
+**Timing and buses** selects [instruction costs](timing.md), oscillator and PLL timing, EEPROM cycle time, both peer rates and the [I²C1 devices](lighting.md). Earlier profiles open with fixed timing and a 2,000 µs EEPROM cycle. Profile files and screenshots cannot replace a selected input path through the save panels.
 
 Use **Timing and buses → Choose log** for [recorded CAN input](recordings.md). A log-only session uses the start control to play or disconnect and displays its own input status on Signals.
+
+For [firmware-controlled dial colors](lighting.md), select **LED drivers** under **Timing and buses → I²C1**. Open **Settings → MyColor → Gauge Color** in the reference cluster and use OK to commit a selection. The Signals page has the BCM dimmer and a key-off hold option.
 
 ## Controls
 

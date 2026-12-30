@@ -35,6 +35,8 @@ In [fixed arbitration](../packages/mpc5606s/src/dma/arbitration.rs) the highest 
 
 ## I²C experiment
 
+The optional [LED driver pair](lighting.md) models actual register behaviors at the same addresses as the original fixtures below. Compare the configurations with identical vehicle inputs.
+
 Four master ports use prescaled nine-pulse byte intervals, interrupt status and separate DMA request lines. A transaction with an absent address gets a negative acknowledgement on the ninth clock. No external I²C chips have been identified on the physical board. The serial Microwire EEPROM is on its own GPIO connection.
 
 Add `--i2c-device 1:60` to attach a **synthetic test fixture**. Repeat with `--i2c-device 1:61` to attach a second one. The port number is decimal and the seven-bit address hexadecimal. The fixture is a zero-filled 256-byte register file. Its first write byte selects an index and subsequent bytes advance it. Use `Machine::attach_i2c` with an explicit initial array for targeted tests. Never infer a slave part number from an address alone.

@@ -8,6 +8,7 @@ pub struct Network {
     key_since: Option<u64>,
     quiet_since: Option<u64>,
     body: [bool; 6],
+    illumination: u8,
     ran: bool,
     stalk_since: u64,
     stalk: u8,
@@ -36,6 +37,7 @@ impl Vehicle {
     /// Advance exactly once for a host timestamp. Positions are integrated
     /// independently of the receiving cluster and wrap on the wire.
     pub fn advance(&mut self, ms: u64) {
+        let illumination = self.dimmer_request();
         let n = &mut self.network;
         let dt = ms.saturating_sub(n.last_ms.unwrap_or(ms));
         n.last_ms = Some(ms);
@@ -52,10 +54,11 @@ impl Vehicle {
         ];
         if self.ignition || (self.bcm_online && self.turn == 3) {
             n.quiet_since = None;
-        } else if body != n.body || n.quiet_since.is_none() {
+        } else if body != n.body || n.illumination != illumination || n.quiet_since.is_none() {
             n.quiet_since = Some(ms);
         }
         n.body = body;
+        n.illumination = illumination;
         if self.ignition {
             n.key_since.get_or_insert(ms);
             n.ran |= self.rpm != 0;

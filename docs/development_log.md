@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Firmware-controlled instrument lighting
+
+Added a standalone [I²C bus and 16-channel driver](lighting.md) without external dependencies. The optional pair acknowledges real master transfers on I²C1. The dimmer is an external BCM input. The dial renderer observes the resulting group and channel values and the separate white timers. The exact devices and optical mapping still need board evidence.
+
+The native AJ/RH test used the wheel to select Purple, Blue, White, Red, Green and Ice Blue. The device readings changed with the guest choices. Lower dimmer levels reduced drive on both chips. A separate run selected Red, waited for standby, saved the external EEPROM, and restored the same red outputs on a new boot. Holding a nonzero request after key-off changed shutdown behavior. This is now explicit in the Signals page.
+
+312 tests passed. The combined signed window test also passed five minutes of stopped clock time, wake, local serial communication and replay. The CLI reproduced all 3,608 rows from the light-enabled Mac recording. The original open-bus frame and traffic checks still match.
+
 ## 2026-12-30 · Timer and ADC requests, DMA priority handover
 
 Separated the [request mux](../packages/mpc5606s/src/dma/mux.rs) and [arbitration](../packages/mpc5606s/src/dma/arbitration.rs) from operand movement. PIT channels 0–3 can now trigger an asserted source. Fixed-priority preemption waits for the full mixed-width operand group, permits one suspended channel and guarantees a full group on resume. Two timer banks can select DMA in place of the shared interrupt. The ADC can clear requests either at acceptance or by reading the corresponding result register.

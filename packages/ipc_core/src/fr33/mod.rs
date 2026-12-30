@@ -1,5 +1,7 @@
 //! FR33 board wiring. All inputs are explicit, including unknown register handling.
 pub mod eeprom;
+mod lighting;
+pub use lighting::{FaceLight, Lighting};
 mod outputs;
 pub use outputs::{Indicators, LAMPS};
 mod memory_map;

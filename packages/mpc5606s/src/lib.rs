@@ -189,6 +189,19 @@ impl Peripherals {
             .get_mut(port)
             .is_some_and(|p| p.attach(address, data))
     }
+    pub fn attach_i2c_device<D: i2c_bus::Device + Clone>(
+        &mut self,
+        port: usize,
+        address: u8,
+        device: D,
+    ) -> bool {
+        self.i2c
+            .get_mut(port)
+            .is_some_and(|p| p.bus.attach(address, device))
+    }
+    pub fn i2c_bus(&self, port: usize) -> Option<&i2c_bus::Bus> {
+        self.i2c.get(port).map(|p| &p.bus)
+    }
     pub fn i2c_memory(&self, port: usize, address: u8) -> Option<&[u8; 256]> {
         self.i2c.get(port)?.contents(address)
     }

@@ -39,6 +39,17 @@ pub fn report(bench: &Bench) {
         p.clock_phase(),
         p.mode_transitions()
     );
+    if let Some(lights) = m.board().lighting() {
+        for (side, face) in lights.faces.into_iter().enumerate() {
+            println!(
+                "LED    I2C1 {:#04x}   group {}   RGB {:?}   white {}   [LED-04]",
+                0x60 + side,
+                lights.group[side],
+                face.rgb,
+                face.white
+            )
+        }
+    }
     if let Some(tick) = m.last_standby() {
         println!(
             "Power  {} standby entries   last at tick {tick}   WKPU {:#08x}",
@@ -282,6 +293,37 @@ pub fn mmio(bench: &Bench, path: &Path) -> io::Result<()> {
 }
 
 /// Snapshot only. No register read or trace callback into the guest.
+pub fn lighting(bench: &Bench, path: &Path) -> io::Result<()> {
+    let m = &bench.machine;
+    let lights = m
+        .board()
+        .lighting()
+        .ok_or_else(|| io::Error::other("no lighting pair attached"))?;
+    let mut out = BufWriter::new(private_output(path)?);
+    writeln!(
+        out,
+        "tick,bus,address,channel,mode,pwm,iref,group,drive_q16,white_q16"
+    )?;
+    for side in 0..2 {
+        for (index, o) in lights.outputs[side].iter().enumerate() {
+            writeln!(
+                out,
+                "{},1,{:#04x},{},{:?},{},{},{},{},{}",
+                m.cycles(),
+                0x60 + side,
+                index,
+                o.mode,
+                o.pwm,
+                o.gain,
+                lights.group[side],
+                o.drive,
+                lights.faces[side].white
+            )?
+        }
+    }
+    out.flush()
+}
+
 pub fn pwm(bench: &Bench, path: &Path) -> io::Result<()> {
     let mut f = BufWriter::new(private_output(path)?);
     let p = bench.machine.board().peripherals();

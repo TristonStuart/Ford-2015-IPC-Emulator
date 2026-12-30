@@ -14,6 +14,8 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |
 | `csv` | Append the complete CSV for this slice, including its column header, to the next reply. |
+| `set dimmer 12` | Set the virtual BCM panel request byte. Values 0 through 255 are accepted. The firmware determines the response. |
+| `set holdDimmer 1` | Hold the requested level when the key and parking lights are off. Set to zero for the usual key-off behavior. |
 | `chip dflash` | Request the 64 KiB committed internal data flash once. Use `run 0` for the current boundary. This shares the chip payload slot with EEPROM export. |
 | `chip logical`, `chip physical` | Request the committed virtual EEPROM once, from the boundary of the next reply. Follow with `run 0` for an immediate copy. |
 | `ack 1 0`, `ack 1 1` | Suppress or restore peer acknowledgement of controller transmissions on virtual CAN1. Select 0 for CAN0. |
@@ -62,6 +64,8 @@ See [the encoder](../full_emulator/src/session/packet.rs) and [the session regre
 Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
 
 ### External module power
+
+With a vehicle, `dimmer` reports the setting and `panelRequest` reports the power-conditioned value. With `--led-pair`, `ledGroup0` and `ledGroup1` are the two group registers. `red0`, `green0`, `blue0` and `white0` are the first dial's live drives, with the same keys ending in 1 for the second dial. The scale is 0–65535. See [lighting](lighting.md).
 
 See the [power experiment](power.md) for a runnable sequence. `standby` is the current halted state, `sleeps` counts accepted entries and `wkpu` is current WISR. `sleepTick` appears after entry. `wakeTick` and `wakeFlags` capture the latest wake before restarted firmware clears the source. These ticks are on the 64 MHz reference timeline. `reset=StandbyWake` distinguishes this path from a software or watchdog reset. An inactive panel returns width, height and pixel length zero. Clear the displayed image when that happens.
 

@@ -36,6 +36,20 @@ struct Profile: Codable, Equatable {
     var fallback = false
     var assumeSlots: Bool?
     var i2cFixtures: Bool?
+    var ledDrivers: Bool?
+    enum I2CMode: String, CaseIterable {
+        case open = "Open"
+        case leds = "LED drivers"
+        case fixtures = "Test pair"
+    }
+    var i2cMode: I2CMode {
+        get { ledDrivers == true ? .leds : i2cFixtures == true ? .fixtures : .open }
+        set {
+            ledDrivers = newValue == .leds
+            i2cFixtures = newValue == .fixtures
+        }
+    }
+    var litPanel: Bool { boot != .pattern && i2cMode == .leds }
     var timing: Timing?
     var eepromCycle: Int?
     var canLog: String?
@@ -80,7 +94,11 @@ struct Profile: Codable, Equatable {
         case .compatible: result += ["--compat"]
         case .slots: result += ["--assume-unused-writes"]
         }
-        if i2cFixtures == true { result += ["--i2c-device", "1:60", "--i2c-device", "1:61"] }
+        switch i2cMode {
+        case .leds: result.append("--led-pair")
+        case .fixtures: result += ["--i2c-device", "1:60", "--i2c-device", "1:61"]
+        case .open: break
+        }
         for (flag, path) in [
             ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash), ("--boot-rom", romPath),
         ] where !path.isEmpty {

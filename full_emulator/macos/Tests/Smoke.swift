@@ -178,6 +178,73 @@ func startTest(_ app: App) {
             print("PASS Mac window and Rust session. Scan", current["scans"])
             pipe.close()
 
+            if args.contains("--lighting") && profile.boot == .reset {
+                var illuminated = profile
+                illuminated.i2cMode = .leds
+                let ledSession = try Session(profile: illuminated, executable: engine)
+                defer { ledSession.close() }
+                model.profile = illuminated
+                model.page = 0
+                model.paused = false
+                model.gt350 = false
+                window.setContentSize(NSSize(width: 1200, height: 732))
+                var car = Inputs(lighting: true)
+                car.power = .on
+                _ = try ledSession.exchange(car.initial + ["run 3600"])
+                _ = try ledSession.exchange(["set rpm 850", "set belt 1", "set parking 1", "tap ok", "run 1800"])
+                car.power = .running
+                model.inputs = car
+                let original = try ledSession.exchange([
+                    "tap up", "tap right", "tap down", "tap right", "tap right", "run 3300"
+                ])
+                guard original["nacks"] == 0, original["ledGroup0"] == 120, original["red0"] > 0,
+                    original["blue0"] > original["green0"] else {
+                    throw LinkError.issue("Expected the local lighting reference with a purple gauge setting.")
+                }
+                model.reading = original
+                try await settle()
+                try capture("color-initial")
+                _ = try ledSession.exchange(["save", "run 0"])
+                let commands = [
+                    ("blue", ["tap down", "tap ok"]),
+                    ("white", ["tap up", "tap up", "tap ok"]),
+                    ("red", ["tap down", "tap down", "tap down", "tap ok"]),
+                    ("green", ["tap up", "tap ok"]),
+                    ("ice", ["tap up", "tap up", "tap up", "tap ok"]),
+                ]
+                for (name, keys) in commands {
+                    let changed = try ledSession.exchange(["restore"] + keys + ["run 3000"])
+                    guard changed.image != nil, changed["nacks"] == 0 else {
+                        throw LinkError.issue("Lighting test lost the display or a device.")
+                    }
+                    for index in 0...1 {
+                        let light = PanelLighting.Face(changed, index: index)
+                        let ok: Bool
+                        switch name {
+                        case "white": ok = light.white > 0 && light.red + light.green + light.blue == 0
+                        case "red": ok = light.red > 0 && light.green + light.blue == 0
+                        case "blue": ok = light.blue > 2 * light.green && light.red == 0
+                        case "green": ok = light.green > 2 * light.blue && light.red == 0
+                        default: ok = light.blue > 0 && light.green > 0 && light.white == 0
+                        }
+                        guard ok else { throw LinkError.issue("Unexpected drive for " + name) }
+                    }
+                    model.reading = changed
+                    try await settle()
+                    try capture("color-" + name)
+                    if name == "blue" {
+                        let dim = try ledSession.exchange(["set dimmer 1", "run 900"])
+                        guard dim["ledGroup0"] == 4, dim["blue1"] < changed["blue1"] else {
+                            throw LinkError.issue("Dimmer response failed")
+                        }
+                        model.reading = dim
+                        try await settle()
+                        try capture("color-dim")
+                    }
+                }
+                model.profile = profile
+                print("PASS firmware color menu, separate white PWM, both RGB drivers and BCM dimmer")
+            }
             if args.contains("--power-cycle") && profile.boot == .reset {
                 let cycle = try Session(profile: profile, executable: engine)
                 defer { cycle.close() }
@@ -186,7 +253,7 @@ func startTest(_ app: App) {
                 model.page = 0
                 model.gt350 = false
                 window.setContentSize(NSSize(width: 1200, height: 732))
-                var car = Inputs()
+                var car = Inputs(lighting: profile.litPanel)
                 car.power = .on
                 _ = try cycle.exchange(car.initial + ["run 4500"])
                 let started = try cycle.exchange(["set rpm 800", "set belt 1", "run 3500"])
@@ -203,7 +270,7 @@ func startTest(_ app: App) {
                     throw LinkError.issue("Unexpected activity during standby")
                 }
                 model.reading = quiet
-                model.inputs = Inputs()
+                model.inputs = Inputs(lighting: profile.litPanel)
                 try await settle()
                 try capture("standby")
                 let wake = try cycle.exchange(["set ignition 1", "break reset", "run 200"])
@@ -222,7 +289,7 @@ func startTest(_ app: App) {
                 try capture("resumed")
                 print("PASS firmware standby, five-minute hold, WKUP5 wake, panel and motor recovery")
             }
-            if args.count > 3 && args[3] != "--power-cycle" && profile.boot == .reset {
+            if args.count > 3 && !args[3].hasPrefix("--") && profile.boot == .reset {
                 var recording = profile
                 recording.canLog = args[3]
                 recording.mixCAN = false

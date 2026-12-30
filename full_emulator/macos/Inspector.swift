@@ -90,12 +90,15 @@ struct Inspector: View {
                     metric("Last stop PC", r["stops"] > 0 ? r.hex("stopPC") : "—")
                     metric("Bus address", r["stops"] > 0 ? r.hex("stopAddress") : "—")
                     metric("SGL edges", String(r["edges"]))
-                    metric("I²C1 model", model.profile.i2cFixtures == true ? "Test pair" : "Open")
+                    metric("I²C1 model", model.profile.i2cMode.rawValue)
                     metric("CAN0 RX / TX", "\(r["rx0"]) / \(r["tx0"])")
                     metric("CAN1 RX / TX", "\(r["rx1"]) / \(r["tx1"])")
                     metric("Bridge waits", r.fields["bridgeWait"] ?? "—")
                 }
             }.frame(height: 180)
+            if let lights = PanelLighting(r) {
+                LightingReadout(lights: lights)
+            }
             if r["dflashReads"] > 0 || r.fields["dflashChanged"] != nil
                 || r["dflashProtected"] > 0 || r["dflashFailures"] > 0
                 || (r.fields["dflashPhase"] ?? "Idle") != "Idle" {

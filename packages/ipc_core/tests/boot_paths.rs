@@ -367,3 +367,25 @@ fn dma_fetches_the_next_descriptor_from_guest_ram_using_board_reads() {
     assert_eq!(m.exceptions(), 0);
     assert!(m.board().peripherals().unmodeled.is_empty());
 }
+
+#[test]
+fn lighting_needs_two_free_addresses_and_never_replaces_a_fixture() {
+    let input = program(&[0xe8000000], 8);
+    let mut m = Machine::new(&input, Boot::Reset, Coverage::Strict).unwrap();
+    let mut with_fixture = m.clone();
+    assert!(with_fixture.attach_i2c(1, 0x61, [42; 256]));
+    assert!(!with_fixture.attach_lighting());
+    assert_eq!(with_fixture.board().lighting(), None);
+    assert!(with_fixture.attach_i2c(1, 0x60, [2; 256]));
+    assert!(m.attach_lighting());
+    assert!(!m.attach_lighting());
+    assert!(
+        m.board()
+            .lighting()
+            .unwrap()
+            .faces
+            .iter()
+            .all(|f| *f == Default::default())
+    );
+    assert!(m.board().peripherals().i2c_memory(1, 0x61).is_none());
+}

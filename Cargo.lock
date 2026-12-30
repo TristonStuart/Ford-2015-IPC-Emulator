@@ -34,6 +34,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "i2c_bus"
+version = "0.1.0"
+
+[[package]]
 name = "images"
 version = "0.1.0"
 
@@ -44,6 +48,7 @@ dependencies = [
  "can",
  "display",
  "e200",
+ "i2c_bus",
  "images",
  "mpc5606s",
 ]
@@ -54,6 +59,7 @@ version = "0.1.0"
 dependencies = [
  "can",
  "e200",
+ "i2c_bus",
 ]
 
 [[package]]

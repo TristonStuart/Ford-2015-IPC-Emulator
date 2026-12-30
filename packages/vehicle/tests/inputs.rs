@@ -142,3 +142,27 @@ fn a_quiet_bus_is_configurable_and_does_not_reconnect_disabled_modules() {
     v.advance(50004);
     assert!(v.bus_quiet(50004));
 }
+
+#[test]
+fn dimmer_request_tracks_power_without_rewriting_the_selected_level() {
+    let mut car = Vehicle {
+        dimmer: 12,
+        ..Default::default()
+    };
+    assert_eq!(car.frame(0).unwrap().data()[3], 12);
+    car.ignition = false;
+    car.advance(1);
+    assert_eq!(car.frame(20).unwrap().data()[3], 0);
+    car.advance(12000);
+    assert!(car.bus_quiet(12000));
+    car.hold_dimmer = true;
+    car.advance(12020);
+    assert_eq!(car.frame(12020).unwrap().data()[3], 12);
+    car.hold_dimmer = false;
+    car.parking = true;
+    car.dimmer = 181;
+    assert_eq!(car.frame(12040).unwrap().data()[3], 181);
+    car.parking = false;
+    car.ignition = true;
+    assert_eq!(car.frame(12060).unwrap().data()[3], 181);
+}

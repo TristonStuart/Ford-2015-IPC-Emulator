@@ -82,12 +82,14 @@ struct TimingSettings: View {
                 field("CAN1 · bit/s", $profile.rate1)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("I²C1").font(.caption).foregroundColor(.dim)
-                    Toggle("Test pair", isOn: Binding(
-                        get: { profile.i2cFixtures == true }, set: { profile.i2cFixtures = $0 }))
-                        .frame(height: 23, alignment: .leading)
+                    Picker("I²C1", selection: $profile.i2cMode) {
+                        ForEach(Profile.I2CMode.allCases, id: \.self) { mode in Text(mode.rawValue).tag(mode) }
+                    }.labelsHidden().frame(height: 23, alignment: .leading)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("A zero crystal removes the source. A zero EEPROM cycle commits immediately. The I²C test pair supplies synthetic register files at 0x60 and 0x61.")
+            Text("A zero crystal removes the source. A zero EEPROM cycle commits immediately. "
+                + (profile.litPanel ? "LED drivers model the suspected PCA9952/55 pair and enable firmware gauge colors."
+                    : "Open leaves I²C1 unanswered. Test pair supplies byte registers at 0x60 and 0x61."))
                 .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundColor(.dim)
             PlaybackSettings(selection: $profile)
             if let issue = profile.timingIssue {

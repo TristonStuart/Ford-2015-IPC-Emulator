@@ -15,3 +15,4 @@ images = { path = "../images" }
 mpc5606s = { path = "../mpc5606s" }
 can = { path = "../can" }
 display = { path = "../display" }
+i2c_bus = { path = "../i2c_bus" }

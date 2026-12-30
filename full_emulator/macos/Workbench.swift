@@ -19,7 +19,13 @@ struct Inputs {
         "pedal": 0, "mil": 0, "readiness": 1, "charging": 1,
         "pcm": 1, "bcm": 1, "sccm": 1, "abs": 1, "rcm": 1,
         "quietAfter": 10000,
+        "holdDimmer": 0,
     ]
+    init(lighting: Bool = false) {
+        // [ASSUMPTION VEH-05] A user-adjustable night level on the
+        // lighting bench. Replayed traffic supplies its own dimmer.
+        values["dimmer"] = lighting ? 12 : 0
+    }
     func command(_ key: String) -> String {
         var v = values[key, default: 0]
         if key == "rpm" && power != .running { v = 0 }
@@ -54,8 +60,17 @@ final class MonitorLog: ObservableObject {
 
 @MainActor
 final class Workbench: ObservableObject {
-    @Published var profile = Profile.initial()
+    @Published var profile = Profile.initial() {
+        didSet {
+            if oldValue.litPanel != profile.litPanel {
+                inputs.values["dimmer"] = profile.litPanel ? 12 : 0
+            }
+        }
+    }
     @Published var inputs = Inputs()
+    init() {
+        inputs = Inputs(lighting: profile.litPanel)
+    }
     @Published var page = 0
     @Published var gt350 = false
     @Published var speed = 1.0

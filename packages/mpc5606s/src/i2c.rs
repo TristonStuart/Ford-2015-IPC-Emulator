@@ -3,7 +3,7 @@
 //! withdrawn by a data register access, independent of the CPU interrupt.
 use crate::{interrupts::Interrupts, registers::Registers};
 use e200::Width;
-use std::collections::BTreeMap;
+use i2c_bus::{Bus, RegisterFile};
 pub(super) const BASE: u32 = 0xffe30000;
 const DISABLE: u32 = 128;
 const INTERRUPT: u32 = 64;
@@ -48,14 +48,6 @@ pub struct Activity {
     pub nacks: u64,
     pub last_address: Option<u8>,
 }
-/// [ASSUMPTION I2C-01] No identified slave parts. An optional test
-/// fixture emulates a byte-indexed device with an incrementing pointer.
-/// The default board connects none. This is independent of Microwire.
-#[derive(Clone)]
-struct Device {
-    data: [u8; 256],
-    pointer: u8,
-}
 #[derive(Clone, Copy)]
 enum Byte {
     Address(u8),
@@ -64,43 +56,36 @@ enum Byte {
 }
 #[derive(Clone)]
 pub(super) struct Port {
-    peers: BTreeMap<u8, Device>,
+    pub bus: Bus,
     pub stats: Activity,
     command: Option<Byte>,
     pub due: u64,
     address_next: bool,
-    pointer_next: bool,
-    selected: bool,
     request: bool,
 }
 impl Default for Port {
     fn default() -> Self {
         Self {
-            peers: Default::default(),
+            bus: Default::default(),
             stats: Default::default(),
             command: None,
             due: NEVER,
             address_next: false,
-            pointer_next: false,
-            selected: false,
             request: false,
         }
     }
 }
 impl Port {
     pub fn attach(&mut self, address: u8, data: [u8; 256]) -> bool {
-        if address > 127 || self.peers.contains_key(&address) {
-            return false;
-        }
-        self.peers.insert(address, Device { data, pointer: 0 });
-        true
+        self.bus.attach(address, RegisterFile::new(data))
     }
     pub fn contents(&self, address: u8) -> Option<&[u8; 256]> {
-        self.peers.get(&address).map(|p| &p.data)
+        self.bus.device::<RegisterFile>(address).map(|d| &d.bytes)
     }
     pub fn reset(&mut self) {
+        self.bus.abort();
         *self = Self {
-            peers: std::mem::take(&mut self.peers),
+            bus: std::mem::take(&mut self.bus),
             stats: self.stats,
             ..Default::default()
         };
@@ -142,12 +127,11 @@ impl Port {
                 } else if v & MASTER != 0 && (old & MASTER == 0 || v & RESTART != 0) {
                     self.stats.starts += 1;
                     self.address_next = true;
-                    self.selected = false;
                     self.request = false;
                     status |= BUSY;
                 } else if v & MASTER == 0 && old & MASTER != 0 {
                     self.stats.stops += 1;
-                    self.selected = false;
+                    self.bus.stop();
                     self.request = false;
                     self.command = None;
                     self.due = NEVER;
@@ -203,38 +187,20 @@ impl Port {
         };
         self.due = NEVER;
         self.stats.bytes += 1;
-        match byte {
+        let ack = match byte {
             Byte::Address(v) => {
                 self.stats.last_address = Some(v >> 1);
-                self.selected = self.peers.contains_key(&(v >> 1));
-                self.pointer_next = v & 1 == 0;
+                self.bus.address(v)
             }
-            Byte::Write(v) => {
-                if self.selected
-                    && let Some(dev) = self.stats.last_address.and_then(|a| self.peers.get_mut(&a))
-                {
-                    if self.pointer_next {
-                        dev.pointer = v;
-                        self.pointer_next = false;
-                    } else {
-                        dev.data[dev.pointer as usize] = v;
-                        dev.pointer = dev.pointer.wrapping_add(1);
-                    }
-                }
-            }
+            Byte::Write(v) => self.bus.write(v),
             Byte::Read => {
-                let mut value = 0xff;
-                if self.selected
-                    && let Some(dev) = self.stats.last_address.and_then(|a| self.peers.get_mut(&a))
-                {
-                    value = dev.data[dev.pointer as usize];
-                    dev.pointer = dev.pointer.wrapping_add(1);
-                }
-                r.set(b + 4, Width::Byte, value.into());
+                let data = self.bus.read();
+                r.set(b + 4, Width::Byte, data.unwrap_or(0xff).into());
+                data.is_some()
             }
-        }
+        };
         let mut status = (r.read(b + 3, Width::Byte) | TCF) & !NACK;
-        if !self.selected {
+        if !ack {
             self.stats.nacks += 1;
             status |= NACK | FLAG;
         } else if r.read(b + 2, Width::Byte) & DMA_ENABLE != 0 {

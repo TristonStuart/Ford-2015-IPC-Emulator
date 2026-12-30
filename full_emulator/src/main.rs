@@ -54,6 +54,9 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
   --can0-rate N            CAN0 wire rate in bit/s (default 500000)
   --can1-rate N            CAN1 wire rate in bit/s (default 500000)
   --i2c-device N:HH        Attach a test register file at bus N, hex address HH
+  --led-pair              Attach the modeled panel drivers on I2C1
+  --dimmer N              BCM illumination byte (0–255, 0–12 tested levels)
+  --lighting-report PATH   Save both drivers and white PWM levels (requires --led-pair)
   --pwm-report PATH.csv    Save active eMIOS PWM channels, counts and routed pins
 
 Use raw images or unzipped .vbf files for the PBL, EXE and DATA slots.";
@@ -76,6 +79,9 @@ fn run() -> Result<(), String> {
     let mut pwm = None;
     let mut can_log = None;
     let mut peers = std::collections::BTreeSet::new();
+    let mut led_pair = false;
+    let mut lighting_report = None;
+    let mut dimmer = None;
     let mut rates = [500_000; 2];
     let mut explicit_rates = [false; 2];
     let mut recording = None;
@@ -120,6 +126,22 @@ fn run() -> Result<(), String> {
             }
             "--session" => {
                 session = true;
+                continue;
+            }
+            "--led-pair" => {
+                led_pair = true;
+                continue;
+            }
+            "--dimmer" => {
+                dimmer = Some(
+                    number()?
+                        .parse::<u8>()
+                        .map_err(|_| "expected an illumination byte from 0 to 255")?,
+                );
+                continue;
+            }
+            "--lighting-report" => {
+                lighting_report = Some(PathBuf::from(value()?));
                 continue;
             }
             "--i2c-device" => {
@@ -424,6 +446,12 @@ fn run() -> Result<(), String> {
     }
     bench.debug.arm(target);
     bench.debug.set_depth(history);
+    if !led_pair && lighting_report.is_some() {
+        return Err("--lighting-report requires --led-pair".into());
+    }
+    if dimmer.is_some() && (silent || !bench.generated_can) {
+        return Err("--dimmer requires generated vehicle traffic".into());
+    }
     for (index, address) in peers {
         bench.machine.attach_i2c(index, address, [0; 256]);
         eprintln!("Model  [I2C-01] Synthetic register device on I2C{index} at {address:#04x}");
@@ -450,8 +478,17 @@ fn run() -> Result<(), String> {
             return Err("invalid bus rate".into());
         }
     }
+    if led_pair {
+        if !bench.machine.attach_lighting() {
+            return Err("LED pair needs both I2C1 addresses 0x60 and 0x61 free".into());
+        }
+        eprintln!("Model  [LED-03] PCA9952/55 lighting experiment on I2C1");
+    }
     if !silent {
         let mut car = Vehicle::default();
+        if let Some(level) = dimmer {
+            car.dimmer = level
+        }
         if let Some(delay) = quiet_after {
             car.quiet_after_ms = delay;
         }
@@ -473,6 +510,9 @@ fn run() -> Result<(), String> {
         )?;
         if let Some(path) = mmio {
             output::mmio(&last, &path).map_err(|e| format!("MMIO export: {e}"))?
+        }
+        if let Some(path) = lighting_report {
+            output::lighting(&last, &path).map_err(|e| format!("LED report: {e}"))?;
         }
         if let Some(path) = pwm {
             output::pwm(&last, &path).map_err(|e| format!("PWM export: {e}"))?
@@ -588,6 +628,9 @@ fn run() -> Result<(), String> {
     }
     if let Some(path) = mmio {
         output::mmio(&bench, &path).map_err(|e| format!("MMIO export: {e}"))?
+    }
+    if let Some(path) = lighting_report {
+        output::lighting(&bench, &path).map_err(|e| format!("LED report: {e}"))?;
     }
     if let Some(path) = pwm {
         output::pwm(&bench, &path).map_err(|e| format!("PWM export: {e}"))?

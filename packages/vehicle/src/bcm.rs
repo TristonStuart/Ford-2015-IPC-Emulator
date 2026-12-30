@@ -1,6 +1,16 @@
 use crate::{Vehicle, sample};
 use can::Frame;
 impl Vehicle {
+    pub fn dimmer_request(&self) -> u8 {
+        // [ASSUMPTION VEH-05] Retain the user's setting between
+        // starts. When parked with all lights off the simulated BCM
+        // sends zero, unless explicitly asked to hold the request.
+        if self.ignition || self.parking || self.hold_dimmer {
+            self.dimmer
+        } else {
+            0
+        }
+    }
     pub(super) fn bcm(&self, phase: u8, ms: u64) -> Option<Frame> {
         if !self.bcm_online {
             return None;
@@ -19,7 +29,12 @@ impl Vehicle {
             0 | 20 => sample(
                 0x3b3,
                 8,
-                u32::from(self.ignition) << 30 | u32::from(self.parking) << 26,
+                // [ASSUMPTION VEH-05] Byte 3 carries the panel
+                // request. Send the raw input. The guest computes
+                // brightness and color using its own calibration.
+                u32::from(self.ignition) << 30
+                    | u32::from(self.parking) << 26
+                    | u32::from(self.dimmer_request()),
                 0,
             ),
             5 | 25 => sample(

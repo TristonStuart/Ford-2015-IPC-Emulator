@@ -199,6 +199,7 @@ private struct Instrument {
     let pen: Pen
     let gt350: Bool
     let lit: Bool
+    let lighting: PanelLighting?
     static let window = CGRect(x: 592, y: 162, width: 416, height: 416 * 272 / 480)
     var c: CGContext { pen.c }
     var light: CGColor { color(lit ? 0xf1f6ff : 0xb0b4ba) }
@@ -234,6 +235,20 @@ private struct Instrument {
     }
     func face(speed: Bool) {
         ring()
+        let face = speed ? lighting?.right : lighting?.left
+        let light = face?.ink() ?? self.light
+        let detail = face?.ink(scale: 0.78) ?? self.detail
+        if let face, face.energized {
+            // Static artwork is cached until a measured drive changes.
+            c.saveGState()
+            c.addEllipse(in: box(0, 0, 248))
+            c.clip()
+            let wash = pen.gradient([face.ink(alpha: 0), face.ink(alpha: 0.09), face.ink(alpha: 0.02)])
+            c.drawRadialGradient(wash, startCenter: .zero, startRadius: 70,
+                endCenter: .zero, endRadius: 250, options: [])
+            c.restoreGState()
+            c.setShadow(offset: .zero, blur: 5.2, color: face.ink(alpha: 0.42))
+        }
         let count = speed ? (gt350 ? 10 : 8) : (gt350 ? 9 : 8)
         let start: CGFloat = -120
         let redStart: CGFloat = speed ? 999 : start + 240 * (gt350 ? 8.25 / 9 : 6.5 / 8)
@@ -414,8 +429,11 @@ final class InstrumentView: NSView {
     var lit = false
     var reading = Reading()
     private var background: CGImage?
+    private var lighting: PanelLighting?
     func update(_ r: Reading, _ sport: Bool, _ powered: Bool) {
-        if gt350 != sport || lit != powered { background = nil }
+        let levels = PanelLighting(r)
+        if gt350 != sport || lit != powered || lighting != levels { background = nil }
+        lighting = levels
         reading = r
         gt350 = sport
         lit = powered
@@ -436,12 +454,12 @@ final class InstrumentView: NSView {
         {
             surface.translateBy(x: 0, y: 1320)
             surface.scaleBy(x: 2, y: -2)
-            Instrument(pen: Pen(c: surface), gt350: gt350, lit: lit).housing()
+            Instrument(pen: Pen(c: surface), gt350: gt350, lit: lit, lighting: lighting).housing()
             background = surface.makeImage()
         }
         let pen = Pen(c: c)
         if let backing = background { pen.image(backing, CGRect(x: 0, y: 0, width: 1600, height: 660)) }
-        Instrument(pen: pen, gt350: gt350, lit: lit).signals(reading)
+        Instrument(pen: pen, gt350: gt350, lit: lit, lighting: lighting).signals(reading)
     }
 }
 struct Cluster: NSViewRepresentable {

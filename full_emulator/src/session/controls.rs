@@ -56,6 +56,8 @@ fn set_signal(s: &mut Vehicle, name: &str, v: i32) -> Result<(), String> {
     let invalid = || format!("invalid {name} value");
     match name {
         "ignition" => s.ignition = switch(v)?,
+        "dimmer" => s.dimmer = v.try_into().map_err(|_| invalid())?,
+        "holdDimmer" => s.hold_dimmer = switch(v)?,
         "quietAfter" if v >= -1 => s.quiet_after_ms = u32::try_from(v).ok(),
         "rpm" => s.rpm = v.try_into().map_err(|_| invalid())?,
         "speed" => s.speed_centi_kph = v.try_into().map_err(|_| invalid())?,

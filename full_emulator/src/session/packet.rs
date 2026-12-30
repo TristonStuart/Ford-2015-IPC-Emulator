@@ -148,6 +148,12 @@ impl Runtime {
         if let Some(car) = &self.bench.vehicle {
             write!(
                 header,
+                " dimmer={} panelRequest={}",
+                car.dimmer,
+                car.dimmer_request()
+            )?;
+            write!(
+                header,
                 " quietAfter={} busQuiet={}",
                 car.quiet_after_ms.map_or(-1, i64::from),
                 u8::from(car.bus_quiet(m.cycles() / ipc_core::CYCLES_PER_MS))
@@ -167,6 +173,16 @@ impl Runtime {
             write!(header, " wakeTick={tick} wakeFlags={flags}")?
         }
         write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
+        if let Some(lights) = board.lighting() {
+            for (side, face) in lights.faces.into_iter().enumerate() {
+                let [red, green, blue] = face.rgb;
+                write!(
+                    header,
+                    " ledGroup{side}={} red{side}={red} green{side}={green} blue{side}={blue} white{side}={}",
+                    lights.group[side], face.white
+                )?;
+            }
+        }
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {
             write!(header, " armed={t}")?

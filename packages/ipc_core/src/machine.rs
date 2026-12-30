@@ -149,6 +149,19 @@ impl Machine {
     pub fn attach_i2c(&mut self, port: usize, address: u8, data: [u8; 256]) -> bool {
         self.board.mcu.attach_i2c(port, address, data)
     }
+    pub fn attach_i2c_device<D: i2c_bus::Device + Clone>(
+        &mut self,
+        port: usize,
+        address: u8,
+        device: D,
+    ) -> bool {
+        self.board.mcu.attach_i2c_device(port, address, device)
+    }
+    /// The lighting pair is selected by the experiment, never by a
+    /// firmware identifier, instruction or first access.
+    pub fn attach_lighting(&mut self) -> bool {
+        self.board.attach_lighting()
+    }
     pub fn drive_pin(&mut self, pin: u8, high: bool) {
         self.board.set_input_pin(pin, high)
     }
