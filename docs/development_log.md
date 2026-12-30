@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · Blank screen with a responsive PBL
+
+Added a [distribution boot regression](boot_cases.md#distribution-vbf-versus-installed-bytes). With the reference AK/RJ distribution pair, strict runs from the original PBL produced identical captures using both the VBFs and their ZIP containers. In 120 modeled seconds the program retired 1,159,302,266 instructions in PBL flash and 760,467,549 in SRAM. No application fetch, reset or LCD scan was observed. A virtual Tester Present then received a reply. The reason remains unknown. Other firmware can behave differently.
+
 ## 2026-12-30 · Sustained-drive performance and reusable comparison client
 
 The [new reading path](performance.md#latest-memory-access-comparison) keeps common checked reads in the host loop and uses normal device dispatch for busy flash. The two 30-second Core drives took 28.05 and 28.28 wall seconds. All three timing modes matched their previous reply stream digests. The [new example](../full_emulator/examples/session_drive.rs) can also compare every header, CAN row and pixel payload directly, using two builds on the same inputs.

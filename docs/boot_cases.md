@@ -52,6 +52,14 @@ The early model stop occurred after 1,390.941 ms at a halfword read from 0xFFFFF
 
 ### Distribution VBF versus installed bytes
 
+Use [distribution-pbl.ipc](../example_assets/scenarios/distribution-pbl.ipc) with a fresh output directory. Keep the default vehicle and add `--trace-regions` to expose the software region counts. Replace the two ZIP paths with VBF paths to compare the containers.
+
+```sh
+target/release/full_emulator --pbl pbl.bin --exe EXE.ZIP --data DATA.ZIP --eeprom-logical eeprom.bin --trace-regions --scenario example_assets/scenarios/distribution-pbl.ipc --artifacts distribution-run
+```
+
+The first capture precedes the in-process adapter request. Inspect `attempts1` and `retired1` for application activity, `retired0` for PBL code, `retired2` for SRAM and `GATE_CAN1` for the controller clock. A subsequent positive reply demonstrates activity on this one request. A different PBL or application that starts normally should fail this particular regression.
+
 The tested AK EXE and RJ DATA passed their container checksums. With the supplied PBL and logical chip, a longer **strict** run reached 120,000 modeled milliseconds. It retired 1,159,302,266 instructions from the PBL range and 760,467,549 from SRAM. No fetch entered application flash. No LCD scan, virtual EEPROM transaction, unknown MMIO operation or reset was recorded. A separate session at the same duration answered Tester Present. The application-only path reached a menu. These observations do not identify the cause or prove how any hardware revision treats this combination. No boot metadata was synthesized or transferred between images.
 
 The AJ/RH Unused slots run entered the application once. Through the first populated menu it made 52,790 direct external DATA reads and no internal data flash reads under the stated counting rules. Earlier PBL samples, missing input runs and the two VBF paths were repeated with region observation off. Their reported instruction counts, PC, clock, CAN counters, display scan counts, EEPROM counts, stops and test response classifications agreed.

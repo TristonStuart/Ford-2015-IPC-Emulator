@@ -31,6 +31,7 @@ These files contain inputs and checks only. They do not contain the program unde
 | [countdown](../example_assets/scenarios/countdown.ipc) | Same | Staging, countdown displays and a timed launch |
 | [braking](../example_assets/scenarios/braking.ipc) | Same | Missing pedal status, brake request, deceleration and return to rest |
 | [bus-off](../example_assets/scenarios/bus-off.ipc) | AJ/RH, Unused slots | CAN1 transmit error, bus-off stop, distinct FlexCAN reset and deterministic replay |
+| [distribution-pbl](../example_assets/scenarios/distribution-pbl.ipc) | Reference PBL, AK/RJ VBFs or ZIPs, logical EEPROM, Strict, Fixed, `--trace-regions` | [120 seconds with no application fetches](boot_cases.md#distribution-vbf-versus-installed-bytes), CAN clock, reset flags and virtual Tester Present |
 | [pbl-link](../example_assets/scenarios/pbl-link.ipc) | Reference PBL alone, Strict, `--silent` | Healthy reply, transmit fault, MCU reset and fresh reply from the restarted PBL |
 | [virtual-port](../example_assets/scenarios/virtual-port.ipc) | PBL alone, or working AJ/RH | Local virtual adapter and firmware-produced Tester Present reply |
 | [key-off](../example_assets/scenarios/key-off.ipc) | AJ/RH, Unused slots, generated vehicle | Key-off, five-minute hold, two wake attempts and recovery of scanout and needles |
