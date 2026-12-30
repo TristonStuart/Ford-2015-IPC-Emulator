@@ -19,6 +19,23 @@ The [PCM encoder](../packages/vehicle/src/pcm.rs) never consults the guest displ
 
 On the board, analog inputs go to the [ADC](../packages/mpc5606s/src/adc.rs). This is not a battery, regulator or tank physics model. ADC codes are preferable to claiming a universal volts-per-count or gallons-per-count conversion. The fuel motor position comes from winding activity. The readings below are reference results, never inputs to the renderer.
 
+## Conversion order and timing
+
+Call `Machine::drive_analog(id, code)` or send `analog 64 512` to a session. The value is an input to sample when selected. Setting it cannot start a conversion. Code 512 here means half of the 10-bit range. There is no assumed physical voltage for channel 64.
+
+The [registers](../packages/mpc5606s/src/adc.rs) and [sequencer](../packages/mpc5606s/src/adc/conversion.rs) have separate roles. One mask pair selects a normal chain. Another selects a one-shot injected chain. A normal start uses the lowest selected channel first. An injection interrupts sampling or evaluation, keeps work already finished, converts its own list, and measures the interrupted channel again. A single abort moves to the next channel without writing a result. Aborting an injected chain over a suspended normal chain ends both. See [normal and injected operation](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=127) and [abort rules](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=128).
+
+| Input IDs | Result addresses | Timing | Starting levels |
+| --- | --- | --- | --- |
+| 32–41, 43–48 | `0xFFE00180` through `0xFFE001C0` with a gap at `0xFFE001A8` | CTR1 | Board defaults on FR33 |
+| 64–71 | `0xFFE00200` through `0xFFE0021C` | DSDR then CTR2 | Zero until driven |
+
+[Table 5-5](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=135) gives distinct CDRs for the eight external selections. [Section 1.5.12](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=52) describes shared storage. The [pin list](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=101) also gives a different range for the internal inputs. The model uses the register table. ADC-08 explains the consequences for external wiring.
+
+[Power-up delay](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=156) counts ADC periods. [External selection delay](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=155) counts system periods. At 16 MHz system and half-rate ADC, the default conversion takes 104 reference ticks. The sample closes at tick 20. DMA starts arbitration only after the result arrives at tick 104. In the [single-channel test](../packages/mpc5606s/tests/analog.rs), the next arbitration deadline is tick 112 whether the host crosses those phases in one step or two.
+
+The [sequence tests](../packages/mpc5606s/tests/adc_sequences.rs) exercise preemption, aborts, pending starts, delays, result tags, interrupts and DMA. These are nominal device rules. [1M25V errata](https://www.nxp.com/docs/en/errata/MPC5606S1M25V.pdf#page=2) list exceptional abort and queue behavior in ERR004168, ERR003010 and ERR005569. The board revision is unknown. Those defects are outside this model.
+
 ## Analog watchdogs
 
 The [four comparators](../packages/mpc5606s/src/adc.rs) are optional functions of the ADC. An analog watchdog raises a peripheral interrupt. It does not directly reset the controller or switch on a warning light. The program chooses what to monitor and how to respond.

@@ -238,10 +238,13 @@ impl Peripherals {
             self.gates[gates::SEGMENT].at(sysclk),
         );
         let adc = self.gates[gates::ADC];
-        if adc.enabled && self.adc.due <= adc.at(sysclk) {
+        // [MODEL ADC-04] A host advance can cross several ADC edges.
+        // Arbitrate from the edge that asserted the request, even when
+        // the first edge in this interval only sampled the input.
+        while adc.enabled && self.adc.due != u64::MAX && self.adc.due <= adc.at(sysclk) {
             let at = adc.due(self.adc.due);
-            self.adc.advance(&mut self.r, &mut self.irq, adc.at(sysclk));
-            self.sync_adc_dma(at)
+            self.adc.tick(&mut self.r, &mut self.irq);
+            self.sync_adc_dma(at);
         }
         let gauge = self.gates[gates::GAUGE].at(sysclk);
         self.stepper.advance(&mut self.r, &mut self.irq, gauge);

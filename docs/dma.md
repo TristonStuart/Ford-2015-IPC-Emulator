@@ -28,7 +28,7 @@ The [multiplexer](../packages/mpc5606s/src/dma/mux.rs) routes hardware levels se
 | 1–6 | SPI transmit or receive requests, subject to the selected port mode. Serial flash DMA is incomplete. |
 | 7–14 | I²C transmit and receive on the four ports. |
 | 15–30, 31–38 | [eMIOS](emios.md) FLAG with both FEN and DMA. A hardware acknowledgement clears the requesting channel. The physical channel assignment is an assumption under EMIOS-07. |
-| 51 | [ADC normal conversions](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=148). DMAE and DMAR1 select the contributing internal results. DCLR chooses acknowledgement or the corresponding data-register read. |
+| 51 | [ADC conversions](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=148). DMAE and DMAR1/2 select internal and external results on normal or injected chains. DCLR chooses acknowledgement or the corresponding data-register read. |
 | 56–63 | Always-on sources in the chosen register map. |
 
 In [fixed arbitration](../packages/mpc5606s/src/dma/arbitration.rs) the highest configured priority wins. A duplicate priority sets CPE on activation. An executing channel with ECP can yield between complete operand groups. A requester with DPA cannot preempt. The suspended channel resumes after one higher-priority minor loop and must finish another group before yielding again. Round-robin arbitration has no mid-loop handover. See [DCHPRI](https://www.nxp.com/docs/en/reference-manual/PXD10RM.pdf#page=496) and DMA-08. Use `drive_pin_at` when supplying timestamped pin changes directly to the peripheral package.

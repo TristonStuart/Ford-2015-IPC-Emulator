@@ -12,7 +12,7 @@ The host controls elapsed time. There is no wall-clock sleep in session mode. Re
 | `step 1` | Attempt one instruction. A synchronous exception or reset need not retire it. In standby, use `run` to advance external time. |
 | `tap down`, `hold ok`, `release` | Queue one timed tap, set a sustained key, or release. Supported names are up, down, left, right, ok. |
 | `set rpm 800` | Update one vehicle input. See units below. |
-| `analog 36 600` | Set an implemented channel in raw 10-bit codes. |
+| `analog 36 600` | Drive a [converter input](sensors.md#conversion-order-and-timing) in raw 10-bit codes. Accepts 32–41, 43–48 and 64–71. |
 | `events 64`, `events 0` | Set retained system event depth. Zero releases the timeline. Re-enabling starts at the current machine boundary. See [event history](debugger.md#event-history). |
 | `break 0x18`, `break reset`, `break off` | Arm a [one-shot stop](debugger.md) or clear it. Also accepts `exception`, `irq`, `irq@N`, `bus-off@0`, `bus-off@1`, `standby` and `scan`. |
 | `history 48` | Keep the last 48 attempted instruction positions. Zero disables history. Maximum 4096 in this protocol. |

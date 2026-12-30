@@ -178,9 +178,9 @@ fn reversed_thresholds_choose_low_first_and_mask_reserved_fields() {
 fn unsupported_adc_features_stop_without_claiming_valid_data() {
     let mut m = board();
     for (addr, v) in [
-        (ADC + 0xac, 1),
-        (ADC + 0x4c, 1), // external channels still unavailable
-        (ADC, 1 << 20),
+        (ADC + 0xac, 1 << 8), // External input 72 has no data register.
+        (ADC + 0x4c, 1 << 8),
+        (ADC, 1 << 22), // No external trigger for injected chains.
         (ADC + 0x98, 0),
     ] {
         assert_eq!(
@@ -229,6 +229,12 @@ fn dmae_selects_acknowledge_or_result_read_and_the_data_bus_sees_the_conversion(
         }
         m.write(DMA + 24, Byte, 0, 0).unwrap();
         m.write(ADC, Word, START, 0).unwrap();
+        // One host step spanning both the sample and conversion must
+        // start arbitration at the completion edge, not the sample edge.
+        let mut coarse = m.clone();
+        coarse.advance(104);
+        assert_eq!(coarse.deadline(), 112);
+        assert_eq!(coarse.peek(HRS, Word), Some(1));
         m.advance(20);
         m.advance(103);
         assert_eq!(m.peek(HRS, Word), Some(0));

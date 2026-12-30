@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · ADC sequencing and DMA timing
+
+Added [injection, aborts, power-up delay and external selection](sensors.md#conversion-order-and-timing) with independent result tags and mask groups. A regression test caught DMA arbitration starting at the sample instead of the completed result when both phases fell in one host advance. That case used to report tick 28. Coarse and fine advances now both give tick 112.
+
+412 workspace tests passed. The five firmware captures, CAN and PWM reports, paced run and repeated idle comparisons matched the earlier reference. [Eight sequence tests](../packages/mpc5606s/tests/adc_sequences.rs) exercise paths not established by normal startup. The external mux, board wiring and mask-specific defects still need physical evidence.
+
 ## 2026-12-30 · Analog watchdogs
 
 The ADC now evaluates [four guest-programmed threshold monitors](sensors.md#analog-watchdogs) on actual conversion completion. The watchdog and end-of-conversion vectors can be pending independently. Sampling an out-of-range input alone cannot raise an interrupt. The threshold output pin remains unmodeled.
