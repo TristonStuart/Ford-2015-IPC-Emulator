@@ -10,6 +10,12 @@ const ISR: u32 = BASE + 0x10;
 const PENDING: u32 = BASE + 0x18;
 const IMR: u32 = BASE + 0x20;
 const CIMR: u32 = BASE + 0x28;
+const WTISR: u32 = BASE + 0x30;
+const WTIMR: u32 = BASE + 0x34;
+const TRC: u32 = BASE + 0x50;
+const THRHLR: u32 = BASE + 0x60;
+const THREN: u32 = 1 << 15;
+const THRINV: u32 = 1 << 14;
 const DMAE: u32 = BASE + 0x40;
 const DMAR1: u32 = BASE + 0x48;
 const TIMING: u32 = BASE + 0x98;
@@ -85,6 +91,35 @@ fn sync(r: &Registers, irq: &mut Interrupts) {
         irq.raise(62)
     } else {
         irq.clear(62)
+    }
+    if r.word(WTISR) & r.word(WTIMR) != 0 {
+        irq.raise(64)
+    } else {
+        irq.clear(64)
+    }
+}
+
+// [MODEL ADC-05] PXD10RM §5.3.4, tables 5-4 and 5-13. Compare the
+// converter result even if the unread data register rejects the new
+// value. THRINV affects a physical output only, not the interrupt flags.
+// An in-range conversion cannot acknowledge an earlier violation.
+fn compare_thresholds(r: &mut Registers, channel: u32, sample: u32) {
+    let mut flags = 0;
+    for n in 0..4 {
+        let control = r.word(TRC + 4 * n);
+        if control & (THREN | 0x7f) != (THREN | channel) {
+            continue;
+        }
+        let limits = r.word(THRHLR + 4 * n);
+        // The documented low test takes precedence if the bounds cross.
+        if sample < (limits & 0x3ff) {
+            flags |= 1 << n;
+        } else if sample > limits >> 16 {
+            flags |= 1 << (4 + n);
+        }
+    }
+    if flags != 0 {
+        r.put(WTISR, r.word(WTISR) | flags)
     }
 }
 impl Adc {
@@ -168,6 +203,7 @@ impl Adc {
                     r.put(MSR, r.word(MSR) | 2);
                 }
                 Phase::Evaluating { sample } => {
+                    compare_thresholds(r, 32 + index, sample);
                     let mcr = r.word(BASE);
                     let addr = DATA + 4 * index;
                     let unread = r.word(addr) & VALID != 0;
@@ -207,7 +243,7 @@ impl Adc {
     ) -> bool {
         // [UNIMPLEMENTED ADC-03] Only internal software-triggered normal
         // chains. Accept initialization of inactive features. Enabling
-        // triggers, injection, thresholds or external channel sampling
+        // triggers, injection or external channel sampling
         // goes through the standard unsupported-register path.
         match a - BASE {
             0 if v & !(OVERWRITE | LEFT | SCAN | START | DIRECT | 0x21) == 0 => {
@@ -232,6 +268,8 @@ impl Adc {
             0x10 | 0x18 | 0x1c | 0x30 => r.put(a, r.word(a) & !v),
             0x20 if v & !3 == 0 => r.put(a, v),
             0x28 if v & !INTERNAL == 0 => r.put(a, v),
+            0x34 => r.put(a, v & 0xff),
+            0x50..=0x5c if v & (1 << 13) == 0 => r.put(a, v & (THREN | THRINV | 0x7f)),
             0x60..=0x6c => r.put(a, v & 0x03ff03ff),
             0x98 | 0x9c if v & 255 >= 3 && ((v >> 15) & 1) < ((v >> 9) & 3) => r.put(a, v & 0xb6ff),
             0xa8 if v & !INTERNAL == 0 && self.remaining == 0 => r.put(a, v),
@@ -245,7 +283,7 @@ impl Adc {
                 r.put(a, v);
                 self.dma &= v;
             }
-            0x2c | 0x34 | 0x4c..=0x5c | 0xac | 0xb8 | 0xbc | 0xc4 | 0xc8 if v == 0 => r.put(a, 0),
+            0x2c | 0x4c | 0xac | 0xb8 | 0xbc | 0xc4 | 0xc8 if v == 0 => r.put(a, 0),
             _ => return false,
         }
         sync(r, irq);

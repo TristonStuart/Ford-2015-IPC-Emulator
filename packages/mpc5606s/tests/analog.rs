@@ -3,6 +3,10 @@ use mpc5606s::{Coverage, Peripherals};
 const ADC: u32 = 0xffe00000;
 const DATA: u32 = ADC + 0x180;
 const IMR: u32 = ADC + 0x20;
+const WTISR: u32 = ADC + 0x30;
+const WTIMR: u32 = ADC + 0x34;
+const TRC: u32 = ADC + 0x50;
+const THRHLR: u32 = ADC + 0x60;
 const MASK: u32 = ADC + 0xa8;
 const START: u32 = 1 << 24;
 const VALID: u32 = 1 << 19;
@@ -82,6 +86,94 @@ fn noncontiguous_chain_completes_in_order_and_asserts_end_interrupt() {
     assert_eq!(m.peek(ADC + 0x10, Word), Some(2));
     assert_eq!(m.peek(ADC + 0x18, Word), Some(1));
 }
+#[test]
+fn watchdogs_latch_raw_samples_on_evaluation_and_route_their_own_interrupt() {
+    let mut m = board();
+    m.write(INTC, Word, 1, 0).unwrap();
+    m.write(INTC + 8, Word, 0, 0).unwrap();
+    m.write(INTC + 64 + 64, Byte, 1, 0).unwrap();
+    m.write(INTC + 64 + 62, Byte, 2, 0).unwrap();
+    for n in 0..4 {
+        assert_eq!(m.peek(THRHLR + 4 * n, Word), Some(1023 << 16));
+        m.write(THRHLR + 4 * n, Word, (650 << 16) | 300, 0).unwrap();
+        // Both monitors on channel 32 must see the same raw sample.
+        let channel = [32, 33, 32, 34][n as usize];
+        m.write(TRC + 4 * n, Word, 0x8000 | (n % 2) << 14 | channel, 0)
+            .unwrap();
+    }
+    m.drive_analog(32, 299);
+    m.drive_analog(33, 651);
+    m.drive_analog(34, 299);
+    m.write(MASK, Word, 7, 0).unwrap();
+    m.write(ADC, Word, START | 1 << 30, 0).unwrap();
+    m.advance(20);
+    m.drive_analog(32, 800);
+    m.advance(103);
+    assert_eq!(m.peek(WTISR, Word), Some(0));
+    m.advance(104);
+    assert_eq!(m.peek(WTISR, Word), Some(0x05));
+    assert_eq!(m.read(DATA, Word, 104).unwrap(), VALID | (299 << 6));
+    m.advance(208);
+    assert_eq!(m.peek(WTISR, Word), Some(0x25));
+    m.advance(312);
+    assert_eq!(m.peek(WTISR, Word), Some(0x2d));
+    assert_eq!(m.interrupt(), None);
+    m.write(WTIMR, Word, 0x20, 312).unwrap();
+    assert_eq!(m.interrupt(), Some(64));
+    m.write(WTISR, Word, 0x20, 312).unwrap();
+    m.write(INTC + 24, Word, 0, 312).unwrap();
+    assert_eq!(m.interrupt(), None);
+    assert_eq!(m.peek(WTISR, Word), Some(0xd));
+    m.write(WTIMR, Word, u32::MAX, 312).unwrap();
+    assert_eq!(m.peek(WTIMR, Word), Some(255));
+    m.write(IMR, Word, 1, 312).unwrap();
+    assert_eq!(m.interrupt(), Some(62));
+    m.write(ADC + 0x10, Word, 1, 312).unwrap();
+    m.write(INTC + 24, Word, 0, 312).unwrap();
+    assert_eq!(m.interrupt(), Some(64));
+}
+
+#[test]
+fn watchdog_uses_inclusive_bounds_and_keeps_both_directions_until_cleared() {
+    let mut m = board();
+    m.write(TRC, Word, 0x8020, 0).unwrap();
+    m.write(THRHLR, Word, (600 << 16) | 200, 0).unwrap();
+    m.write(ADC, Word, START | 1 << 29, 0).unwrap();
+    for (i, (sample, flags)) in [(200, 0), (600, 0), (601, 0x10), (199, 0x11), (350, 0x11)]
+        .into_iter()
+        .enumerate()
+    {
+        m.drive_analog(32, sample);
+        m.advance((i as u64 + 1) * 104);
+        assert_eq!(m.peek(WTISR, Word), Some(flags));
+        // Unread-result protection and the analog comparison are independent.
+        assert_eq!(m.peek(DATA, Word), Some(VALID | 200));
+    }
+    m.write(WTISR, Word, 0xff, 520).unwrap();
+    m.write(TRC, Word, 32, 520).unwrap();
+    m.drive_analog(32, 0);
+    m.advance(624);
+    assert_eq!(m.peek(WTISR, Word), Some(0));
+}
+
+#[test]
+fn reversed_thresholds_choose_low_first_and_mask_reserved_fields() {
+    let mut m = board();
+    m.write(TRC, Word, 0xffff_dfff & !0x7f | 32, 0).unwrap();
+    assert_eq!(m.peek(TRC, Word), Some(0xc020));
+    m.write(THRHLR, Word, 0xfc00_fc00 | (200 << 16) | 500, 0)
+        .unwrap();
+    assert_eq!(m.peek(THRHLR, Word), Some((200 << 16) | 500));
+    m.drive_analog(32, 300);
+    m.write(ADC, Word, START | 1 << 29, 0).unwrap();
+    m.advance(104);
+    assert_eq!(m.peek(WTISR, Word), Some(1));
+    m.write(WTISR, Word, 1, 104).unwrap();
+    m.drive_analog(32, 500);
+    m.advance(208);
+    assert_eq!(m.peek(WTISR, Word), Some(0x10));
+}
+
 #[test]
 fn unsupported_adc_features_stop_without_claiming_valid_data() {
     let mut m = board();

@@ -55,7 +55,7 @@ The [instruction timing profiles](timing.md) determine the cost of a slot. Using
 
 ### Physical inputs and observation
 
-The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT, STM and eMIOS counts and never acknowledge a pending interrupt.
+The board applies idle pin levels and analog inputs. A GPIO selector changes the level at ADC channel 37. The [converter](../packages/mpc5606s/src/adc.rs) handles sampling, result flags, [analog watchdogs](sensors.md#analog-watchdogs), chain completion and interrupts. Reading a data register from guest code consumes its validity flag. A debugger using `Board::peek` leaves it alone. Peeks include time-derived PIT, STM and eMIOS counts and never acknowledge a pending interrupt.
 
 The [interrupt controller](../packages/mpc5606s/src/interrupts.rs) selects the highest enabled priority above the current threshold, breaking ties by vector number. In software vector mode a guest read of the acknowledge register saves the prior priority. Hardware vector mode acknowledges at entry. After end-of-interrupt a level request can be selected again if the guest has yet to clear its source. See INTC-01 in the [ledger](restrictions.md) for remaining timing limits.
 

@@ -19,6 +19,14 @@ The [PCM encoder](../packages/vehicle/src/pcm.rs) never consults the guest displ
 
 On the board, analog inputs go to the [ADC](../packages/mpc5606s/src/adc.rs). This is not a battery, regulator or tank physics model. ADC codes are preferable to claiming a universal volts-per-count or gallons-per-count conversion. The fuel motor position comes from winding activity. The readings below are reference results, never inputs to the renderer.
 
+## Analog watchdogs
+
+The [four comparators](../packages/mpc5606s/src/adc.rs) are optional functions of the ADC. An analog watchdog raises a peripheral interrupt. It does not directly reset the controller or switch on a warning light. The program chooses what to monitor and how to respond.
+
+For each index from 0 through 3 the guest programs TRC with the channel number and THREN, and THRHLR with two 10-bit limits. The comparison uses the sampled value at the end of conversion, independent of left justification and whether software has read an older result. Equality with a valid limit stays in range. A low violation latches bit `n` in WTISR, a high one latches bit `4 + n`. WTIMR gates the interrupt on vector 64 separately from normal conversion interrupt 62. Writing one to a status bit clears only that flag.
+
+See [PXD10RM §5.3.4](https://www.manualslib.com/manual/1484408/Nxp-Semiconductors-Mpc5606s.html?page=139), [watchdog status and masks](https://www.manualslib.com/manual/1484408/Nxp-Semiconductors-Mpc5606s.html?page=154) and [threshold control](https://www.manualslib.com/manual/1484408/Nxp-Semiconductors-Mpc5606s.html?page=158). The [tests](../packages/mpc5606s/tests/analog.rs) program synthetic cases, including a new result that cannot replace an unread previous result. [ADC-05](restrictions.md) describes what happens with reversed limits and the missing external pin. This coverage makes no assumption about how a particular cluster detects low supply.
+
 ## Repeat an experiment
 
 Use PBL reset, the AJ/RH example inputs, Unused slots and the LED pair. The optional native smoke test accepts `./build-mac.command --test /path/to/local.ipcprofile --sensors`. In a session, send one line at a time and consume the full reply after each `run`.

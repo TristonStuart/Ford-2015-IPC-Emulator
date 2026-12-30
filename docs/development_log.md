@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-30 · Analog watchdogs
+
+The ADC now evaluates [four guest-programmed threshold monitors](sensors.md#analog-watchdogs) on actual conversion completion. The watchdog and end-of-conversion vectors can be pending independently. Sampling an out-of-range input alone cannot raise an interrupt. The threshold output pin remains unmodeled.
+
+404 workspace tests passed, including shared channel comparisons, selective clearing and late unmasking. The five local firmware screen, CAN and PWM comparisons matched the previous implementation. The twelve scenario cases now contain 199 checks with the expanded reset case.
+
 ## 2026-12-30 · First disputed write across timing profiles
 
 The [reset case](../example_assets/scenarios/first-reset.ipc) now records the issuing state and checks a single attempted instruction through checkstop and reset. All three timing profiles passed 21 assertions each. The [observations and errata review](emios.md#reproduce-the-failing-store) narrow the disagreement to the response at the peripheral boundary. No change to the register-map experiments or guest exceptions. A real device or equivalent independent trace is still needed.
