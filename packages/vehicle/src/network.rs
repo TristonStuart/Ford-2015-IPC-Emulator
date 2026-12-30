@@ -6,6 +6,8 @@ use super::Vehicle;
 pub struct Network {
     pub(crate) last_ms: Option<u64>,
     key_since: Option<u64>,
+    quiet_since: Option<u64>,
+    body: [bool; 6],
     ran: bool,
     stalk_since: u64,
     stalk: u8,
@@ -22,12 +24,38 @@ impl Vehicle {
                 0
             })
     }
+    /// This policy belongs to the external senders. A quiet car never
+    /// silences injected traffic, playback, the IPC or the serial adapter.
+    pub fn bus_quiet(&self, ms: u64) -> bool {
+        !self.ignition
+            && self
+                .quiet_after_ms
+                .zip(self.network.quiet_since)
+                .is_some_and(|(length, start)| ms.saturating_sub(start) >= u64::from(length))
+    }
     /// Advance exactly once for a host timestamp. Positions are integrated
     /// independently of the receiving cluster and wrap on the wire.
     pub fn advance(&mut self, ms: u64) {
         let n = &mut self.network;
         let dt = ms.saturating_sub(n.last_ms.unwrap_or(ms));
         n.last_ms = Some(ms);
+        // [ASSUMPTION VEH-04] All senders share a configurable off delay.
+        // Door, hood and light changes start another interval. Hazards
+        // sustain activity. No IPC output or guest timer controls this.
+        let body = [
+            self.driver,
+            self.passenger,
+            self.hood,
+            self.parking,
+            self.fog,
+            self.high_beam,
+        ];
+        if self.ignition || (self.bcm_online && self.turn == 3) {
+            n.quiet_since = None;
+        } else if body != n.body || n.quiet_since.is_none() {
+            n.quiet_since = Some(ms);
+        }
+        n.body = body;
         if self.ignition {
             n.key_since.get_or_insert(ms);
             n.ran |= self.rpm != 0;

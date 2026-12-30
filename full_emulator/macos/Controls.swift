@@ -228,6 +228,16 @@ struct SignalsView: View {
                     }
                 }
                 Divider()
+                HStack(spacing: 12) {
+                    Picker("Send after key-off", selection: value("quietAfter")) {
+                        Text("Stop immediately").tag(0)
+                        Text("5 seconds").tag(5000)
+                        Text("30 seconds").tag(30000)
+                        Text("Always").tag(-1)
+                    }.fixedSize()
+                    Text("Virtual modules only. Body inputs can restart traffic.")
+                        .font(.caption).foregroundColor(.dim)
+                }
                 HStack(alignment: .top, spacing: 26) {
                     VStack(alignment: .leading, spacing: 19) {
                         SignalGroup(title: "PCM", subtitle: "Powertrain", active: bool("pcm")) {

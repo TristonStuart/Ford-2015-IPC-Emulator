@@ -27,6 +27,7 @@ const HELP: &str = "Ford 2015 IPC emulator · Rust bench
                            Strict mode delivers transfer errors and stops on unknown MMIO
   --session                Drive the bench over standard input and output
   --silent                 No virtual vehicle
+  --quiet-after-ms N|never Simulated module delay after key-off (default 5000)
   --crystal-hz N           External crystal in Hz (default 4000000, 0 for absent)
   --pll-lock-us N          Modeled acquisition interval, default 200 microseconds
   --trace-clocks           Report observed clock phases and frequencies
@@ -78,6 +79,7 @@ fn run() -> Result<(), String> {
     let mut recording = None;
     let mut route = None;
     let mut mix = false;
+    let mut quiet_after = None;
     let mut peer_ack = [true; 2];
     let (mut real, mut trace, mut until, mut silent) = (false, false, false, false);
     let mut mode = Boot::Reset;
@@ -198,6 +200,18 @@ fn run() -> Result<(), String> {
                     return Err("supply one recording per session".into());
                 }
                 recording = Some(PathBuf::from(value()?));
+                continue;
+            }
+            "--quiet-after-ms" => {
+                let ms = number()?;
+                quiet_after = Some(if ms == "never" {
+                    None
+                } else {
+                    Some(
+                        ms.parse::<u32>()
+                            .map_err(|_| "expected a nonnegative delay in ms or never")?,
+                    )
+                });
                 continue;
             }
             "--mix-vehicle" => {
@@ -429,7 +443,13 @@ fn run() -> Result<(), String> {
         }
     }
     if !silent {
-        bench.vehicle = Some(Vehicle::default())
+        let mut car = Vehicle::default();
+        if let Some(delay) = quiet_after {
+            car.quiet_after_ms = delay;
+        }
+        bench.vehicle = Some(car)
+    } else if quiet_after.is_some() {
+        return Err("--quiet-after-ms requires the virtual vehicle".into());
     }
     if session {
         let mut stream = can_log

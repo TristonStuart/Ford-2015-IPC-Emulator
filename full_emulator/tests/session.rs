@@ -261,3 +261,15 @@ fn restoring_a_checkpoint_does_not_repeat_an_export_request() {
     assert_eq!(raw.matches(" csvBytes=").count(), 1);
     assert_eq!(raw.matches(ipc_core::CAN_HEADER).count(), 1)
 }
+
+#[test]
+fn external_key_off_timer_round_trips_in_a_session_snapshot() {
+    let script = b"set ignition 0\nset quietAfter 5\nrun 4\nsave\nrun 4\nset quietAfter -1\nrun 4\nrestore\nrun 4\nquit\n";
+    let mut report = Vec::new();
+    session::serve(make(&synthetic::pattern()), script.as_slice(), &mut report).unwrap();
+    let result = packets(&report);
+    assert!(result[0].0.contains("quietAfter=5 busQuiet=0"));
+    assert!(result[1].0.contains("quietAfter=5 busQuiet=1"));
+    assert!(result[2].0.contains("quietAfter=-1 busQuiet=0"));
+    assert_eq!(result[1], result[3]);
+}

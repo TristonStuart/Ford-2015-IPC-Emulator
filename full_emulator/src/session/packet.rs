@@ -117,6 +117,14 @@ impl Runtime {
             u8::from(self.bench.vehicle.is_some()),
             u8::from(self.bench.generated_can && self.bench.vehicle.is_some())
         )?;
+        if let Some(car) = &self.bench.vehicle {
+            write!(
+                header,
+                " quietAfter={} busQuiet={}",
+                car.quiet_after_ms.map_or(-1, i64::from),
+                u8::from(car.bus_quiet(m.cycles() / ipc_core::CYCLES_PER_MS))
+            )?;
+        }
         write!(header, " invalidPWM={}", p.invalid_pwm_reloads())?;
         let debug = &self.bench.debug;
         if let Some(t) = debug.target() {

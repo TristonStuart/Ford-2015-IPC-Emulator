@@ -1,5 +1,9 @@
 # Development log
 
+## 2026-12-30 · External modules after key-off
+
+The five scheduled modules previously transmitted indefinitely. They now share an adjustable key-off delay, with an explicit option to preserve continuous traffic. The reference five seconds is an estimate. In the first test with the new delay the guest stopped sending, but continued scanning through 120 seconds and did not respond to the door and ignition cycle. That build lacked the physical CAN-to-WKPU connection. Timer, module selection and session restoration tests pass. See [session controls](session.md#external-module-power) and VEH-04.
+
 ## 2026-12-30 · Long key-off regression
 
 A longer run reached a previously unobserved shutdown sequence. The former PWM validation stopped on an inactive shadow-period write. [Buffered period handling](emios.md#shutdown-writes) now preserves the active value until its actual transfer. The [DMA engine](dma.md#cancellation) accepts idle, normal and error cancellation. Five new tests cover both changes. 261 workspace tests passed.

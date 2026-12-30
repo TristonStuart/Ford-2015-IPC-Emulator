@@ -11,9 +11,15 @@ mod sccm;
 use can::Frame;
 pub use sccm::Button;
 
+/// [ASSUMPTION VEH-04] Unmeasured post-ignition activity of the other
+/// modules. Does not put the cluster to sleep or gate a physical wire.
+pub const DEFAULT_QUIET_MS: u32 = 5_000;
+
 #[derive(Debug, Clone)]
 pub struct Vehicle {
     pub ignition: bool,
+    /// None keeps the simulated modules transmitting through key-off.
+    pub quiet_after_ms: Option<u32>,
     pub rpm: u16,
     pub speed_centi_kph: u16,
     pub network: Network,
@@ -55,6 +61,7 @@ impl Default for Vehicle {
     fn default() -> Self {
         Self {
             ignition: true,
+            quiet_after_ms: Some(DEFAULT_QUIET_MS),
             rpm: 0,
             speed_centi_kph: 0,
             network: Default::default(),
@@ -102,6 +109,9 @@ impl Vehicle {
     /// The host calls this once per virtual millisecond. Missing samples
     /// leave the bus idle. The controller decides which identifiers it accepts.
     pub fn frame(&self, millisecond: u64) -> Option<Frame> {
+        if self.bus_quiet(millisecond) {
+            return None;
+        }
         let phase = (millisecond % 40) as u8;
         self.pcm(phase, millisecond)
             .or_else(|| self.bcm(phase, millisecond))

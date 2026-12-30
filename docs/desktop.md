@@ -66,3 +66,7 @@ The GUI lives in [full_emulator/macos](../full_emulator/macos) and talks over pr
 | Reusable Rust session endpoint | [session](../full_emulator/src/session/mod.rs) and [protocol notes](session.md) |
 
 Run `./build-mac.command --test` to compile a separate test bundle, launch an offscreen window and capture the synthetic test under `target/mac`. Pass a private AJ/RH profile as the second argument for the development-board scenario. Captures can contain personal data and must stay out of version control. The app is locally signed for development. Distribution signing and notarization are separate release work.
+
+### Key-off traffic
+
+On the Signals page, **Send after key-off** changes the simulated modules together. The default five-second delay is provisional. **Always** is useful for testing a busy network. A door, hood or lamp change can start a new interval, and hazards hold the network awake. The selector input, CAN playback and virtual serial adapter have separate paths.

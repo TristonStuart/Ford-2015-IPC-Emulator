@@ -133,6 +133,7 @@ These IDs occur in source. Use a repository search for the ID to find every rele
 | [ASSUMPTION VEH-01] | `vehicle`. Scheduled normal-operation frames are inferred from the development baseline, including the acknowledged park aid state. The runtime never reads IDs from a loaded EXE to decide what a simulated sender should do. |
 | [ASSUMPTION VEH-02] | `vehicle/network.rs`. Distance and consumption use provisional rolling PCM counter scales and omit idle burn. The cluster consumes these frames and maintains its own trip state. |
 | [ASSUMPTION VEH-03] | `vehicle/network.rs`. BCM pressure warnings use 165/180 kPa hysteresis. The indicator flashes in 360 ms half cycles. The optional incomplete readiness input requests a flash phase after 17.9 seconds for eight nominal cycles. These are external vehicle assumptions. |
+| [ASSUMPTION VEH-04] | `vehicle/network.rs` and `lib.rs`. One five-second tail for all generated senders after key-off, configurable through the CLI or session. Door, hood or lamp transitions restart the interval. Hazards with the BCM online hold the network awake. The vehicle has no measured per-module shutdown trace. An early or late quiet period changes wake edges, warnings and current draw proxies. It never changes CPU state directly. |
 
 ### Virtual adapter
 

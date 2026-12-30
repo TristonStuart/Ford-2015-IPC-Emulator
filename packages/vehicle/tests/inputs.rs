@@ -88,3 +88,55 @@ fn readiness_request_ends_on_engine_start_and_does_not_recur_until_key_cycle() {
     v.advance(18100);
     assert_eq!(v.frame(18106).unwrap().data()[0], 4);
 }
+
+#[test]
+fn key_off_stops_only_scheduled_senders_and_body_activity_restarts_them() {
+    let mut v = Vehicle::default();
+    v.advance(20);
+    v.ignition = false;
+    v.advance(100);
+    v.advance(5099);
+    assert!(!v.bus_quiet(5099));
+    v.advance(5100);
+    assert!(v.bus_quiet(5100));
+    assert!((5100..5140).all(|ms| v.frame(ms).is_none()));
+    v.driver = true;
+    v.advance(7000);
+    assert!(v.frame(7001).is_some());
+    v.advance(12000);
+    assert!(v.bus_quiet(12000));
+    v.driver = false;
+    v.advance(12001);
+    assert!(!v.bus_quiet(12001));
+    v.turn = 3;
+    v.advance(12002);
+    v.advance(90000);
+    assert!(!v.bus_quiet(90000));
+    v.turn = 0;
+    v.advance(90001);
+    v.advance(95001);
+    assert!(v.bus_quiet(95001));
+    v.ignition = true;
+    v.advance(95002);
+    assert!(!v.bus_quiet(95002));
+}
+
+#[test]
+fn a_quiet_bus_is_configurable_and_does_not_reconnect_disabled_modules() {
+    let mut v = Vehicle {
+        ignition: false,
+        quiet_after_ms: Some(0),
+        pcm_online: false,
+        ..Default::default()
+    };
+    v.advance(1);
+    assert!(v.bus_quiet(1));
+    v.quiet_after_ms = None;
+    v.advance(50001);
+    assert!(!v.bus_quiet(50001));
+    assert!(v.frame(50001).is_none());
+    assert!(v.frame(50010).is_some());
+    v.quiet_after_ms = Some(3);
+    v.advance(50004);
+    assert!(v.bus_quiet(50004));
+}

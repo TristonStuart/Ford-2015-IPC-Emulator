@@ -57,3 +57,7 @@ See [the encoder](../full_emulator/src/session/packet.rs) and [the session regre
 ### Adapter bytes
 
 Send `ft open` to start a fresh virtual adapter, `ft HEX` to supply a chunk of serial bytes, and `ft close` to detach it. Follow with a run or step command. A metadata line beginning with a colon carries hexadecimal response bytes. Adapter state fields identify protocol, configured rate, virtual channel and mismatches. A restored checkpoint has no active serial adapter. See [the serial guide](adapter.md).
+
+### External module power
+
+`set quietAfter 5000` sets the post-ignition transmission interval in milliseconds. Use `0` for immediate silence or `-1` to keep sending. The CLI equivalent is `--quiet-after-ms N` or `--quiet-after-ms never`. With the vehicle attached, `quietAfter` reports the selected delay and `busQuiet` reports its current timer state. Scheduled modules alone obey this timer. An external recording or another sender may keep the wires busy even when `busQuiet=1`. See [VEH-04](restrictions.md) for the assumptions.
