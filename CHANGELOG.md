@@ -10,6 +10,10 @@ First developer beta for the analog Mustang FR33 cluster. The primary desktop ta
 - Use the Mac virtual serial port for local testing. Checkpoint sessions, record and replay virtual CAN, inspect registers and run scripted scenarios.
 - Review files before applying a profile. View boot evidence and copy a report that excludes paths, raw telemetry and vehicle contents. The CLI includes --version and --boot-status.
 
+### Optional GT example
+
+Choose **GT example** on the EEPROM row in Firmware Profile or pass `--eeprom-example gt`. The example starts at 4.3 mi with GT equipment settings, Purple lighting and no VIN. The standalone logical image is included in Examples in the Mac ZIP and example_assets/2015_mustang_gt in source. Existing files and the erased default are unchanged. For emulator use only.
+
 ### Opening the Mac ZIP
 
 This Apple Silicon beta requires macOS 14 or later. It is ad-hoc signed and has no Apple notarization. Verify the original ZIP against the matching SHA256SUMS entry before opening. Move the complete app to Applications. If macOS cannot verify the developer or check for malware, and you trust the verified download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway** for this app. Stop if the checksum differs or macOS reports damage or malware. **Quick Start.html** in the download includes the full steps.
@@ -26,4 +30,4 @@ These observations do not establish hardware equivalence. Timing, MCU variant, r
 
 ### Review builds
 
-The source tree uses an MIT license for the project's original code. No Ford images or personal data are included. The local Mac build is ad-hoc signed. Public Developer ID signing and notarization are pending. Source builds need Rust 1.88 or newer and the platform linker. On a Mac use Apple's Command Line Tools.
+The source tree uses an MIT license for the project's original code. No Ford firmware, original EEPROM dumps or personal identifiers are included. The local Mac build is ad-hoc signed. Public Developer ID signing and notarization are pending. Source builds need Rust 1.88 or newer and the platform linker. On a Mac use Apple's Command Line Tools.

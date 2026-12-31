@@ -12,11 +12,13 @@ struct Profile: Codable, Equatable {
         case logical = "Logical dump"
         case physical = "Physical dump"
         case asBuilt = "FORScan As-Built"
+        case gtExample = "GT example"
         var flag: String {
             switch self {
             case .logical: return "--eeprom-logical"
             case .physical: return "--eeprom-physical"
             case .asBuilt: return "--as-built"
+            case .gtExample: return "--eeprom-example"
             }
         }
     }
@@ -33,6 +35,22 @@ struct Profile: Codable, Equatable {
     var naming = ""
     var boot = Boot.reset
     var memory = Memory.logical
+
+    // Persist a portable choice in the profile, never an app bundle path.
+    mutating func useGTExample() {
+        memory = .gtExample
+        eeprom = ""
+        naming = ""
+    }
+    mutating func setEEPROMFile(_ path: String) {
+        if ["ab", "abt"].contains(URL(fileURLWithPath: path).pathExtension.lowercased()) {
+            memory = .asBuilt
+        } else if path.isEmpty || memory == .asBuilt || memory == .gtExample {
+            memory = .logical
+        }
+        eeprom = path
+        naming = ""
+    }
     var fallback = false
     var assumeSlots: Bool?
     var i2cFixtures: Bool?
@@ -113,7 +131,8 @@ struct Profile: Codable, Equatable {
         case .open: break
         }
         for (flag, path) in [
-            ("--exe", exe), ("--data", graphics), (memory.flag, eeprom), ("--dflash", flash), ("--boot-rom", romPath),
+            ("--exe", exe), ("--data", graphics), (memory.flag, memory == .gtExample ? "gt" : eeprom),
+            ("--dflash", flash), ("--boot-rom", romPath),
         ] where !path.isEmpty {
             result += [flag, path]
         }

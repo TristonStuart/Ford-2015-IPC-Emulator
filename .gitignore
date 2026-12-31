@@ -23,3 +23,6 @@
 *.ipcprofile
 LocalProfile.json
 *.rgba
+
+# The only redistributable chip fixture. All private dumps remain ignored.
+!/example_assets/2015_mustang_gt/synthetic-gt-logical.bin

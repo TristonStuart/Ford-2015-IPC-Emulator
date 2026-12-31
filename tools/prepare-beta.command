@@ -20,6 +20,14 @@ git archive --format=zip --prefix="$name/" --output="$work/source.zip" "$revisio
 cd "$work"
 unzip -q source.zip
 cd "$name"
+# Only the reviewed, fixed synthetic EEPROM may be packaged as an image.
+example="example_assets/2015_mustang_gt/synthetic-gt-logical.bin"
+expected="91602ab287010adcef1c0d6d12ba98674f604adbc6d264858aa30646a9bb9828"
+echo "$expected  $example" | shasum -a 256 --check -
+if find . -type f \( -iname '*.bin' -o -iname '*.vbf' -o -iname '*.ab' -o -iname '*.abt' -o -iname '*.ipcprofile' -o -iname 'LocalProfile.json' \) ! -path "./$example" -print | grep .; then
+    echo "Unexpected image or profile in the source archive." >&2
+    exit 1
+fi
 # Isolate all compilation and tests from the developer's target and cache.
 unset CARGO_TARGET_DIR RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 export CARGO_HOME="$work/cargo"
@@ -44,6 +52,8 @@ grep '^PASS scenario' "$work/lcd.log"
 stem="$name-v$version"
 mac="$stem-mac-arm64"
 mkdir -p "$work/$mac/Screenshots"
+mkdir "$work/$mac/Examples"
+cp "$example" "$work/$mac/Examples/"
 ditto --norsrc "target/release/$app" "$work/$mac/$app"
 cp LICENSE CHANGELOG.md "$work/$mac/"
 for shot in guide power diagnostics ford-firmware; do
@@ -64,6 +74,7 @@ unzip -q "$mac.zip" -d expanded
 codesign --verify --strict --deep "expanded/$mac/$app"
 test -s "expanded/$mac/$app/Contents/Resources/LICENSE"
 test -s "expanded/$mac/Quick Start.html"
+echo "$expected  expanded/$mac/Examples/${example##*/}" | shasum -a 256 --check -
 "expanded/$mac/$app/Contents/MacOS/full_emulator" >"$work/app.log"
 grep '^PASS synthetic' "$work/app.log"
 mv source.zip "$stem-source.zip"

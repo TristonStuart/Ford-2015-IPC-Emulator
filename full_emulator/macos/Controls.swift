@@ -12,35 +12,44 @@ struct ProfileEditor: View {
     @State private var applying = false
     func file(_ title: String, _ key: WritableKeyPath<Profile, String>, _ hint: String) -> some View {
         let path = selection[keyPath: key]
+        let isEEPROM = key == \.eeprom
+        let example = isEEPROM && selection.memory == .gtExample
+        let display = example ? "GT example  ·  4.3 mi" : (path.isEmpty ? hint : URL(fileURLWithPath: path).lastPathComponent)
         return HStack(spacing: 11) {
             Text(title).fontWeight(.medium).frame(width: 104, alignment: .leading)
-            Text(path.isEmpty ? hint : URL(fileURLWithPath: path).lastPathComponent)
+            Text(display)
                 .font(.system(size: 12, design: .monospaced)).foregroundColor(
-                    path.isEmpty ? .secondary : .primary
+                    example ? .signal : (path.isEmpty ? .secondary : .primary)
                 )
                 .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                .help(path)
+                .help(example ? "Built-in synthetic chip. No file is needed." : path)
+            if isEEPROM && !example {
+                Button("GT example") { selection.useGTExample() }
+                    .help("Use the built-in synthetic GT chip instead of a file. Applied inputs stay read-only.")
+            }
             Button("Choose…") {
                 let dialog = NSOpenPanel()
                 dialog.title = "Choose " + title
                 dialog.canChooseDirectories = false
                 dialog.allowsMultipleSelection = false
                 if dialog.runModal() == .OK, let url = dialog.url {
-                    selection[keyPath: key] = url.path
-                    selection.naming = ""
-                    if key == \.eeprom && ["ab", "abt"].contains(url.pathExtension.lowercased()) {
-                        selection.memory = .asBuilt
-                    } else if key == \.eeprom && selection.memory == .asBuilt {
-                        selection.memory = .logical
+                    if isEEPROM { selection.setEEPROMFile(url.path) }
+                    else {
+                        selection[keyPath: key] = url.path
+                        selection.naming = ""
                     }
                 }
             }
             Button {
-                selection[keyPath: key] = ""
-                selection.naming = ""
+                if isEEPROM { selection.setEEPROMFile("") }
+                else {
+                    selection[keyPath: key] = ""
+                    selection.naming = ""
+                }
             } label: {
                 Image(systemName: "xmark.circle.fill")
-            }.buttonStyle(.plain).foregroundColor(.secondary).disabled(path.isEmpty)
+            }.buttonStyle(.plain).foregroundColor(.secondary).disabled(path.isEmpty && !example)
+                .accessibilityLabel("Clear " + title)
         }.frame(height: 30)
     }
     func save() {
@@ -151,9 +160,17 @@ struct ProfileEditor: View {
                         file("Data flash", \.flash, "Optional 64 KiB dump")
                         file("MCU boot ROM", \.romPath, "Optional 8 KiB ROM or 16 KiB window")
                         file("EEPROM", \.eeprom, "Optional BIN, AB or ABT")
-                        Picker("EEPROM format", selection: $selection.memory) {
-                            ForEach(Profile.Memory.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.disabled(selection.eeprom.isEmpty).frame(maxWidth: .infinity, alignment: .leading)
+                        if selection.memory == .gtExample {
+                            Text("Synthetic GT settings, Purple lighting and sample driving history. No VIN.")
+                                .font(.callout).foregroundColor(.dim)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Picker("EEPROM format", selection: $selection.memory) {
+                                ForEach(Profile.Memory.allCases.filter { $0 != .gtExample }, id: \.self) {
+                                    Text($0.rawValue).tag($0)
+                                }
+                            }.disabled(selection.eeprom.isEmpty).frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                     if selection.memory == .asBuilt && !selection.eeprom.isEmpty {
                         Text("As-Built fills six option blocks. Other EEPROM words start erased.")

@@ -84,7 +84,7 @@ enum Diagnostics {
                 }
             }
             let pbl = p.boot == .reset ? format(p.pbl) : "omitted"
-            let eeprom = p.eeprom.isEmpty ? "absent" : p.memory.rawValue
+            let eeprom = p.eeprom.isEmpty && p.memory != .gtExample ? "absent" : p.memory.rawValue
             lines += ["Model   \(p.coverage.rawValue) / \(p.timingMode.rawValue) / I2C \(p.i2cMode.rawValue)",
                       "Inputs  PBL \(pbl), EXE \(format(p.exe)), DATA \(format(p.graphics))",
                       "Storage EEPROM \(eeprom), DFlash \(format(p.flash)), ROM \(format(p.romPath))",

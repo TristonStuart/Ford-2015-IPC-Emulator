@@ -23,6 +23,30 @@ func checkFordFiles() throws {
 @MainActor
 func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
                  _ window: NSWindow, _ directory: URL, _ capture: (String) throws -> Void) async throws {
+    var example = Profile()
+    example.boot = .application
+    example.exe = "example.zip"
+    example.setEEPROMFile("private-file.abt")
+    example.useGTExample()
+    let stored = try JSONEncoder().encode(example)
+    let saved = try JSONDecoder().decode(Profile.self, from: stored)
+    guard saved.memory == .gtExample, saved.eeprom.isEmpty, saved == example,
+          !String(decoding: stored, as: UTF8.self).contains("private-file"),
+          saved.arguments.contains("--eeprom-example"), saved.arguments.contains("gt"),
+          !saved.arguments.contains("--eeprom-logical"), !saved.arguments.contains("--as-built"),
+          Diagnostics.report(saved, Reading(), phase: .idle).contains("GT example") else {
+        throw LinkError.issue("GT sample profile did not round-trip independently of its prior file.")
+    }
+    example.setEEPROMFile("raw.bin")
+    guard example.memory == .logical, example.arguments.contains("--eeprom-logical") else {
+        throw LinkError.issue("Selecting a dump did not leave sample mode.")
+    }
+    example.useGTExample()
+    example.setEEPROMFile("")
+    guard example.memory == .logical, !example.arguments.contains("--eeprom-example") else {
+        throw LinkError.issue("The cleared EEPROM still selected the GT sample.")
+    }
+    print("PASS opt-in GT sample, profile persistence, file replacement and clear")
     let input = InputCheck()
     let original = window.contentView!
     let size = original.frame.size
@@ -102,6 +126,28 @@ func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
             throw LinkError.issue("The ZIP-only example did not reach an interactive screen.")
         }
         print("PASS application and graphics ZIPs alone, startup prompt and OK response")
+
+        var gt = bare
+        gt.useGTExample()
+        try await examine(gt, name: "input-gt")
+        guard let row = input.report?.rows.first(where: { $0.id == "EEPROM" }),
+              row.source == "GT-example", row.length == 2048 else {
+            throw LinkError.issue("The built-in GT EEPROM did not reach input review.")
+        }
+        let editor = NSHostingView(rootView: ProfileEditor(model: Workbench(), selection: gt))
+        window.contentView = editor
+        window.setContentSize(editor.fittingSize)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        try capture("gt-example")
+        window.contentView = original
+        let demo = try Session(profile: gt, executable: app)
+        defer { demo.close() }
+        let lit = try demo.exchange(["mycolor on", "set dimmer 12", "set parking 1", "run 5100"])
+        guard lit["lcdPopulated"] == 1, lit["resets"] == 0, lit["gaugeColor"] == 4,
+              lit["ambientColor"] == 4, lit["ambientLow"] == 0 else {
+            throw LinkError.issue("GT sample did not restore both Purple selections.")
+        }
+        print("PASS GT EEPROM on AK/RJ with both Purple selections")
         var paired = zip
         paired.boot = .reset
         paired.pbl = selection.pbl

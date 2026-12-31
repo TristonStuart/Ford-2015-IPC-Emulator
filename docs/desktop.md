@@ -10,6 +10,8 @@ For source builds, install stable Rust and Apple's Command Line Tools. On an App
 
 On first launch, choose **LCD self-test** for a quick check, **Application only** for a direct start or **PBL reset** to use your primary loader. The Guide button reopens this selection. Configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
 
+Use **GT example** in the EEPROM row to try the [synthetic GT configuration](../example_assets/2015_mustang_gt/README.md). It is built into the worker. A saved profile records the choice without a file path. Use **×** to return to the erased chip or **Choose…** for your own file.
+
 The primary loader, application and graphics pickers accept BIN, VBF or ZIP. Select **Check inputs** to see normalized lengths and CRC32 values before closing an active session. This opens a separate worker and leaves the current machine intact. **Review inputs…** similarly checks the selection before offering **Apply**. On a failed check, use **Back** to correct the files. Apply ends a running session, including its checkpoint, and starts with ignition off. Read [input checks and ZIP selection](load_firmware.md#check-a-set-before-boot) for role and size rules.
 
 - **PBL reset** starts at the supplied reset vector. The application, graphics, data flash and EEPROM are optional. Leave out the application to test a PBL by itself.

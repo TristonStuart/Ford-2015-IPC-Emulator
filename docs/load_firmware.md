@@ -11,11 +11,12 @@ Use local images you are authorized to use. Select raw files, supported Ford VBF
 | `--data` | 16,777,200 or 16,777,216 bytes | Display resource flash at 0x80000000 |
 | `--dflash` | 65,536 raw bytes | [Internal data flash](data_flash.md) at 0x00800000. Save an independent copy with `--save-dflash`. |
 | `--boot-rom` | Optional 8,192-byte MCU ROM or 16,384-byte window | Read-only from 0xFFFFC000 |
+| `--eeprom-example gt` | [Built-in GT example](../example_assets/2015_mustang_gt/README.md) | 2,048 synthetic logical bytes, complemented once |
 | `--eeprom-logical` | 2,048 bytes, 1,024 MSB-first words | Complement each byte once |
 | `--eeprom-physical` | 2,048 bytes in chip polarity | Direct copy |
 | `--as-built` | IPC .abt or compatible vehicle XML .ab | Build a sparse physical EEPROM |
 
-Use one of the last three. Duplicate slots fail. Physical program storage, external DATA and EEPROM are separate. Absent code, data and graphics flash start erased. The MCU boot window has separate semantics. The input report identifies absent slots and prints CRC32 of each normalized region. The CRC identifies accidental mismatches, not authenticity. Treat runs and exports as private.
+Choose at most one of the four EEPROM sources. Omitting all four starts the chip erased. Duplicate slots fail. Physical program storage, external DATA and EEPROM are separate. Absent code, data and graphics flash start erased. The MCU boot window has separate semantics. The input report identifies absent slots and prints CRC32 of each normalized region. The CRC identifies accidental mismatches, not authenticity. Treat runs and exports as private.
 
 ## Check a set before boot
 

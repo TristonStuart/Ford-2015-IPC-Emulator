@@ -45,6 +45,9 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;
 <tr><td>Graphics (DATA)</td><td><code>FR33-14C088-RJ</code></td></tr>
 </tbody></table>
 <p>In <strong>File → Firmware Profile</strong>, select <strong>Application only</strong> and load each file in the row shown. Leave <strong>Data flash</strong> and <strong>EEPROM</strong> empty for this test. Select the experimental <strong>Unused slots</strong> model, then <strong>Review inputs → Apply</strong>. Press the ignition button. If the start prompt shows <strong>OK</strong>, press Return. Our two-file test reached the Main Menu.</p>
+<h3>Optional GT example</h3>
+<p>Choose <strong>GT example</strong> on the EEPROM row to start with the tested GT configuration, 4.3 mi and Purple lighting. Review inputs shows <strong>GT-example</strong> and 2,048 bytes. Choose Night to see the color. Use <strong>×</strong> for a blank chip or <strong>Choose…</strong> to load your own file.</p>
+<p>The same logical image is available in <strong>Examples/synthetic-gt-logical.bin</strong>. It has no VIN and is for offline emulation only. Use the Logical dump format if selecting it by file.</p>
 <h2>Use your own firmware</h2>
 <p>Open <strong>File → Firmware Profile</strong> (⌘O). Use files you are authorized to use. Inputs remain read-only.</p>
 <dl><dt>Application only</dt><dd>Select EXE and graphics DATA in BIN, VBF or supported ZIP format. This route leaves out the primary loader. Our AK/RJ reference files reached a menu with the experimental <strong>Unused slots</strong> model.</dd>

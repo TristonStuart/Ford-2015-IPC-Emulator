@@ -17,6 +17,8 @@ Each crate has a single owner and explicit Cargo path dependencies. There is no 
 | debugger | e200 | [Trace](../packages/debugger/src/lib.rs), [Control, Target, Position](../packages/debugger/src/stops.rs) |
 | full_emulator | obdx_ft, images, ipc_core, display, vehicle, debugger | [Bench, ClockObservation, Pacing, Progress](../full_emulator/src/lib.rs) |
 
+When copying `full_emulator`, keep the [synthetic GT chip](../example_assets/2015_mustang_gt/README.md) at its existing path. The host embeds it for `--eeprom-example gt`. None of the reusable packages depends on it.
+
 Use [session_drive.rs](../full_emulator/examples/session_drive.rs) for a standalone, standard-library-only Rust client. It drives an existing emulator process and can compare a second process a reply at a time. See [the build and run commands](performance.md#repeat-a-drive-or-compare-builds).
 
 Use [the in-process session example](../full_emulator/examples/embedded_session.rs) for a small Rust host with vehicle controls and checkpoints. Use [scenario files](scenarios.md) to run the same command stream from the shell or CI. The [host source map](architecture.md#command-line-entry-points) separates argument parsing, construction, execution and file output.

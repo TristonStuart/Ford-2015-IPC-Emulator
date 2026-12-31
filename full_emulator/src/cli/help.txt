@@ -4,6 +4,7 @@ Ford 2015 IPC emulator · Rust bench
   cargo run --release -- --application-only --exe FILE [--data FILE]
 
   --as-built FILE          12 IPC As-Built rows from a .abt or .ab file
+  --eeprom-example gt      Load the synthetic Mustang GT chip (4.3 mi, no VIN)
   --eeprom-logical FILE    Firmware-facing words (complemented once)
   --eeprom-physical FILE   Bytes in physical chip order
   --eeprom-cycle-us N      Word and array write or erase time (default 2000)

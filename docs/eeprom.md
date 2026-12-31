@@ -2,6 +2,10 @@
 
 The [chip model](../packages/ipc_core/src/fr33/eeprom.rs) contains 1,024 sixteen-bit words, in physical polarity. The [board](../packages/ipc_core/src/fr33/mod.rs) connects select, clock, data-in and data-out to the assumed SIUL pins. Firmware clocks commands onto these pins. Loading a file initializes the chip only. There is no patch to application memory.
 
+## Optional example
+
+[The synthetic GT example](../example_assets/2015_mustang_gt/README.md) is an explicit input. Select **GT example** in Firmware Profile or pass `--eeprom-example gt` instead of a file. It follows the same logical import path as a user dump. The virtual chip receives no runtime overrides. Given the same input sequence, loading the standalone file and the embedded copy produced identical LCD images, virtual CAN logs and committed logical snapshots for both reference pairs.
+
 ## Save and reuse a run
 
 On the Mac, start a session, then choose **File → Save Virtual EEPROM (Logical)** or **File → Save Virtual EEPROM (Physical)**. Choose a new destination. To reproduce a specific point, pause the machine or [arm a stop](debugger.md) before saving. Select the corresponding polarity when reloading in Firmware Profile. The saved file can contain personal vehicle data.

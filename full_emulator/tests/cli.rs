@@ -258,3 +258,103 @@ fn boot_watch_is_explicit_and_does_not_confuse_the_pattern_with_application_code
             .contains("application code retired=")
     );
 }
+
+#[test]
+fn gt_example_is_an_explicit_logical_chip_and_rejects_conflicting_inputs() {
+    let root = std::env::temp_dir().join(format!("ipc-gt-example-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let pbl = root.join("synthetic.bin");
+    let chip = root.join("chip.bin");
+    let blank = root.join("blank.bin");
+    let input = full_emulator::synthetic::pattern();
+    std::fs::write(&pbl, input.get(images::Slot::Pbl).unwrap()).unwrap();
+    let pbl = pbl.to_str().unwrap();
+    let selected = run(&["--pbl", pbl, "--eeprom-example", "gt", "--check-inputs"]);
+    let text = String::from_utf8(selected.stdout).unwrap();
+    assert!(selected.status.success());
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("EEPROM"))
+        .unwrap();
+    assert_eq!(
+        line.split_ascii_whitespace().collect::<Vec<_>>(),
+        ["EEPROM", "GT-example", "2048", "45fc0a72"]
+    );
+    let example = full_emulator::synthetic::GT_EEPROM;
+    let export = run(&[
+        "--pbl",
+        pbl,
+        "--eeprom-example",
+        "gt",
+        "--steps",
+        "1",
+        "--save-logical",
+        chip.to_str().unwrap(),
+    ]);
+    assert!(export.status.success());
+    assert_eq!(std::fs::read(&chip).unwrap(), example.as_slice());
+    let erased = run(&[
+        "--pbl",
+        pbl,
+        "--steps",
+        "1",
+        "--save-logical",
+        blank.to_str().unwrap(),
+    ]);
+    assert!(erased.status.success());
+    assert_eq!(std::fs::read(&blank).unwrap(), [0; images::CHIP_SIZE]);
+    for flag in ["--eeprom-logical", "--eeprom-physical"] {
+        let conflict = run(&[
+            "--pbl",
+            pbl,
+            flag,
+            chip.to_str().unwrap(),
+            "--eeprom-example",
+            "gt",
+            "--check-inputs",
+        ]);
+        assert!(!conflict.status.success());
+        assert!(String::from_utf8_lossy(&conflict.stderr).contains("duplicate image"));
+    }
+    assert!(
+        !run(&["--pbl", pbl, "--eeprom-example", "unknown"])
+            .status
+            .success()
+    );
+    assert!(!run(&["--eeprom-example", "gt"]).status.success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn gt_example_keeps_redundant_options_and_no_vin_shaped_strings() {
+    let sample = full_emulator::synthetic::GT_EEPROM;
+    assert_eq!(images::crc32(sample), 0x8b416193);
+    let options = &sample[0x180 * 2..0x1c8 * 2];
+    assert!(options.iter().any(|&byte| byte != 0));
+    for group in options.as_chunks::<6>().0 {
+        assert_eq!(&group[..2], &group[2..4]);
+        assert_eq!(&group[..2], &group[4..6]);
+    }
+    // Shape check only. The release script also pins the complete reviewed image.
+    for mask in [0, 0xff] {
+        let mut bytes = sample.map(|b| b ^ mask);
+        for _ in 0..2 {
+            for (start, stride) in [(0, 1), (0, 2), (1, 2)] {
+                let lane = bytes
+                    .iter()
+                    .copied()
+                    .skip(start)
+                    .step_by(stride)
+                    .collect::<Vec<_>>();
+                assert!(
+                    !lane
+                        .windows(17)
+                        .any(|part| part.iter().all(u8::is_ascii_alphanumeric))
+                );
+            }
+            for pair in bytes.as_chunks_mut::<2>().0 {
+                pair.swap(0, 1)
+            }
+        }
+    }
+}

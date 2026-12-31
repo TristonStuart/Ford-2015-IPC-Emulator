@@ -65,6 +65,10 @@ cargo run --release --locked --offline -- --application-only \
 
 Use a new filename for the output. To investigate primary loader behavior choose the separate reset route below. The downloadable pair does not supply a PBL.
 
+### Optional GT configuration
+
+For a VIN-free example choose **GT example** on the EEPROM row before reviewing the profile. The guest starts with 4.3 mi, GT menu choices and Purple lighting. At key-on, clear prompts with Return. To see the main menu, use the virtual engine start and Left if needed. To see Purple, select night lighting. **×** clears the example and **Choose…** replaces it with your own file. See the [sample guide and CLI command](../example_assets/2015_mustang_gt/README.md).
+
 ## Pick the experiment
 
 | Your goal | Boot path | What to supply |

@@ -1,6 +1,6 @@
 //! Construct a fresh unclocked bench. All file reads and simulated
 //! endpoint configuration precede the first processor instruction.
-use super::{Action, Channel, Environment, Options, Slot};
+use super::{Action, Channel, Environment, Options, Slot, Source};
 use crate::{inputs, load};
 use debugger::{AJ_SYMBOLS, Trace};
 use full_emulator::{Bench, Pacing, synthetic};
@@ -88,8 +88,22 @@ pub(super) fn prepare(opts: &Options) -> Result<Bench, String> {
     let mut images = ImageSet::default();
     let mut formats = [""; 6];
     for input in &opts.sources {
-        formats[input.slot.index()] =
-            load::insert(&mut images, input.slot, &input.path, input.as_built)?;
+        match input {
+            Source::File {
+                slot,
+                path,
+                as_built,
+            } => {
+                formats[slot.index()] = load::insert(&mut images, *slot, path, *as_built)?;
+            }
+            Source::GtExample => {
+                let slot = Slot::Eeprom(Encoding::Logical);
+                images
+                    .put(slot, synthetic::GT_EEPROM)
+                    .map_err(|e| e.to_string())?;
+                formats[slot.index()] = "GT-example";
+            }
+        }
     }
     if opts.synthetic() {
         if opts.action == Action::Run {

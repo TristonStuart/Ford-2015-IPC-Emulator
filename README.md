@@ -25,6 +25,10 @@ Choose **Application only**, select both ZIPs or VBFs in the indicated slots, th
 
 These are examples for the offline FR33 emulator. Ford controls access and file availability. [Ford download steps and troubleshooting](docs/first_run.md#get-firmware-from-ford) · [Compatibility and limits](docs/compatibility.md)
 
+### Optional Mustang GT EEPROM
+
+Choose **GT example** in the EEPROM row of Firmware Profile, or use `--eeprom-example gt` with your own firmware. The [synthetic logical chip](example_assets/2015_mustang_gt/README.md) starts at 4.3 mi, has Purple gauge and cabin lighting and contains no VIN. It preserves the tested GT option settings. Leave the row empty for the original erased-chip behavior.
+
 ## Build from source
 
 Install [stable Rust](https://rust-lang.org/tools/install/) and the platform linker. On macOS, install Xcode Command Line Tools if missing.
@@ -41,7 +45,7 @@ There are **no external Cargo dependencies**. The bundled test program draws col
 
 ## Run a cluster
 
-Supply your own local files. The Mac app and CLI both accept [raw images, VBF and Ford ZIP packages](docs/load_firmware.md). Check the selected slots with **Check inputs** or `--check-inputs` before starting. No firmware, vehicle data, saved captures or prebuilt binary is in Git. The bench never opens a physical vehicle interface.
+Supply your own local files. The Mac app and CLI both accept [raw images, VBF and Ford ZIP packages](docs/load_firmware.md). Check the selected slots with **Check inputs** or `--check-inputs` before starting. The only tracked chip image is the reviewed synthetic GT example. No Ford firmware, original vehicle dumps, private captures or prebuilt application is in Git. The bench never opens a physical vehicle interface.
 
 ```sh
 # A full reset. Strict register coverage is the default.

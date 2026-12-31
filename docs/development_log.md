@@ -1,5 +1,11 @@
 # Development log
 
+## 2026-12-31 · Optional GT EEPROM
+
+The [example](../example_assets/2015_mustang_gt/README.md) retains verified GT configuration while excluding private identity, original distance, history and unclassified storage. An emulated drive of randomized duration and firmware-controlled shutdown produced a fixed 4.3 mi starting point. The extra triplicated preference was needed to retain miles and expose MyColor after restart. The first synthetic custom mix differed from the reference. Selecting 1/5/5 through the firmware menu restored the ambient scenario.
+
+Both AJ/RH from reset and application-only AK/RJ in Unused slots mode showed 4.3 mi and two Purple choices on cold boot. The gauges, lighting and ambient scenarios passed 69 checks for each pair. Direct logical file and built-in runs matched in LCD output, CAN events and saved chip bytes. The loader, CLI and Mac controls use the normal logical polarity conversion. The synthetic chip is opt-in, with a pinned release digest. See [SAMPLE-01](restrictions.md#hardware-and-environmental-assumptions).
+
 ## 2026-12-30 · Mac installation and Ford calibration lookup
 
 Updated the unpublished 0.1.0-beta.1 candidate to Mac build 3. The [Mac walkthrough](first_run.md#install-the-mac-zip), README, release notes and packaged guide cover the ad-hoc signature, release digest, app-specific first-launch review and when to stop. The gate is outside the emulator. No signing policy, trust setting or security exception changed.

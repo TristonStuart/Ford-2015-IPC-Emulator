@@ -1,6 +1,11 @@
 //! Redistributable VLE program to test CPU -> MMIO -> display scanout.
 use images::{DATA_SIZE, ImageSet, PBL_SIZE, Slot};
 
+/// [MODEL SAMPLE-01] Optional, fixed GT bench input in logical polarity.
+/// The caller must select it. The machine only sees an ordinary chip image.
+pub const GT_EEPROM: &[u8; images::CHIP_SIZE] =
+    include_bytes!("../../example_assets/2015_mustang_gt/synthetic-gt-logical.bin");
+
 fn constant(program: &mut Vec<u32>, reg: u32, value: u32) {
     let split = |v: u32| ((v >> 11 & 31) << 16) | (v & 2047);
     program.push(0x7000e000 | (reg << 21) | split(value >> 16)); // e_lis

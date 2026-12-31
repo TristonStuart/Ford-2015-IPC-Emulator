@@ -79,7 +79,7 @@ struct FordFilesGuide: View {
             }.background(Color.graphite)
             if copyFailed { Text("Select the ID and press ⌘C to copy it.").foregroundColor(.amber) }
             heading("3   Load the pair in Firmware Profile")
-            Text("Choose Application only. Put each file in the row shown above. ZIPs can stay compressed. Leave Data flash and EEPROM empty for a first run.")
+            Text("Choose Application only. Put each file in the row shown above. Keep the ZIPs compressed. Leave Data flash empty. Optionally choose GT example for the EEPROM.")
                 .fixedSize(horizontal: false, vertical: true)
             Text("Select Unused slots (experimental), then Review inputs → Apply. Press the ignition button. If the start prompt appears, press Return for OK.")
                 .fixedSize(horizontal: false, vertical: true)

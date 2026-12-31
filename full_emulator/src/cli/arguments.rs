@@ -91,7 +91,7 @@ pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Option<O
                 .map_err(|_| format!("invalid value for {flag}"))
         };
         if let Some(slot) = input_slot(flag) {
-            sources.push(Source {
+            sources.push(Source::File {
                 slot,
                 path: value()?.into(),
                 as_built: flag == "--as-built",
@@ -100,6 +100,12 @@ pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Option<O
         }
         match flag {
             "--help" | "-h" => return Ok(None),
+            "--eeprom-example" => {
+                if value()? != "gt" {
+                    return Err("expected --eeprom-example gt".into());
+                }
+                sources.push(Source::GtExample);
+            }
             "--check-inputs" => choose(action, Action::Check)?,
             "--session" => choose(action, Action::Session)?,
             "--scenario" => choose(action, Action::Scenario(value()?.into()))?,

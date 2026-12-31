@@ -21,10 +21,13 @@ enum Action {
     Scenario(PathBuf),
 }
 
-struct Source {
-    slot: Slot,
-    path: PathBuf,
-    as_built: bool,
+enum Source {
+    File {
+        slot: Slot,
+        path: PathBuf,
+        as_built: bool,
+    },
+    GtExample,
 }
 
 #[derive(Default)]
