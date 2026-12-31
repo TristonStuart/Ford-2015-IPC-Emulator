@@ -1,109 +1,104 @@
-# Ford-2015-IPC-Emulator
+<h1 align="center">Ford 2015 Mustang IPC Emulator</h1>
 
-**v0.1.0-beta.1** · [Five-minute setup](docs/first_run.md) · [Firmware compatibility](docs/compatibility.md) · [Release notes](CHANGELOG.md) · [Reporting a problem](docs/reporting.md)
+<p align="center">
+  <a href="https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases/tag/v0.1.0-beta.1"><img alt="Release v0.1.0-beta.1" src="https://img.shields.io/badge/release-v0.1.0--beta.1-1769aa"></a>
+  <a href="https://github.com/TristonStuart/Ford-2015-IPC-Emulator/actions/workflows/rust.yml"><img alt="Rust bench build and tests" src="https://github.com/TristonStuart/Ford-2015-IPC-Emulator/actions/workflows/rust.yml/badge.svg?branch=main"></a>
+  <a href="docs/build_full_emulator.md"><img alt="Rust 1.88 or newer" src="https://img.shields.io/badge/Rust-1.88%2B-b45309"></a>
+  <a href="docs/desktop.md"><img alt="macOS 14 or newer on Apple Silicon" src="https://img.shields.io/badge/macOS-14%2B%20%C2%B7%20Apple%20Silicon-424a53"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-26734d"></a>
+</p>
 
-A Rust emulator for the 2015 Mustang FR33 cluster with a native Mac desktop and a portable command-line bench. Both run the same PowerPC VLE core, virtual peripherals and vehicle. The display comes from the firmware’s own display layers.
+<p align="center">
+  <a href="https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases/tag/v0.1.0-beta.1"><strong>Download for Mac</strong></a> ·
+  <a href="docs/build_full_emulator.md">Command line</a> ·
+  <a href="docs/first_run.md">First run</a> ·
+  <a href="docs/compatibility.md">Tested firmware</a> ·
+  <a href="docs/use_packages.md">Use the Rust crates</a>
+</p>
 
-## Mac download and first launch
+An open-source, accuracy-forward Ford IPC emulator designed off of real IPC firmware to aid in testing and development on Ford’s IPC modules.
 
-Use the **mac-arm64 ZIP** from [this project's Releases](https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases) on **Apple Silicon, macOS 14 or later**. It includes the app, worker and illustrated **Quick Start.html**. No Rust or Xcode installation is needed for that ZIP.
+![Mustang GT cluster running in the Mac app at 5,400 RPM and 58 mph with purple MyColor lighting and Gauge Detail on the LCD](https://github.com/user-attachments/assets/6743128c-41ab-466b-8831-64720b3ffba2)
 
-**This beta is ad-hoc signed and has no Apple notarization.** Before opening, verify the ZIP against the matching `SHA256SUMS` entry. Move the whole app to Applications. If macOS only reports that it cannot verify the developer or check for malware, and you trust the verified download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) in **System Settings → Privacy & Security → Open Anyway** for this app. Stop if the checksum differs or macOS reports damage or malware. See [step-by-step Mac installation](docs/first_run.md#install-the-mac-zip).
+*Mustang GT at 5,400 RPM and 58 mph. Ford’s AK/RJ firmware is running in **Application only** mode with the GT example EEPROM and simulated vehicle inputs.*
 
-Choose **LCD self-test → Apply**, then press the ignition button to see color bars. No vehicle files are needed.
+## About the project
 
-## Get the two Ford files
+The emulator runs your firmware on a model of the FR33’s processor and peripherals. You can boot from reset with your own primary bootloader or start the application directly. The [virtual vehicle](packages/vehicle) simulates CAN traffic from the PCM, BCM, ABS and other modules. You can also [replay a CAN recording](docs/recordings.md).
 
-Use **Ford firmware…** in the boot chooser or **Help → Ford Firmware…**. Open [Ford’s Calibration Files](https://www.motorcraftservice.com/Calibration) in your browser. Choose your region and language and sign in if asked. Look up the IDs separately without extensions.
+When you press **OK** on the virtual steering wheel, the [steering column module](packages/vehicle/src/sccm.rs) sends a CAN frame. The cluster firmware handles the button press and draws the menu. These three images came straight from the 480 × 272 LCD framebuffer.
 
-| Firmware Profile slot | Ford file ID | Example download |
-| --- | --- | --- |
-| Application (EXE) | `FR33-14C026-AK` | `FR33-14C026-AK.ZIP` |
-| Graphics (DATA) | `FR33-14C088-RJ` | `FR33-14C088-RJ.ZIP` |
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/b2c1c912-68f0-4ae9-80c7-de8a367135c8"><img src="https://github.com/user-attachments/assets/b2c1c912-68f0-4ae9-80c7-de8a367135c8" width="32%" alt="Main Menu with Gauge Mode, Trip/Fuel, Track Apps, Driver Assist and Settings"></a>
+  <a href="https://github.com/user-attachments/assets/1c95d756-ec45-4076-8721-b43427c18c05"><img src="https://github.com/user-attachments/assets/1c95d756-ec45-4076-8721-b43427c18c05" width="32%" alt="Oil Temp gauge in Gauge Mode"></a>
+  <a href="https://github.com/user-attachments/assets/a4d5b8ba-d229-438d-b536-fb43382980c1"><img src="https://github.com/user-attachments/assets/a4d5b8ba-d229-438d-b536-fb43382980c1" width="32%" alt="Track Apps accelerometer showing simulated lateral and longitudinal acceleration"></a>
+</p>
 
-Choose **Application only**, select both ZIPs or VBFs in the indicated slots, then explicitly choose **Unused slots → Review inputs → Apply**. Press the ignition button. Return acknowledges an OK prompt. The tested pair reached the main menu without a PBL, EEPROM or data flash dump. **Strict** remains the default. Unused slots is an experimental register assumption.
+The **standalone emulator** runs from the [command line](docs/build_full_emulator.md) on Windows, Linux and macOS. The [desktop interface](docs/desktop.md) shown above is currently available for macOS. It draws the GT or GT350 dials and moves the needles using the emulated motor outputs.
 
-These are examples for the offline FR33 emulator. Ford controls access and file availability. [Ford download steps and troubleshooting](docs/first_run.md#get-firmware-from-ford) · [Compatibility and limits](docs/compatibility.md)
+Both interfaces use the same [Rust libraries](docs/use_packages.md). You can embed the whole cluster in a test rig, build your own interface or use individual components like the [CAN bus](packages/can) and [virtual OBDX FT adapter](docs/adapter.md).
 
-### Optional Mustang GT EEPROM
+<details>
+<summary>See the vehicle controls and live cluster display</summary>
 
-Choose **GT example** in the EEPROM row of Firmware Profile, or use `--eeprom-example gt` with your own firmware. The [synthetic logical chip](example_assets/2015_mustang_gt/README.md) starts at 4.3 mi, has Purple gauge and cabin lighting and contains no VIN. It preserves the tested GT option settings. Leave the row empty for the original erased-chip behavior.
+![Signals tab with the virtual PCM set to 98 degrees Celsius and the cluster reporting 208 degrees Fahrenheit](https://github.com/user-attachments/assets/507efc1a-4193-4a1f-a604-96451eb0d0f6)
 
-## Build from source
+</details>
 
-Install [stable Rust](https://rust-lang.org/tools/install/) and the platform linker. On macOS, install Xcode Command Line Tools if missing.
+## macOS desktop setup
 
-**Mac desktop** · Run `./build-mac.command` from the source directory. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [power and wake](docs/power.md) for a complete ignition cycle.
+On an Apple Silicon Mac with macOS 14 or later, download the **mac-arm64 ZIP** from [Releases](https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases/tag/v0.1.0-beta.1). You won’t need Rust or Xcode. This beta is ad-hoc signed and **isn’t notarized by Apple**. [Verify the download before opening it](docs/first_run.md#install-the-mac-zip).
 
-**Portable bench** · Run from the workspace root
+**No firmware yet?** Choose **LCD self-test → Apply** and press the ignition button. The included test program should draw color bars.
+
+### Run the cluster shown above
+
+Download the firmware separately from [Ford’s Calibration Files site](https://www.motorcraftservice.com/Calibration). Search for each ID without the file extension. You can copy both from **Help → Ford Firmware** in the app. Ford may ask you to sign in.
+
+| Profile slot | Ford file ID |
+| --- | --- |
+| Application (EXE) | `FR33-14C026-AK` |
+| Graphics (DATA) | `FR33-14C088-RJ` |
+
+1. Open **File → Firmware Profile** (⌘O) and select **Application only**. Load the ZIPs or VBFs in the slots above. Leave **Data flash** empty.
+2. In the EEPROM row, select **GT example**. This [synthetic EEPROM](example_assets/2015_mustang_gt/README.md) has no VIN. Choose **Unused slots** (experimental), then **Review inputs → Apply**.
+3. Press the ignition button once for power and again to start the virtual engine. Press Return to dismiss prompts and use the arrow keys to navigate. For purple lighting, choose **MyColor → Night**.
+
+[Setup walkthrough](docs/first_run.md#get-firmware-from-ford) · [Raw images and FORScan backups](docs/load_firmware.md) · [Keyboard controls](docs/desktop.md#controls)
+
+## For developers
+
+You’ll need [Rust 1.88 or newer](https://rust-lang.org/tools/install/) and a platform linker. There are no third-party Cargo dependencies. You can run all three commands from the repository root without any Ford files.
 
 ```sh
 cargo run --release
+cargo run --release --example embedded_session
+cargo test --workspace --locked --offline
 ```
 
-There are **no external Cargo dependencies**. The bundled test program draws color bars through the emulated display controller. Expect `PASS synthetic CPU and LCD`. Run the [13-check scenario](docs/scenarios.md) with `cargo run --release -- --scenario example_assets/scenarios/lcd.ipc`. To see the result, run `cargo run --release -- --frame self-test.bmp` and open the BMP. The output path must be new.
+Look for `PASS synthetic CPU and LCD` after the first command. To build the Mac app, install Xcode Command Line Tools and run `./build-mac.command`.
 
-## Run a cluster
+If you’re writing a front end, start with [embedded_session.rs](full_emulator/examples/embedded_session.rs). It runs to the first LCD scan, saves a checkpoint, restores it and steps one instruction. The [debugger](docs/debugger.md) supports breakpoints, single-stepping and register inspection.
 
-Supply your own local files. The Mac app and CLI both accept [raw images, VBF and Ford ZIP packages](docs/load_firmware.md). Check the selected slots with **Check inputs** or `--check-inputs` before starting. The only tracked chip image is the reviewed synthetic GT example. No Ford firmware, original vehicle dumps, private captures or prebuilt application is in Git. The bench never opens a physical vehicle interface.
-
-```sh
-# A full reset. Strict register coverage is the default.
-cargo run --release -- --pbl pbl.bin --exe EXE.bin --data DATA.bin --trace-aj --trace-clocks
-
-# Run the same reset in the explicit unused-slot experiment with a logical EEPROM.
-cargo run --release -- --assume-unused-writes --pbl pbl.bin --exe EXE.bin --data DATA.bin --eeprom-logical eeprom.bin --until-screen --frame menu.bmp --mmio-report registers.csv --pwm-report pwm.csv
-
-# No PBL. Check the distribution files, then try the application-only entry.
-cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-built IPC.abt --check-inputs
-cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-built IPC.abt --assume-unused-writes --until-screen --frame application.bmp
-```
-
-**Current boot coverage.** The original PBL reaches AJ application main in strict mode. A store to `0xC3FA0020` then triggers checkstop and the reset controller restarts the original PBL. The [selected channel map disagrees with the firmware's initialization writes](docs/emios.md#why-strict-mode-restarts). This reset loop is a model prediction awaiting physical confirmation.
-
-**Distribution images.** In a [boot comparison](docs/boot_cases.md), the AK/RJ VBF pair reached the menu in application-only mode. With the supplied PBL, 120 modeled seconds passed without an instruction fetch from application flash. The PBL remained responsive to Tester Present. Use `--trace-regions` to distinguish these cases with your files.
-
-**First screen.** The AJ/RH menu renders with `--assume-unused-writes`. This experimental profile records 217 writes to absent peripheral slots and leaves unrelated coverage checks enabled. Broader `--compat` handling remains available. See [the three bus models](docs/board_profiles.md). The [validation notes](docs/validate_accuracy.md) explain what was checked and how to repeat it.
-
-- Open **Processor → Devices** to [pin and compare peripheral registers](docs/debugger.md#device-registers) across a step, reset or checkpoint. Save all six groups to CSV or use `devices on` in a scenario.
-- Use **Processor → Events** on the Mac or `--event-report events.csv` to keep the [latest clock, reset, bus and LCD transitions](docs/debugger.md#event-history).
-- Use `--mmio-report` to distinguish unknown register accesses from modeled transfer errors. `--pwm-report` exports active and pending duty and period values, edge counts and pin assignments. See [reading a run](docs/emios.md#reading-a-run).
-- `--trace-clocks` records changes at instruction boundaries. `--crystal-hz 0` removes the external source for a fault experiment. The defaults of 4 MHz and 200 µs PLL acquisition are assumptions. Override them with `--crystal-hz` and `--pll-lock-us`.
-- Without `--until-screen`, the host runs to the instruction budget, including when the LCD stays black. Use `--steps 16000000` to set that budget explicitly.
-- Add `--idle-ms 500 --keys right,down,down` after `--until-screen` to visit Gauge Detail on the tested configuration. The guest determines where each switch leads.
-- Compare `--timing fixed`, `--timing core` and `--timing board` with a common `--run-ms 4000` budget. The [timing results](docs/timing.md) include the clock assumptions and measured differences.
-- Use `--no-decode-cache` to compare against fresh decoding of every instruction. The [performance checks](docs/performance.md) compare complete output traces.
-- Use `--speed 1` for real-time pacing or `--speed 2` for double speed. The default is unrestricted. Clock and device timing are provisional.
-- Run `cargo run --release -- --help` for all host options. Use `--version` to identify a build and `--boot-status` to observe application execution and LCD status.
-
-## Navigate
-
-| Goal | Start here |
+| Task | Start here |
 | --- | --- |
-| Choose a firmware combination | [First run](docs/first_run.md) · [Tested combinations](docs/compatibility.md) |
-| Explain a blank display or file error | [Boot diagnostics and reports](docs/reporting.md) |
-| Rehearse a release locally | [Package and verify](docs/releasing.md) |
-| Operate the Mac app | [Desktop controls](docs/desktop.md) |
-| Build a custom GUI or automate experiments | [Session protocol](docs/session.md) |
-| Build or check a change | [Build guide](docs/build_full_emulator.md) |
-| Understand the CPU, board and timeline | [Architecture](docs/architecture.md) |
-| Understand firmware inputs and polarity | [Load firmware](docs/load_firmware.md) · [EEPROM copies and timing](docs/eeprom.md) · [Code banks](docs/code_flash.md) · [Internal data flash](docs/data_flash.md) |
-| Attach a virtual serial client | [OBDX FT emulation](docs/adapter.md) · [Pins 3/11 and CAN1](docs/adapter.md#connector-routing) |
-| Inspect running and paused devices | [Peripheral clocks](docs/clocks.md) · [CPU and board timing](docs/timing.md) |
-| Run a named test with assertions and captures | [Plain-text scenarios](docs/scenarios.md) · [In-process Rust client](full_emulator/examples/embedded_session.rs) |
-| Inspect both virtual CAN buses | [CAN traffic and timing](docs/can.md) · [Recorded input](docs/recordings.md) |
-| Run firmware acceleration and brake tests | [Signals → Drive](docs/driving.md) · [Reusable vehicle ramps](packages/vehicle/src/drive.rs) |
-| Trace memory transfers and I²C | [DMA and I²C](docs/dma.md) |
-| Check instruction and exception coverage | [Processor package](docs/processor.md) |
-| Pause on a reset, interrupt or instruction | [Processor debugger](docs/debugger.md) |
-| Trace display timing and layer selection | [Color LCD and scanout](docs/display.md) |
-| Adjust temperatures, manifold pressure, supply and fuel senders | [Sensors and warning inputs](docs/sensors.md) |
-| Change gauge and cabin lights, check the two drivers and follow the CAN request | [Gauge lighting and MyColor](docs/lighting.md) · [Day and night](docs/lighting.md#day-and-night) |
-| Inspect PWM outputs and the digital sound line | [eMIOS and sound](docs/emios.md) |
-| Reuse just one part | [Packages and API](docs/use_packages.md) |
-| Judge a result | [Hardware status](docs/hardware_coverage.md) · [Restrictions and assumptions](docs/restrictions.md) |
-| Compare two local workers | [Repeatable drive and reply comparison](docs/performance.md#repeat-a-drive-or-compare-builds) |
-| Reproduce checks and timings | [Validation](docs/validate_accuracy.md) · [Performance](docs/performance.md) |
-| Continue development | [Development log](docs/development_log.md) · [Agent guide](AGENTS.md) |
+| Embed the emulator | [Machine](packages/ipc_core/src/machine.rs) · [Bench](full_emulator/src/bench.rs) · [Session](full_emulator/src/session/mod.rs) |
+| Drive it from another language | [Session protocol](docs/session.md) · [Example client](full_emulator/examples/session_drive.rs) |
+| Add a module or adapter | [Vehicle](packages/vehicle) · [CAN](packages/can) · [OBDX FT](packages/obdx_ft) |
+| Model another cluster | [Processor](packages/e200) · [Peripherals](packages/mpc5606s) · [FR33 board](packages/ipc_core/src/fr33) |
+| Change the visuals | [LCD renderer](packages/display) · [Mac interface](full_emulator/macos) |
+| Investigate a failure | [Scenarios](docs/scenarios.md) · [Debugger](docs/debugger.md) · [Bug reports](docs/reporting.md) |
 
-Independent research software. The [MIT license](LICENSE) covers original project source. Firmware and vehicle files are separate inputs.
+## Accuracy and known limits
+
+I’ve only tested the FR33. Other clusters from the same generation may need changes to the board model.
+
+If you’re investigating a boot failure, use **PBL reset** with your primary bootloader. **Application only** skips it. That’s how I got the screens above. In a [separate test with the reference bootloader](docs/boot_cases.md), the same AK/RJ application still hadn’t started after 120 seconds of emulated time.
+
+**What does “Slots 217” mean in the screenshot?** During startup the firmware wrote to 217 distinct addresses missing from the emulator’s register map. The experimental **Unused slots** model acknowledged those writes and discarded the values. In [reference tests](docs/compatibility.md), the default **Strict** model predicted a reset on a write to `0xC3FA0020`. [How the real chip handles these writes](docs/board_profiles.md) is still an open question.
+
+Open **View → Boot Diagnostics** (⌘I) to check whether application code ran and whether the LCD produced a frame. Known limitations and estimates are [documented by subsystem](docs/restrictions.md) and marked in the source.
+
+[Architecture](docs/architecture.md) · [Hardware coverage](docs/hardware_coverage.md) · [Validation](docs/validate_accuracy.md) · [Development log](docs/development_log.md) · [Release notes](CHANGELOG.md) · [Agent guide](AGENTS.md)
+
+Independent project. The [MIT license](LICENSE) covers the original project code.
