@@ -24,7 +24,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
-        window.title = "Ford 2015 IPC Emulator"
+        window.title = Release.title
         window.titlebarAppearsTransparent = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.backgroundColor = NSColor(calibratedWhite: 0.115, alpha: 1)
@@ -89,9 +89,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             i.target = self
         }
         let app = group("IPC")
-        app.addItem(
-            withTitle: "About Ford 2015 IPC Emulator",
-            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        add(app, "About Ford 2015 IPC Emulator", "", #selector(about))
         app.addItem(.separator())
         app.addItem(
             withTitle: "Hide Ford 2015 IPC Emulator", action: #selector(NSApplication.hide(_:)),
@@ -130,6 +128,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(view, "Signals", "3", #selector(signals))
         view.addItem(.separator())
         add(view, "Hardware Monitor…", "d", #selector(inspector))
+        add(view, "Boot Diagnostics…", "i", #selector(diagnostics))
         add(view, "Processor…", "b", #selector(processor))
         view.addItem(
             withTitle: "Toggle Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
@@ -141,6 +140,13 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windows
         NSApp.mainMenu = bar
+    }
+    @objc func diagnostics() {
+        guard window.attachedSheet == nil else { return }
+        model.diagnostics = model.diagnosticSnapshot()
+    }
+    @objc func about() {
+        NSApp.orderFrontStandardAboutPanel(options: [.applicationVersion: Release.version])
     }
     @objc func profile() { if !model.monitor && !model.processorPanel { model.selection = true } }
     @objc func power() { if !model.selection { model.power() } }

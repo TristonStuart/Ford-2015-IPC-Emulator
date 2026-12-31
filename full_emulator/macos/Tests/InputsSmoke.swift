@@ -22,7 +22,7 @@ func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        let view = NSHostingView(rootView: InputCheckView(check: input))
+        let view = NSHostingView(rootView: InputCheckView(check: input, selection: p, confirm: {}))
         window.contentView = view
         window.setContentSize(view.fittingSize)
         try await Task.sleep(nanoseconds: 125_000_000)
@@ -61,10 +61,21 @@ func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
         let second = try Session(profile: zip, executable: app)
         defer { second.close() }
         let result = try second.exchange(["run 4000"])
-        guard result.image != nil, result.error == nil, result["resets"] == 0 else {
+        guard result.image != nil, result.error == nil, result["resets"] == 0, result["appExecuted"] == 1, Diagnostics.phase(zip, result) == .scan else {
             throw LinkError.issue("Could not boot the selected application-only ZIP pair")
         }
         print("PASS ZIP pair, As-Built and independent application-only scanout")
+        var paired = zip
+        paired.boot = .reset
+        paired.pbl = selection.pbl
+        let noEntry = try Session(profile: paired, executable: app)
+        defer { noEntry.close() }
+        let waiting = try noEntry.exchange(["run 5050"])
+        guard waiting.error == nil, waiting["appExecuted"] == 0,
+              Diagnostics.phase(paired, waiting) == .loader else {
+            throw LinkError.issue("Expected no application entry with this PBL and ZIP pair")
+        }
+        print("PASS PBL path with no application entry and no automatic fallback")
     }
     let after = try session.exchange(["run 0"])
     guard before["ops"] == after["ops"], before["tick"] == after["tick"] else {

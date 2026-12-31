@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · First developer beta candidate
+
+The [first-run guide](first_run.md) and [matrix](compatibility.md) separate file import, application entry and display output. The Mac checks a draft before replacing a live session. Strict remains the default. The [boot observer](restrictions.md#host-and-input-rules) tracks retirement since reset and the current populated display without guessing from filenames. A copied [diagnostic report](reporting.md) uses selected fields only. The [FT notes](adapter.md#high-rate-capture) document the unresolved physical delivery timing.
+
+The [local release rehearsal](releasing.md) prepares source and Mac archives with a common version. The 449 workspace tests passed with Rust 1.88 and stable on Apple Silicon. The Linux ARM64 guest also passed all 449. A Windows release worker passed the LCD scenario under Wine. Native Windows CI remains unverified. The Mac harness covered invalid input, report privacy, PBL-only behavior, Strict reset, application-only ZIP loading, lighting, controls, PTY, standby and wake. Replay matched all 4,310 events in one candidate run. All 16 scenarios passed 360 checks on their reference inputs, with a repeat of the distribution case using both VBF and ZIP.
+
+The primary open questions are still the absent-register response and physical timing. Tests validate observed software behavior under stated assumptions. A separate clean Mac download test, Developer ID signing and notarization are pending for public binary distribution.
+
 ## 2026-12-30 · Virtual FT receive framing and flow control
 
 On CAN1 the IPC sent a 27-byte identification response with `10 1B` in its first frame. The old adapter returned a 31-byte DVI body containing only the ID and the payload. The physical FT returned a 33-byte body. Across 126 saved FT traces, 43,641 single-frame records kept all eight CAN data bytes. All 1,443 assembled records retained the first two PCI bytes, including 288 long `09` records. These are observations from saved traces. No physical device was connected during this check.

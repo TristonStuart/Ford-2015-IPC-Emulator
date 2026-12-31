@@ -98,6 +98,8 @@ impl Adapter {
             self.wiring.pins_6_14
         }
     }
+    /// [UNIMPLEMENTED FT-09] Drain formatted bytes as a batch. No
+    /// physical USB scheduling or device-side receive capacity is modeled.
     pub fn drain_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.output)
     }

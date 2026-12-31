@@ -2,11 +2,13 @@
 
 ## Run it
 
+Start with [the first-run walkthrough](first_run.md) and [the compatibility matrix](compatibility.md).
+
 Install stable Rust and Apple's Command Line Tools. On an Apple Silicon Mac with macOS 14 or newer, double-click [build-mac.command](../build-mac.command) or run `./build-mac.command` from the repository. Use `./build-mac.command --build-only` to build without launching. The app in `target/release/Ford 2015 IPC Emulator.app` contains its own Rust worker. Moving the entire app is sufficient.
 
-On first launch, choose **LCD self-test** for a quick check, or configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
+On first launch, choose **LCD self-test** for a quick check, **Application only** for a direct start or **PBL reset** to use your primary loader. The Guide button reopens this selection. Configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
 
-The primary loader, application and graphics pickers accept BIN, VBF or ZIP. Select **Check inputs** to see normalized lengths and CRC32 values before closing an active session. This opens a separate worker and leaves the current machine intact. Read [input checks and ZIP selection](load_firmware.md#check-a-set-before-boot) for role and size rules.
+The primary loader, application and graphics pickers accept BIN, VBF or ZIP. Select **Check inputs** to see normalized lengths and CRC32 values before closing an active session. This opens a separate worker and leaves the current machine intact. **Review inputs…** similarly checks the selection before offering **Apply**. On a failed check, use **Back** to correct the files. Apply ends a running session, including its checkpoint, and starts with ignition off. Read [input checks and ZIP selection](load_firmware.md#check-a-set-before-boot) for role and size rules.
 
 - **PBL reset** starts at the supplied reset vector. The application, graphics, data flash and EEPROM are optional. Leave out the application to test a PBL by itself.
 - **Application only** uses the supplied EXE and leaves the PBL region erased. Choosing this mode excludes the PBL field from the launch arguments.
@@ -22,10 +24,13 @@ For [firmware-controlled lighting](lighting.md), press **MyColor** beside the di
 
 On Mac, firmware profiles with neither I²C choice field now start with the LED pair. For the earlier open-bus behavior, select **Firmware Profile → Timing and buses → I²C1 → Open**. The [device selection](lighting.md#select-the-experiment) changes guest-visible bus acknowledgements and timing. A saved explicit Open or Test pair still applies.
 
+Open **View → Boot Diagnostics** for a fixed snapshot of the selected model and current observation. Later activity does not change a copied report. See [reporting](reporting.md) for the fields and privacy boundaries.
+
 ## Controls
 
 | Action | Shortcut |
 | --- | --- |
+| Boot Diagnostics | ⌘I |
 | Firmware profile | ⌘O |
 | Cluster, Display, Signals | ⌘1, ⌘2, ⌘3 |
 | Ignition button | ⌘Return |

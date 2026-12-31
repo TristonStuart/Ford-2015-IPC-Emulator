@@ -20,3 +20,42 @@ pub fn index(pc: u32) -> usize {
 pub fn label(pc: u32) -> &'static str {
     NAMES[index(pc)]
 }
+
+/// [OBSERVER BOOT-01] Evidence is scoped to this reset epoch. It does
+/// not depend on a filename, a known entry point or a specific firmware.
+#[derive(Clone, Default)]
+pub(crate) struct BootWatch {
+    entered: Option<u64>,
+}
+
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct BootStatus {
+    pub application_executed: bool,
+    pub since_reset: u64,
+    pub populated: bool,
+}
+
+impl BootWatch {
+    pub fn seen(&self, resets: u64) -> bool {
+        self.entered == Some(resets)
+    }
+    pub fn enter(&mut self, resets: u64) {
+        self.entered = Some(resets)
+    }
+    pub fn clear(&mut self) {
+        self.entered = None;
+    }
+    pub fn status(&self, bench: &crate::Bench) -> BootStatus {
+        let m = &bench.machine;
+        BootStatus {
+            application_executed: self.seen(m.resets()),
+            since_reset: m
+                .cycles()
+                .saturating_sub(m.last_reset().map_or(0, |(tick, _)| tick)),
+            populated: bench
+                .display
+                .as_ref()
+                .is_some_and(display::Framebuffer::populated),
+        }
+    }
+}

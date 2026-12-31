@@ -31,7 +31,16 @@ fi
 bundle="$root/target/release/$name.app"
 dest="$bundle/Contents"
 mkdir -p "$dest/MacOS" "$dest/Resources"
-cp "$src/Info.plist" "$dest/Info.plist"
+if [[ -e "$dest/Resources/LocalProfile.json" ]]; then
+    echo "Found a private profile in the build destination. Use a fresh build folder." >&2
+    exit 1
+fi
+cp "$root/LICENSE" "$dest/Resources/LICENSE"
+# Cargo is the single source for the product version. Apple requires a numeric short version.
+release=$("$root/target/release/full_emulator" --version)
+release=${release##* }
+sed -e "s/__VERSION__/${release%%-*}/g" -e "s/__RELEASE__/$release/g" "$src/Info.plist" >"$dest/Info.plist"
+plutil -lint "$dest/Info.plist" >/dev/null
 cp "$root/target/release/full_emulator" "$dest/MacOS/full_emulator"
 xcrun swiftc "${swift_args[@]}" "${sources[@]}" -o "$dest/MacOS/FordIPC"
 if [[ "$name" != "Window Test" ]]; then

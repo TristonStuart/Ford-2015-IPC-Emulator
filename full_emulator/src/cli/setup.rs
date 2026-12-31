@@ -127,6 +127,9 @@ pub(super) fn prepare(opts: &Options) -> Result<Bench, String> {
         inputs::report(&images, &bench, &formats, hw.boot(), !opts.synthetic());
         return Ok(bench);
     }
+    if run.boot_status {
+        bench.observe_boot();
+    }
     if run.regions {
         bench.regions = Some(Default::default())
     }

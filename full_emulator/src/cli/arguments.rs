@@ -201,6 +201,7 @@ pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Option<O
             }
             "--trace-clocks" => run.trace_clocks = true,
             "--trace-aj" => run.trace_aj = true,
+            "--boot-status" => run.boot_status = true,
             "--trace-regions" => run.regions = true,
             "--until-screen" => run.until_screen = true,
             "--steps" => run.steps = Some(number()?.parse().map_err(|_| "invalid step count")?),

@@ -70,6 +70,15 @@ pub(super) fn run(mut bench: Bench, opts: &Options) -> Result<(), String> {
     let wall = start.elapsed().as_secs_f64();
     let modeled = bench.machine.cycles() as f64 / REFERENCE_HZ as f64;
     output::report(&bench);
+    if let Some(boot) = bench.boot_status() {
+        println!(
+            "Boot   since reset {} ticks   application code retired={}   populated LCD={}   standby={}",
+            boot.since_reset,
+            boot.application_executed,
+            boot.populated,
+            bench.machine.in_standby()
+        );
+    }
     if opts.run.target.is_some() || opts.run.history > 0 {
         output::debug(&bench)
     }

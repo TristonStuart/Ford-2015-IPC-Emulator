@@ -6,8 +6,9 @@
     <key>CFBundleDisplayName</key><string>Ford 2015 IPC Emulator</string>
     <key>CFBundleExecutable</key><string>FordIPC</string>
     <key>CFBundleIdentifier</key><string>com.tristonstuart.Ford2015IPCEmulator</string>
-    <key>CFBundleVersion</key><string>1</string>
-    <key>CFBundleShortVersionString</key><string>0.1</string>
+    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+    <key>IPCRelease</key><string>__RELEASE__</string>
     <key>CFBundleIconFile</key><string>Instrument</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>

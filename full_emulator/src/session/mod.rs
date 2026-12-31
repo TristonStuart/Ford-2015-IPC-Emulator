@@ -22,7 +22,7 @@ enum Snapshot {
 struct Runtime {
     bench: Bench,
     wheel: controls::Wheel,
-    failure: Option<String>,
+    failure: Option<ipc_core::ExecutionError>,
 }
 impl Runtime {
     fn advance(&mut self, ms: u32) {
@@ -38,7 +38,7 @@ impl Runtime {
                 Ok(crate::Progress::Stopped) => break,
                 Ok(_) => {}
                 Err(e) => {
-                    self.failure = Some(crate::execution_issue(e));
+                    self.failure = Some(e);
                     break;
                 }
             }

@@ -218,6 +218,30 @@ impl Runtime {
             board.data_flash_reads(),
             board.graphics_reads()
         )?;
+        if let Some(boot) = self.bench.boot_status() {
+            write!(
+                header,
+                " bootTicks={} appExecuted={} lcdPopulated={} workerVersion={}",
+                boot.since_reset,
+                u8::from(boot.application_executed),
+                u8::from(boot.populated),
+                env!("CARGO_PKG_VERSION")
+            )?;
+            if let Some(error) = self.failure {
+                use ipc_core::ExecutionError::*;
+                match error {
+                    Bus(fault) | Checkstop(fault) => write!(
+                        header,
+                        " faultKind={:?} faultAddress={}",
+                        fault.kind, fault.address
+                    )?,
+                    UnknownInstruction { .. } => write!(header, " faultKind=Instruction")?,
+                    MissingIdentity(_) => write!(header, " faultKind=Identity")?,
+                    UnsupportedRegister(_) => write!(header, " faultKind=Register")?,
+                    UndefinedDivision => write!(header, " faultKind=Division")?,
+                }
+            }
+        }
         if let Some(regions) = &self.bench.regions {
             for (i, row) in regions.rows().iter().enumerate() {
                 write!(
@@ -535,8 +559,8 @@ impl Runtime {
                 writeln!(header)?;
             }
         }
-        if let Some(message) = &self.failure {
-            writeln!(header, "!{message}")?;
+        if let Some(error) = self.failure {
+            writeln!(header, "!{}", crate::execution_issue(error))?;
         }
         let traffic = std::mem::take(self.bench.traffic.as_mut().expect("session traffic"));
         for e in &traffic {

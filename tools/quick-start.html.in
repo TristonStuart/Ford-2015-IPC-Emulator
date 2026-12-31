@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ford 2015 IPC Emulator · Quick start</title>
+<style>
+:root{color-scheme:dark;font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;background:#14171b;color:#e9ebee}
+body{max-width:880px;margin:0 auto;padding:32px clamp(16px,5vw,48px) 48px}
+header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:14px;border-bottom:1px solid #454950;color:#77c3ff;font:13px ui-monospace,monospace}
+h1,h2{line-height:1.2;letter-spacing:-.025em}h1{margin:32px 0 14px;font-size:clamp(25px,4vw,36px)}
+h2{border-top:1px solid #454950;padding-top:20px;margin-top:30px;font-size:22px}
+p,ol,dd{color:#ced3da}li+li{margin-top:8px}strong,dt{color:#fff;font-weight:600}dt{margin-top:14px}
+dd{margin:4px 0 10px}img{display:block;height:auto;width:100%}figure{margin:18px 0}
+figcaption,footer{color:#aeb7bf;font-size:14px;margin-top:8px}a{color:#77c3ff}
+section{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}aside{border-left:3px solid #f2b34a;padding-left:15px}
+@media(max-width:620px){section{display:block}}
+</style>
+<header><span>FORD 2015 IPC EMULATOR &nbsp; / &nbsp; FR33</span><span>__RELEASE__ &nbsp; · &nbsp; APPLE SILICON</span></header>
+<h1>First run on Mac</h1>
+<p>This developer beta runs offline on Apple Silicon with macOS 14 or later. The app contains its own emulator. Firmware and personal vehicle data are separate inputs.</p>
+<section><div>
+<ol><li>Move the complete <strong>Ford 2015 IPC Emulator.app</strong> to Applications and open it.</li>
+<li>Choose <strong>LCD self-test</strong>, then <strong>Apply</strong>. Press the ignition button at the bottom right.</li>
+<li>Check for color bars on the center display. Use <strong>⌘2</strong> for the LCD and <strong>⌘1</strong> to return.</li></ol>
+<p>A remembered profile can skip the guide. Open <strong>File → Firmware Profile → Guide</strong> to see it again.</p>
+</div><figure><img src="Screenshots/guide.png" alt="Boot path chooser with LCD self-test, Application only and PBL reset."></figure></section>
+<figure><img src="Screenshots/power.png" alt="GT gauge cluster with synthetic LCD color bars in the center."><figcaption>The built-in VLE program draws the color bars. No vehicle files were used for these screenshots.</figcaption></figure>
+<h2>Try local firmware</h2>
+<p>Open <strong>File → Firmware Profile</strong> (⌘O). Use files you are authorized to use. Inputs remain read-only.</p>
+<dl><dt>Application only</dt><dd>Select EXE and graphics DATA in BIN, VBF or supported ZIP format. This route leaves out the primary loader. Our AK/RJ reference files reached a menu with the experimental <strong>Unused slots</strong> model.</dd>
+<dt>PBL reset</dt><dd>Supply a primary loader to run it from reset. Add EXE and graphics if available. With the tested AJ/RH set, Strict reset repeatedly and Unused slots reached a menu. The reference PBL with the AK/RJ distribution pair did not start the application during the test.</dd>
+<dt>EEPROM and data flash</dt><dd>Match the EEPROM polarity to your dump. FORScan As-Built supplies six configuration blocks only. A separate raw internal data flash image is optional.</dd></dl>
+<aside><strong>Strict is the default.</strong> Unused slots acknowledges certain writes without storing them. We recorded 217 assumed writes with the reference images. A visible menu cannot verify real-world boot failure or recovery behavior.</aside>
+<p>Choose <strong>Review inputs</strong>, check the file roles and model, then <strong>Apply</strong>. Press the ignition button. The three stages are power on, engine running and key off. Use arrow keys and Return on the cluster or display page. <strong>⌘3</strong> opens Signals.</p>
+<h2>If the LCD stays blank</h2>
+<section><div><p>Open <strong>View → Boot Diagnostics</strong> (⌘I). A profile can load correctly while the PBL is still running. A reset restarts the guest. A model stop leaves a state you can inspect.</p>
+<p>Use <strong>Copy diagnostic report</strong> and review the text before sharing. Add the steps and expected result. Keep profiles, firmware, screenshots with vehicle information and raw captures private.</p>
+<p>Use <strong>Session → End Session</strong> to remove power. Virtual writes disappear unless you save a separate copy first.</p></div>
+<figure><img src="Screenshots/diagnostics.png" alt="The Boot Diagnostics window previews the report before copying."></figure></section>
+<footer>Independent research software · <a href="LICENSE">MIT license</a> · <a href="CHANGELOG.md">Release notes</a></footer>
+</html>

@@ -97,7 +97,7 @@ struct Profile: Codable, Equatable {
     }
     // [OBSERVER EVT-01] Bounded transitions only. Instruction history
     // is a separate, opt-in observer.
-    var arguments: [String] { ["--session", "--events", "64"] + setupArguments }
+    var arguments: [String] { ["--session", "--events", "64", "--boot-status"] + setupArguments }
     var setupArguments: [String] {
         var result = [String]()
         guard boot != .pattern else { return result }
@@ -129,6 +129,10 @@ struct Profile: Codable, Equatable {
         ]
     }
     static func initial() -> Profile {
+        #if BENCH_TEST
+        // The packaging harness must never load the desktop user's profile.
+        return Profile()
+        #else
         if let bytes = UserDefaults.standard.data(forKey: "lastProfile"),
             let last = try? JSONDecoder().decode(Profile.self, from: bytes)
         {
@@ -143,6 +147,7 @@ struct Profile: Codable, Equatable {
             return local
         }
         return Profile()
+        #endif
     }
 }
 

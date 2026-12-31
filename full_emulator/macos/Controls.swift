@@ -8,6 +8,8 @@ struct ProfileEditor: View {
     @StateObject private var check = InputCheck()
     @State private var checking = false
     @State var advanced = false
+    @State var guide = false
+    @State private var applying = false
     func file(_ title: String, _ key: WritableKeyPath<Profile, String>, _ hint: String) -> some View {
         let path = selection[keyPath: key]
         return HStack(spacing: 11) {
@@ -62,6 +64,7 @@ struct ProfileEditor: View {
             do {
                 selection = try JSONDecoder().decode(Profile.self, from: Data(contentsOf: url))
                 advanced = selection.timingIssue != nil
+                guide = false
                 message = ""
             } catch { message = "Could not read this profile." }
         }
@@ -79,16 +82,37 @@ struct ProfileEditor: View {
                 "Delivers modeled bus errors to the CPU and stops at unknown registers. Some FR33 images encounter a repeating checkstop reset."
         }
     }
+    private func checkFiles(apply: Bool) {
+        guard let app = Bundle.main.executableURL else { return }
+        applying = apply
+        check.run(selection, executable: app.deletingLastPathComponent().appendingPathComponent("full_emulator"))
+        checking = true
+    }
     var body: some View {
+        Group {
+            if guide {
+                StartGuide(pick: { path in
+                    selection.boot = path
+                    advanced = false
+                    guide = false
+                }, message: message, open: open, cancel: { model.selection = false })
+            } else {
+                editor
+            }
+        }.sheet(isPresented: $checking) {
+            InputCheckView(check: check, selection: selection, confirm: applying ? {
+                checking = false
+                model.load(selection)
+            } : nil)
+        }
+    }
+    private var editor: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Text("Firmware profile").font(.title2.weight(.semibold))
                 Spacer()
-                Button("Check inputs") {
-                    guard let app = Bundle.main.executableURL else { return }
-                    check.run(selection, executable: app.deletingLastPathComponent().appendingPathComponent("full_emulator"))
-                    checking = true
-                }.disabled(!selection.complete)
+                Button("Guide") { guide = true }
+                Button("Check inputs") { checkFiles(apply: false) }.disabled(!selection.complete)
                 Button("Open profile…", action: open)
                 Button("Save as…", action: save)
             }
@@ -97,6 +121,10 @@ struct ProfileEditor: View {
                 ForEach(Profile.Boot.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
             if selection.boot != .pattern {
+                Text(selection.boot == .reset
+                     ? "The PBL decides whether to start the application. A blank display can be normal."
+                     : "The PBL is omitted. For the tested AK/RJ menu, explicitly select Unused slots below.")
+                    .font(.callout).foregroundColor(.dim).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text(advanced ? "Timing and buses" : "Image files").font(.headline)
                     if !advanced {
@@ -141,7 +169,7 @@ struct ProfileEditor: View {
 
             } else {
                 Text(
-                    "Runs the bundled test program through the VLE processor and display controller. No vehicle or firmware files are used."
+                    "Runs the bundled test program through the VLE processor and display controller. After Apply, press the ignition button to see color bars."
                 )
                 .foregroundColor(.dim).fixedSize(horizontal: false, vertical: true)
             }
@@ -156,11 +184,12 @@ struct ProfileEditor: View {
                     .foregroundColor(.secondary)
                 Spacer()
                 Button("Cancel") { model.selection = false }.keyboardShortcut(.cancelAction)
-                Button("Apply") { model.load(selection) }.keyboardShortcut(.defaultAction).disabled(
-                    !selection.complete)
+                Button(selection.boot == .pattern ? "Apply" : "Review inputs…") {
+                    if selection.boot == .pattern { model.load(selection) }
+                    else { checkFiles(apply: true) }
+                }.keyboardShortcut(.defaultAction).disabled(!selection.complete)
             }
         }.padding(23).frame(width: 610).background(Color.panel).preferredColorScheme(.dark)
-            .sheet(isPresented: $checking) { InputCheckView(check: check) }
     }
 }
 

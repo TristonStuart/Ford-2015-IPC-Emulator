@@ -729,3 +729,68 @@ fn fr33_connector_defaults_to_can1_and_allows_an_independent_can0_fixture() {
         );
     }
 }
+
+#[test]
+fn boot_status_needs_retirement_and_follows_reset_and_checkpoint_epochs() {
+    let mut input = ImageSet::default();
+    let mut pbl = vec![0; Slot::Pbl.capacity()];
+    pbl[4..8].copy_from_slice(&(images::PBL_SIZE as u32).to_be_bytes());
+    let mut program = vec![0; Slot::Application.capacity()];
+    program[0..2].copy_from_slice(&[0xe8, 0]); // se_b .
+    input.put(Slot::Pbl, &pbl).unwrap();
+    input.put(Slot::Application, &program).unwrap();
+    let mut b = make(&input);
+    b.observe_boot();
+    let mut buf = vec![];
+    session::serve(
+        b,
+        b"run 0\nstep 1\nsave\nreset\nrun 0\nrestore\nrun 0\nquit\n".as_slice(),
+        &mut buf,
+    )
+    .unwrap();
+    let rows = packets(&buf);
+    assert_eq!(rows.len(), 4);
+    for ((header, _), flag) in rows.iter().zip([0, 1, 0, 1]) {
+        assert!(header.contains("region=Application"));
+        assert!(header.contains(&format!("appExecuted={flag} ")));
+        assert!(header.contains("lcdPopulated=0"));
+        assert!(header.contains(concat!("workerVersion=", env!("CARGO_PKG_VERSION"))));
+    }
+    assert!(rows[2].0.contains("bootTicks=0 "));
+}
+
+#[test]
+fn boot_observation_does_not_change_clock_or_lcd_and_reports_model_faults() {
+    let first = make(&synthetic::pattern());
+    let mut watcher = first.clone();
+    watcher.observe_boot();
+    let mut a = vec![];
+    let mut b = vec![];
+    let script = b"run 80\nquit\n".as_slice();
+    session::serve(first, script, &mut a).unwrap();
+    session::serve(watcher, script, &mut b).unwrap();
+    let (base, image) = packets(&a)[0];
+    let (extra, observed) = packets(&b)[0];
+    assert_eq!(image, observed);
+    assert!(extra.contains("lcdPopulated=1"));
+    for field in base.split_ascii_whitespace() {
+        assert!(
+            extra.split_ascii_whitespace().any(|value| field == value),
+            "{field}"
+        );
+    }
+
+    let mut input = ImageSet::default();
+    let mut pbl = vec![0; Slot::Pbl.capacity()];
+    pbl[4..8].copy_from_slice(&0x1234_0000u32.to_be_bytes());
+    input.put(Slot::Pbl, &pbl).unwrap();
+    let mut broken = make(&input);
+    broken.observe_boot();
+    let mut failure = vec![];
+    session::serve(broken, b"step 1\nquit\n".as_slice(), &mut failure).unwrap();
+    let header = packets(&failure)[0].0;
+    assert!(
+        header.contains("faultKind=Unmapped") && header.contains("appExecuted=0"),
+        "{header}"
+    );
+}

@@ -6,6 +6,8 @@ Start `target/release/full_emulator --session` with the normal image, boot-mode 
 
 The host controls elapsed time. There is no wall-clock sleep in session mode. Requests that need no elapsed time can end with `run 0`.
 
+With `--boot-status` each reply adds `workerVersion`, `bootTicks` (64 MHz ticks since reset), `appExecuted` (an instruction in application flash retired since reset), and `lcdPopulated` (the current captured display has a layer and at least 1% foreground pixels). A model stop can add `faultKind` and `faultAddress`. Checkpoint restore restores the entry observation. Reset clears it. The Mac opts in. Initial observation can cost host time during a long loader-only run. For per-region totals use `--trace-regions`. See [BOOT-01](restrictions.md#host-and-input-rules).
+
 | Command | Effect |
 | --- | --- |
 | `run 20` | Advance by 20 virtual milliseconds, splitting input updates at millisecond boundaries. |

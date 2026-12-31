@@ -130,7 +130,7 @@ struct Shell: View {
                     Button("Cancel") { model.disconnect() }
                 }.padding(.horizontal, 16).frame(height: 39)
             } else if let error = model.reading.error {
-                notice("Model stop  ·  " + error)
+                notice(model.phase.rawValue + "  ·  " + error)
             } else if let stopped = model.reading.fields["stopped"] {
                 HStack {
                     Image(systemName: "pause.circle.fill").foregroundColor(.signal)
@@ -142,7 +142,9 @@ struct Shell: View {
                 }.padding(.horizontal, 15).frame(height: 34)
             } else if model.reading["invalidPWM"] > 0 {
                 notice("Invalid active PWM period. Affected counters are held. See EMIOS-06.")
-            } else if model.reading["stops"] > 0 {
+            } else if model.phase == .loader || model.phase == .noDisplay || model.phase == .resets {
+                notice(model.phase.rawValue + "   ·   " + model.profile.boot.rawValue)
+            } else if model.phase == .checkstop {
                 notice(
                     "Checkstop reset at 0x" + model.reading.hex("stopAddress") + "   ·   "
                         + String(model.reading["stops"]) + " events   ·   " + model.coverage)
@@ -158,7 +160,8 @@ struct Shell: View {
         }.frame(minWidth: 930, minHeight: 610)
             .background(Color.graphite)
             .preferredColorScheme(.dark)
-            .sheet(isPresented: $model.selection) { ProfileEditor(model: model, selection: model.profile) }
+            .sheet(isPresented: $model.selection) { ProfileEditor(model: model, selection: model.profile, guide: !model.profile.complete) }
+            .sheet(item: $model.diagnostics) { DiagnosticView(snapshot: $0) }
             .sheet(isPresented: $model.monitor) { Inspector(model: model, log: model.log) }
             .sheet(isPresented: $model.processorPanel) { ProcessorView(model: model) }
             .alert(
@@ -176,6 +179,7 @@ struct Shell: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.amber)
             Text(message).font(.system(size: 12, weight: .medium, design: .monospaced)).lineLimit(1)
             Spacer()
+            Button("Diagnostics…") { model.diagnostics = model.diagnosticSnapshot() }
             Button("Firmware…") {
                 model.paused = true
                 model.selection = true

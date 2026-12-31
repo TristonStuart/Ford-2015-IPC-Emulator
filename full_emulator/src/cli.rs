@@ -79,6 +79,7 @@ struct Execution {
     trace_aj: bool,
     trace_clocks: bool,
     regions: bool,
+    boot_status: bool,
     target: Option<debugger::Target>,
     history: usize,
     events: Option<usize>,
@@ -174,6 +175,14 @@ impl Options {
 }
 
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    let mut args = args.peekable();
+    if args.peek().is_some_and(|a| a == "--version" || a == "-V") {
+        if args.nth(1).is_some() {
+            return Err("Use --version on its own.".into());
+        }
+        println!("Ford-2015-IPC-Emulator {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     let Some(mut options) = arguments::parse(args)? else {
         print!("{}", include_str!("cli/help.txt"));
         return Ok(());

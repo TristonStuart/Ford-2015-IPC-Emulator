@@ -70,6 +70,7 @@ final class Workbench: ObservableObject {
     @Published var gt350 = false
     @Published var speed = 1.0
     @Published var selection = false
+    @Published var diagnostics: DiagnosticSnapshot?
     @Published var monitor = false
     @Published var processorPanel = false {
         didSet {
@@ -515,6 +516,8 @@ final class Workbench: ObservableObject {
                             self.fault = error.localizedDescription
                         }
                     }
+                    // [UNIMPLEMENTED FT-09] One delivery per host slice.
+                    // Physical FT buffering, USB pacing and loss are unmeasured.
                     self.serial.enqueue(frame.serial, session: client)
                     self.log.append(frame.traffic)
                     let time = ProcessInfo.processInfo.systemUptime

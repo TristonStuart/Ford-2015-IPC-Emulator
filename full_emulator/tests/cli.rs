@@ -230,3 +230,31 @@ fn the_same_wheel_tap_and_check_configuration_are_accepted_on_the_command_line()
     std::fs::remove_file(pbl).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn version_works_offline_and_never_opens_a_session() {
+    for option in ["--version", "-V"] {
+        let out = run(&[option]);
+        assert!(out.status.success() && out.stderr.is_empty());
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().trim(),
+            concat!("Ford-2015-IPC-Emulator ", env!("CARGO_PKG_VERSION"))
+        );
+    }
+    assert!(!run(&["--version", "--session"]).status.success());
+}
+
+#[test]
+fn boot_watch_is_explicit_and_does_not_confuse_the_pattern_with_application_code() {
+    let opts = ["--boot-status", "--until-screen"];
+    let out = run(&opts);
+    assert!(out.status.success());
+    let report = String::from_utf8(out.stdout).unwrap();
+    assert!(report.contains("application code retired=false   populated LCD=true"));
+    let plain = run(&["--until-screen"]);
+    assert!(
+        !String::from_utf8(plain.stdout)
+            .unwrap()
+            .contains("application code retired=")
+    );
+}

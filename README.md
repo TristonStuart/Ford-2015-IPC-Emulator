@@ -1,12 +1,16 @@
 # Ford-2015-IPC-Emulator
 
+**v0.1.0-beta.1** · [Five-minute setup](docs/first_run.md) · [Firmware compatibility](docs/compatibility.md) · [Release notes](CHANGELOG.md) · [Reporting a problem](docs/reporting.md)
+
 A Rust emulator for the 2015 Mustang FR33 cluster with a native Mac desktop and a portable command-line bench. Both run the same PowerPC VLE core, virtual peripherals and vehicle. The display comes from the firmware’s own display layers.
 
 ## First run
 
+Start with the **LCD self-test**. To try the tested AK/RJ distribution files, use **Application only** and explicitly choose **Unused slots**. To observe the primary loader, choose **PBL reset** and supply the PBL. Strict is the default. A file can load successfully yet never reach a menu. Read the [accuracy summary](docs/compatibility.md#what-confidence-to-place-in-a-run) before interpreting a reset.
+
 Install [stable Rust](https://rust-lang.org/tools/install/) and the normal platform linker. On macOS, install Xcode Command Line Tools if missing.
 
-**Mac desktop** · Double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [key-off, standby and CAN wake](docs/power.md) for a complete ignition cycle.
+**Mac desktop** · On Apple Silicon with macOS 14 or newer, double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [key-off, standby and CAN wake](docs/power.md) for a complete ignition cycle.
 
 **Portable bench** · Run from the workspace root
 
@@ -47,12 +51,15 @@ cargo run --release -- --application-only --exe EXE.ZIP --data DATA.ZIP --as-bui
 - Compare `--timing fixed`, `--timing core` and `--timing board` with a common `--run-ms 4000` budget. The [timing results](docs/timing.md) include the clock assumptions and measured differences.
 - Use `--no-decode-cache` to compare against fresh decoding of every instruction. The [performance checks](docs/performance.md) compare complete output traces.
 - Use `--speed 1` for real-time pacing or `--speed 2` for double speed. The default is unrestricted. Clock and device timing are provisional.
-- Run `cargo run --release -- --help` for all host options.
+- Run `cargo run --release -- --help` for all host options. Use `--version` to identify a build and `--boot-status` to observe application execution and LCD status.
 
 ## Navigate
 
 | Goal | Start here |
 | --- | --- |
+| Choose a firmware combination | [First run](docs/first_run.md) · [Tested combinations](docs/compatibility.md) |
+| Explain a blank display or file error | [Boot diagnostics and reports](docs/reporting.md) |
+| Rehearse a release locally | [Package and verify](docs/releasing.md) |
 | Operate the Mac app | [Desktop controls](docs/desktop.md) |
 | Build a custom GUI or automate experiments | [Session protocol](docs/session.md) |
 | Build or check a change | [Build guide](docs/build_full_emulator.md) |

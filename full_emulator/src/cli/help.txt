@@ -29,6 +29,8 @@ Ford 2015 IPC emulator · Rust bench
   --svr HEX                System version value if known
   --trace-clocks           Report observed clock phases and frequencies
   --trace-aj               Print passive first-visit labels from the AJ reference
+  --version, -V            Print the release version and exit
+  --boot-status            Observe application entry since reset and LCD activity
   --trace-regions          Count attempts and retirements by executable region
   --break TARGET           Stop at hex PC, standby, reset, exception, irq, irq@N, bus-off@0, bus-off@1 or scan
   --events N               Keep the latest N observed system transitions

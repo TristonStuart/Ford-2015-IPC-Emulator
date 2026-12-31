@@ -311,7 +311,7 @@ impl Runtime {
                 if self.failure.is_none() {
                     let outcome = self.bench.run(u64::from(number(count)?), false);
                     if let Err(e) = outcome {
-                        self.failure = Some(crate::execution_issue(e));
+                        self.failure = Some(e);
                     }
                 }
                 return Ok(true);

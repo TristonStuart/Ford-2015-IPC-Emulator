@@ -28,6 +28,7 @@ func startTest(_ app: App) {
         do {
             var profile = Profile()
             try checkClusterArt()
+            try checkDiagnostics()
             if args.count > 2 {
                 profile = try JSONDecoder().decode(
                     Profile.self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
@@ -75,6 +76,9 @@ func startTest(_ app: App) {
             model.reading = current
             try await settle()
             try capture("power")
+            guard current.fields["workerVersion"] == Release.version else {
+                throw LinkError.issue("App and worker release versions differ")
+            }
             if profile.boot != .pattern {
                 model.gt350 = true
                 try await settle()
@@ -136,6 +140,8 @@ func startTest(_ app: App) {
             try await settle()
             try capture("compact")
             for (name, screen) in [
+                ("guide", NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: Profile(), guide: true)))),
+                ("diagnostics", NSHostingView(rootView: AnyView(DiagnosticView(snapshot: model.diagnosticSnapshot())))),
                 (
                     "firmware",
                     NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: model.profile)))
@@ -282,6 +288,18 @@ func startTest(_ app: App) {
                 let issue = try early.exchange(["devices on", "break 0x884ee", "step 2000000"])
                 let reference = DeviceSnapshot(issue)
                 let result = try early.exchange(["break reset", "step 1"])
+                guard issue["appExecuted"] == 1, result["appExecuted"] == 0,
+                      Diagnostics.phase(strict, result) == .checkstop else {
+                    throw LinkError.issue("Strict reset must clear application evidence.")
+                }
+                let report = DiagnosticSnapshot(title: Diagnostics.Phase.checkstop.rawValue,
+                    note: Diagnostics.note(.checkstop, profile: strict, reading: result),
+                    report: Diagnostics.report(strict, result, phase: .checkstop))
+                let diag = NSHostingView(rootView: DiagnosticView(snapshot: report))
+                window.contentView = diag
+                window.setContentSize(diag.fittingSize)
+                try await settle()
+                try capture("checkstop-report")
                 let reset = DeviceSnapshot(result)
                 guard reference.values["RGM_FES"] == 0, reset.values["RGM_FES"] == 8,
                     reference.values["GATE_EMIOS0"] == 1, reference.values["GATE_EMIOS1"] == 1,

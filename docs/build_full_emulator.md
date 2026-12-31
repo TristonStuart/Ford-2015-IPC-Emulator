@@ -20,4 +20,4 @@ The executable is `target/release/full_emulator` or `full_emulator.exe` on Windo
 
 The default workspace target is the bench. `cargo test` without `--workspace` tests only that default target. For a focused change use `cargo test -p e200` or the corresponding package name. For GUI development, keep window and native file handling code in the full application, separate from the portable simulator.
 
-For a double-click self-test on Mac, open **build.command**. It builds the release target and opens a new synthetic LCD image in Preview. The Windows **build.bat** builds the same command-line program and runs its self-test. Pass arguments from a terminal to use either launcher with local firmware. Only macOS has been verified locally.
+For a double-click self-test on Mac, open **build.command**. It builds the release target and opens a new synthetic LCD image in Preview. The Windows **build.bat** builds the same command-line program and runs its self-test. Pass arguments from a terminal to use either launcher with local firmware. For platform-specific verification and the local review packaging steps see [release checks](releasing.md).

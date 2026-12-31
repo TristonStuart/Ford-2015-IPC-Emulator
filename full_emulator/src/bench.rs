@@ -44,6 +44,7 @@ pub struct Bench {
     pub trace: Option<Trace>,
     pub debug: Control,
     pub regions: Option<crate::regions::Profile>,
+    boot: Option<crate::regions::BootWatch>,
     pub display: Option<Framebuffer>,
     pub pacing: Pacing,
     /// Opt-in passive log. Streaming hosts drain it between execution slices.
@@ -72,6 +73,7 @@ impl Bench {
             trace: None,
             debug: Control::default(),
             regions: None,
+            boot: None,
             display: None,
             pacing: Pacing::Free,
             traffic: None,
@@ -85,6 +87,16 @@ impl Bench {
             timed_end: None,
         }
     }
+    /// Enable before running. Only the first retirement in application
+    /// flash per reset needs individual instruction observation.
+    pub fn observe_boot(&mut self) {
+        self.boot = Some(Default::default());
+    }
+
+    pub fn boot_status(&self) -> Option<crate::regions::BootStatus> {
+        self.boot.as_ref().map(|watch| watch.status(self))
+    }
+
     /// Start a recording relative to this boundary. The embedding
     /// application chooses whether to attach its other vehicle nodes.
     pub fn play(&mut self, recording: &ipc_core::Recording) {
@@ -214,6 +226,10 @@ impl Bench {
             || self.observe_clock.is_some()
             || self.debug.depth() != 0
             || matches!(self.debug.target(), Some(Target::Pc(_)));
+        let mut watch_entry = self
+            .boot
+            .as_ref()
+            .is_some_and(|w| !w.seen(self.machine.resets()));
         while remaining != 0 {
             let m = &mut self.machine;
             if until.is_some_and(|end| m.cycles() >= end) {
@@ -264,7 +280,7 @@ impl Bench {
                     self.sample_clock()
                 }
                 event
-            } else if observe_each {
+            } else if observe_each || watch_entry {
                 if let Some(trace) = &mut self.trace {
                     trace.observe(m.regs(), m.retired(), m.cycles())
                 }
@@ -274,6 +290,14 @@ impl Bench {
                 let tick = m.cycles();
                 let retired = m.retired();
                 let result = m.step_event();
+                // [OBSERVER BOOT-01] The original instruction and event
+                // are unchanged. Resume bounded execution after entry.
+                if watch_entry && m.retired() != retired && crate::regions::index(pc) == 1 {
+                    if let Some(watch) = self.boot.as_mut() {
+                        watch.enter(m.resets());
+                    }
+                    watch_entry = false;
+                }
                 if let Some(log) = &mut self.regions {
                     log.observe(crate::regions::index(pc), pc, tick, m.retired() != retired)
                 }
@@ -295,6 +319,12 @@ impl Bench {
                 e
             };
             let Some(event) = event else { continue };
+            if event.reset.is_some()
+                && let Some(watch) = self.boot.as_mut()
+            {
+                watch.clear();
+                watch_entry = true;
+            }
             if !event.traffic.is_empty()
                 && let Some(ft) = &mut self.adapter
             {

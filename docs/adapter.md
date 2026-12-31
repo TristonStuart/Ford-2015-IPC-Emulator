@@ -4,6 +4,10 @@ This is an offline FT-style adapter implementation for the simulated CAN wires. 
 
 For a reference test without a serial client, use the [in-process scenario](scenarios.md#select-a-reference-run).
 
+### High-rate capture
+
+A successful session on the Mac does not establish physical USB throughput. The desktop normally drains the worker on its 60 Hz schedule and the PTY flushes on enqueue. There is no measured device-side FIFO or silent loss simulation. The 64 KiB limit is a host disconnect rule. Treat throughput, loss and reordering as unverified on physical hardware. See [FT-09 and PTY-01](restrictions.md#virtual-adapter).
+
 ## Attach a local client on Mac
 
 1. Start the emulator and press the ignition button. For an AJ reference run use the [Unused slots experiment](board_profiles.md), or start Strict with a PBL alone to test that path independently.

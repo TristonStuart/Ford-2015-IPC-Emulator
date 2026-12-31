@@ -14,13 +14,13 @@ pub(crate) struct Artifacts {
 }
 impl Artifacts {
     pub fn create(path: &Path) -> io::Result<Self> {
-        let mut dir = DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            dir.mode(0o700);
+            DirBuilder::new().mode(0o700).create(path)?;
         }
-        dir.create(path)?;
+        #[cfg(not(unix))]
+        DirBuilder::new().create(path)?;
         let mut timeline = output::private_output(&path.join("timeline.tsv"))?;
         writeln!(timeline, "line\t{}", COLUMNS.join("\t"))?;
         Ok(Self {

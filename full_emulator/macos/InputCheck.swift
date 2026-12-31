@@ -85,13 +85,16 @@ final class InputCheck: ObservableObject {
 
 struct InputCheckView: View {
     @ObservedObject var check: InputCheck
+    let selection: Profile
+    var confirm: (() -> Void)?
+    @State private var copied = false
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Check inputs").font(.title2.weight(.semibold))
+                Text(confirm == nil ? "Check inputs" : "Review inputs").font(.title2.weight(.semibold))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(confirm == nil ? "Done" : "Back") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Divider()
             if let report = check.report {
@@ -121,9 +124,25 @@ struct InputCheckView: View {
                 if !report.note.isEmpty { Text(report.note).foregroundColor(.amber) }
                 Text("Sizes and checksums describe the loaded images. EEPROM is shown in physical order. No guest instructions ran.")
                     .foregroundColor(.dim).font(.callout)
+                if let apply = confirm {
+                    Divider()
+                    Text(selection.boot.rawValue + "   ·   " + selection.coverage.rawValue + "   ·   " + selection.timingMode.label)
+                        .font(.headline)
+                    if selection.graphics.isEmpty {
+                        Text("Graphics are absent. The LCD may stay blank.").foregroundColor(.amber)
+                    }
+                    HStack {
+                        Text("Apply, then press the ignition button.").foregroundColor(.dim)
+                        Spacer()
+                        Button("Apply", action: apply).keyboardShortcut(.defaultAction)
+                    }
+                }
             } else if let message = check.failure {
                 Text("Input check failed").foregroundColor(.amber).font(.headline)
                 Text(message).textSelection(.enabled)
+                Button(copied ? "Report copied" : "Copy diagnostic report") {
+                    copied = Diagnostics.copy(Diagnostics.report(selection, Reading(), phase: .inputError))
+                }.help("Copies settings only. File paths and error text stay local.")
                 Text("Return to the profile to change the files or bus settings.")
                     .font(.callout).foregroundColor(.dim)
             } else {
