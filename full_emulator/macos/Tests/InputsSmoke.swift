@@ -2,6 +2,25 @@ import AppKit
 import SwiftUI
 
 @MainActor
+func checkFordFiles() throws {
+    // Do not open a browser or replace the user's clipboard in a smoke test.
+    let board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    let expected = ["FR33-14C026-AK", "FR33-14C088-RJ"]
+    guard FordFiles.portal.absoluteString == "https://www.motorcraftservice.com/Calibration",
+          FordFiles.Slot.allCases.map(\.rawValue) == ["Application", "Graphics"],
+          FordFiles.Slot.allCases.map(\.id) == expected else {
+        throw LinkError.issue("Calibration URL or reference pair changed.")
+    }
+    for slot in FordFiles.Slot.allCases {
+        guard slot.copy(to: board), board.string(forType: .string) == slot.id else {
+            throw LinkError.issue("Could not copy a bare calibration ID.")
+        }
+    }
+    print("PASS Ford portal, both slot labels and IDs on a private pasteboard")
+}
+
+@MainActor
 func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
                  _ window: NSWindow, _ directory: URL, _ capture: (String) throws -> Void) async throws {
     let input = InputCheck()
@@ -65,6 +84,24 @@ func inputChecks(_ selection: Profile, _ app: URL, _ session: Session,
             throw LinkError.issue("Could not boot the selected application-only ZIP pair")
         }
         print("PASS ZIP pair, As-Built and independent application-only scanout")
+        // Repeat the documented first run with only the two selected ZIPs.
+        var bare = Profile()
+        bare.boot = .application
+        bare.exe = zip.exe
+        bare.graphics = zip.graphics
+        guard bare.coverage == .strict else { throw LinkError.issue("Unexpected hardware default") }
+        bare.coverage = .slots
+        let twoFiles = try Session(profile: bare, executable: app)
+        defer { twoFiles.close() }
+        let prompt = try twoFiles.exchange(["run 5100"])
+        let menu = try twoFiles.exchange(["tap ok", "run 1400"])
+        guard prompt.error == nil, menu.error == nil, prompt["appExecuted"] == 1,
+              prompt["lcdPopulated"] == 1, menu["lcdPopulated"] == 1, menu["resets"] == 0,
+              let first = prompt.image?.dataProvider?.data, let next = menu.image?.dataProvider?.data,
+              !CFEqual(first, next) else {
+            throw LinkError.issue("The ZIP-only example did not reach an interactive screen.")
+        }
+        print("PASS application and graphics ZIPs alone, startup prompt and OK response")
         var paired = zip
         paired.boot = .reset
         paired.pbl = selection.pbl

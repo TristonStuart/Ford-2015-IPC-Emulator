@@ -4,7 +4,9 @@
 
 Start with [the first-run walkthrough](first_run.md) and [the compatibility matrix](compatibility.md).
 
-Install stable Rust and Apple's Command Line Tools. On an Apple Silicon Mac with macOS 14 or newer, double-click [build-mac.command](../build-mac.command) or run `./build-mac.command` from the repository. Use `./build-mac.command --build-only` to build without launching. The app in `target/release/Ford 2015 IPC Emulator.app` contains its own Rust worker. Moving the entire app is sufficient.
+For the prebuilt beta, [verify the Mac ZIP and review first-launch warnings](first_run.md#install-the-mac-zip). It includes the worker. For reference files, open **Help → Ford Firmware…** or **Ford firmware…** on the chooser or beside Image files. [Ford download steps](first_run.md#get-firmware-from-ford) explain the IDs, optional sign-in and file roles. Opening the browser and copying an ID are explicit actions.
+
+For source builds, install stable Rust and Apple's Command Line Tools. On an Apple Silicon Mac with macOS 14 or newer, double-click [build-mac.command](../build-mac.command) or run `./build-mac.command` from the repository. Use `./build-mac.command --build-only` to build without launching. The app in `target/release/Ford 2015 IPC Emulator.app` contains its own Rust worker. Moving the entire app is sufficient.
 
 On first launch, choose **LCD self-test** for a quick check, **Application only** for a direct start or **PBL reset** to use your primary loader. The Guide button reopens this selection. Configure the [image slots](load_firmware.md) for an instrument cluster. Open **File → Firmware Profile** to change them. A profile stores paths and configuration, so keep it local. The Mac app remembers your last applied profile. The optional `LocalProfile.json` used by private development builds is absent from public builds. No files are discovered by scanning Downloads.
 

@@ -139,7 +139,14 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
             withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         windows.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         NSApp.windowsMenu = windows
+        let help = group("Help")
+        add(help, "Ford Firmware…", "", #selector(fordFirmware))
+        NSApp.helpMenu = help
         NSApp.mainMenu = bar
+    }
+    @objc func fordFirmware() {
+        guard window.attachedSheet == nil else { return }
+        model.fordFiles = true
     }
     @objc func diagnostics() {
         guard window.attachedSheet == nil else { return }

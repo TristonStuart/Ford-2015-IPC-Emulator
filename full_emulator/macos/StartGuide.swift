@@ -42,11 +42,12 @@ struct StartGuide: View {
                 route(.application, "cpu", "Start at the application entry. Choose EXE and graphics files in BIN, VBF or ZIP format.")
                 route(.reset, "power", "Start from your primary loader. A PBL alone can run with the display blank.")
             }.background(Color.edge)
-            Text("The reference AK/RJ files reached the menu with Application only and the experimental Unused slots model. Strict remains the default.")
+            Text("Need files? Ford firmware lists the two tested FR33 IDs. Use Application only and the experimental Unused slots model for that pair.")
                 .fixedSize(horizontal: false, vertical: true).font(.callout).foregroundColor(.dim)
             Divider()
             if !message.isEmpty { Text(message).foregroundColor(.amber) }
             HStack {
+                FordFilesButton()
                 Button("Open profile…", action: open)
                 Spacer()
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)

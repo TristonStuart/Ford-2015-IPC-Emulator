@@ -46,7 +46,7 @@ mac="$stem-mac-arm64"
 mkdir -p "$work/$mac/Screenshots"
 ditto --norsrc "target/release/$app" "$work/$mac/$app"
 cp LICENSE CHANGELOG.md "$work/$mac/"
-for shot in guide power diagnostics; do
+for shot in guide power diagnostics ford-firmware; do
     cp "$work/screens/$shot.png" "$work/$mac/Screenshots/"
 done
 sed "s/__RELEASE__/$version/g" tools/quick-start.html.in >"$work/$mac/Quick Start.html"

@@ -135,6 +135,7 @@ struct ProfileEditor: View {
                         }
                     }
                     Spacer()
+                    if !advanced { FordFilesButton() }
                     Button(advanced ? "Show image files" : "Timing and buses…") { advanced.toggle() }
                 }
                 if advanced {

@@ -1,5 +1,7 @@
 # Inputs and storage
 
+See [Get firmware from Ford](first_run.md#get-firmware-from-ford) for the tested FR33 reference pair, IDs and download steps. Graphics DATA goes in `--data`. The optional `--dflash` slot accepts a different image.
+
 Use local images you are authorized to use. Select raw files, supported Ford VBFs or their ZIP packages. Choose **Check inputs** in the Mac firmware profile to check the files before applying a change. The separate CLI flags identify the intended slots. An invalid file is an **import error**. A CPU fetch fault after boot is a separate outcome.
 
 | Argument | Expected contents | Address or role |

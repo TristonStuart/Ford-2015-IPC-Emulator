@@ -29,6 +29,7 @@ func startTest(_ app: App) {
             var profile = Profile()
             try checkClusterArt()
             try checkDiagnostics()
+            try checkFordFiles()
             if args.count > 2 {
                 profile = try JSONDecoder().decode(
                     Profile.self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
@@ -141,6 +142,7 @@ func startTest(_ app: App) {
             try capture("compact")
             for (name, screen) in [
                 ("guide", NSHostingView(rootView: AnyView(ProfileEditor(model: model, selection: Profile(), guide: true)))),
+                ("ford-firmware", NSHostingView(rootView: AnyView(FordFilesGuide()))),
                 ("diagnostics", NSHostingView(rootView: AnyView(DiagnosticView(snapshot: model.diagnosticSnapshot())))),
                 (
                     "firmware",

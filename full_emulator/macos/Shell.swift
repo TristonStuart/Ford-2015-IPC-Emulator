@@ -161,6 +161,7 @@ struct Shell: View {
             .background(Color.graphite)
             .preferredColorScheme(.dark)
             .sheet(isPresented: $model.selection) { ProfileEditor(model: model, selection: model.profile, guide: !model.profile.complete) }
+            .sheet(isPresented: $model.fordFiles) { FordFilesGuide() }
             .sheet(item: $model.diagnostics) { DiagnosticView(snapshot: $0) }
             .sheet(isPresented: $model.monitor) { Inspector(model: model, log: model.log) }
             .sheet(isPresented: $model.processorPanel) { ProcessorView(model: model) }

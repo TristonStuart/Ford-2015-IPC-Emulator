@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-12-30 · Mac installation and Ford calibration lookup
+
+Updated the unpublished 0.1.0-beta.1 candidate to Mac build 3. The [Mac walkthrough](first_run.md#install-the-mac-zip), README, release notes and packaged guide cover the ad-hoc signature, release digest, app-specific first-launch review and when to stop. The gate is outside the emulator. No signing policy, trust setting or security exception changed.
+
+[Ford firmware](../full_emulator/macos/FordFiles.swift) opens the public calibration page on request. The IDs can be copied separately without extensions. The U.S. site showed a region selector and required login for Calibration Files. The post-login catalog and availability were not verified. The emulator does not log in, construct download URLs, upload data, scan Downloads or select a model based on the filenames.
+
+The local AK and RJ ZIPs each held one matching VBF. Application only with Unused slots, the default Fixed timing and LED drivers reached the start prompt and then Main Menu after OK with no EEPROM, As-Built, data flash or PBL input. The private Mac harness exercised both this two-file route and the optional As-Built route. Synthetic checks verified the public URL, both IDs and the copy operation without altering the system clipboard. The packaged guide uses only synthetic screenshots.
+
 ## 2026-12-30 · First developer beta candidate
 
 The [first-run guide](first_run.md) and [matrix](compatibility.md) separate file import, application entry and display output. The Mac checks a draft before replacing a live session. Strict remains the default. The [boot observer](restrictions.md#host-and-input-rules) tracks retirement since reset and the current populated display without guessing from filenames. A copied [diagnostic report](reporting.md) uses selected fields only. The [FT notes](adapter.md#high-rate-capture) document the unresolved physical delivery timing.

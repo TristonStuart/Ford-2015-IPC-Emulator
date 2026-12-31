@@ -10,6 +10,14 @@ First developer beta for the analog Mustang FR33 cluster. The primary desktop ta
 - Use the Mac virtual serial port for local testing. Checkpoint sessions, record and replay virtual CAN, inspect registers and run scripted scenarios.
 - Review files before applying a profile. View boot evidence and copy a report that excludes paths, raw telemetry and vehicle contents. The CLI includes --version and --boot-status.
 
+### Opening the Mac ZIP
+
+This Apple Silicon beta requires macOS 14 or later. It is ad-hoc signed and has no Apple notarization. Verify the original ZIP against the matching SHA256SUMS entry before opening. Move the complete app to Applications. If macOS cannot verify the developer or check for malware, and you trust the verified download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) under **System Settings → Privacy & Security → Open Anyway** for this app. Stop if the checksum differs or macOS reports damage or malware. **Quick Start.html** in the download includes the full steps.
+
+### Ford reference files
+
+Use **Help → Ford Firmware…** or open [Ford Calibration Files](https://www.motorcraftservice.com/Calibration). Select country and language if requested. From Home use **Site Features → Calibration Files**. Sign in to Ford if prompted. Look up `FR33-14C026-AK` for Application and `FR33-14C088-RJ` for Graphics, one at a time without extensions. Ford controls access and availability. For the offline reference test, select **Application only** and the experimental **Unused slots** model. Only the two ZIP or VBF inputs are needed to try that route.
+
 ### Known limits
 
 Strict currently predicts a reset during the tested AJ/RH startup. The Unused slots experiment permits the reference menu under 217 assumed peripheral writes. The tested AK/RJ distribution pair reached a menu in Application only with Unused slots. The reference PBL did not start that distribution pair during the 120-second Strict comparison.

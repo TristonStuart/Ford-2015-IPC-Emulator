@@ -21,7 +21,7 @@ On Apple Silicon with a graphical login, Git, Apple's Command Line Tools, Rust, 
 ./tools/prepare-beta.command ../review-0.1.0-beta.1
 ```
 
-The [script](../tools/prepare-beta.command) creates a new directory. It takes the exact Git archive of HEAD, extracts it in temporary storage and starts with an empty Cargo home and target. It checks formatting, lints, Rust tests, the synthetic native harness and the LCD scenario. The test uses its own serial discovery record and a blank profile. Only the guide, synthetic cluster and synthetic diagnostics screenshots are copied. The build never searches for vehicle files.
+The [script](../tools/prepare-beta.command) creates a new directory. It takes the exact Git archive of HEAD, extracts it in temporary storage and starts with an empty Cargo home and target. It checks formatting, lints, Rust tests, the synthetic native harness and the LCD scenario. The test uses its own serial discovery record and a blank profile. Only the chooser, Ford file instructions, synthetic cluster and synthetic diagnostics screenshots are copied. The build never searches for vehicle files.
 
 The Mac ZIP contains the whole app, local illustrated guide, release notes and license. Keep the worker inside the bundle. The source ZIP is a Git archive with its own first-run documentation. `BUILD.txt` identifies the version and revision. Run `shasum -a 256 --check SHA256SUMS` in the output folder after copying. Keep the temporary directory private. It contains test and compiler outputs.
 
@@ -29,6 +29,7 @@ The Mac ZIP contains the whole app, local illustrated guide, release notes and l
 
 - Compare `BUILD.txt` with the reviewed commit. Inspect both archive listings and the reachable Git history for private inputs, profiles, exports, captures and user paths. A private installed bundle must never be used as the distribution app.
 - Exercise all [reference scenarios](scenarios.md) locally with the specified inputs. Review Strict reset, PBL-only operation, assumed writes, distribution images and any differences from the [validation notes](validate_accuracy.md).
+- Before publishing the current ad-hoc binary, put the [first-launch instructions](first_run.md#install-the-mac-zip) and the SHA256SUMS download alongside it. The offline guide is readable before launching the app. If a future build is notarized, update the signing description and first-launch steps to match that build.
 - Verify a new user can run the self-test without local images. Check profile selection, a deliberately invalid archive and a copied diagnostic report. Confirm the guide and matrix match the build.
 - For a local review, leave `IPC_DEVELOPER_ID` unset. The app is ad-hoc signed. For an approved distribution build, setting that variable to a Developer ID Application identity selects hardened runtime signing with Apple's timestamp service. The release script does not submit anything for notarization. Separately follow [Apple's notarization procedure](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution), validate the resulting app, staple the ticket, repackage it, and regenerate the checksums before testing a download on a clean Mac.
 - Publication, a release tag, a remote branch update and notarization require a separate owner decision. No release script pushes or publishes.

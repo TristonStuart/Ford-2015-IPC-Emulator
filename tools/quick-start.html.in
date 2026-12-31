@@ -11,19 +11,41 @@ p,ol,dd{color:#ced3da}li+li{margin-top:8px}strong,dt{color:#fff;font-weight:600}
 dd{margin:4px 0 10px}img{display:block;height:auto;width:100%}figure{margin:18px 0}
 figcaption,footer{color:#aeb7bf;font-size:14px;margin-top:8px}a{color:#77c3ff}
 section{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center}aside{border-left:3px solid #f2b34a;padding-left:15px}
+code{font:14px ui-monospace,monospace;color:#d4eaff;overflow-wrap:anywhere}h3{font-size:17px;margin:16px 0 8px}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #454950}
 @media(max-width:620px){section{display:block}}
 </style>
 <header><span>FORD 2015 IPC EMULATOR &nbsp; / &nbsp; FR33</span><span>__RELEASE__ &nbsp; · &nbsp; APPLE SILICON</span></header>
 <h1>First run on Mac</h1>
 <p>This developer beta runs offline on Apple Silicon with macOS 14 or later. The app contains its own emulator. Firmware and personal vehicle data are separate inputs.</p>
+<aside><strong>Before opening the app</strong><br>This beta is ad-hoc signed and has no Apple notarization. macOS may block the first launch. Use the Mac ZIP and SHA256SUMS from the same <a href="https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases">project release</a>.</aside>
+<ol>
+<li><strong>Check the ZIP.</strong> In Terminal, type <code>shasum -a 256</code> followed by a space. Drag the original ZIP into Terminal and press Return. Compare all 64 characters with the matching filename in <strong>SHA256SUMS</strong>. A match confirms file integrity against that reference. Stop if the values differ.</li>
+<li>Move the entire <strong>Ford 2015 IPC Emulator.app</strong> into Applications and double-click it. For a normal internet download confirmation, choose <strong>Open</strong> if you recognize and trust the file.</li>
+<li><strong>If macOS cannot verify the developer or check for malware</strong>, dismiss the alert. Only if you trust the source and verified the download, open <strong>Apple menu → System Settings → Privacy &amp; Security</strong>. Scroll to Security, check the app name, choose <strong>Open Anyway</strong> for this app and authenticate if prompted.</li>
+<li>The option normally appears for about an hour after the launch attempt. A managed Mac may require help from its administrator. Keep system protections enabled. See <a href="https://support.apple.com/en-us/102445">Apple’s guide to opening downloaded apps</a>.</li>
+</ol>
+<aside><strong>Stop if macOS says the app is damaged, contains malware or will harm your computer.</strong> Do not override those warnings.</aside>
+<h2>Check the display</h2>
 <section><div>
-<ol><li>Move the complete <strong>Ford 2015 IPC Emulator.app</strong> to Applications and open it.</li>
-<li>Choose <strong>LCD self-test</strong>, then <strong>Apply</strong>. Press the ignition button at the bottom right.</li>
+<ol><li>Choose <strong>LCD self-test</strong>, then <strong>Apply</strong>. Press the ignition button at the bottom right.</li>
 <li>Check for color bars on the center display. Use <strong>⌘2</strong> for the LCD and <strong>⌘1</strong> to return.</li></ol>
 <p>A remembered profile can skip the guide. Open <strong>File → Firmware Profile → Guide</strong> to see it again.</p>
 </div><figure><img src="Screenshots/guide.png" alt="Boot path chooser with LCD self-test, Application only and PBL reset."></figure></section>
 <figure><img src="Screenshots/power.png" alt="GT gauge cluster with synthetic LCD color bars in the center."><figcaption>The built-in VLE program draws the color bars. No vehicle files were used for these screenshots.</figcaption></figure>
-<h2>Try local firmware</h2>
+<h2>Get the two reference files from Ford</h2>
+<p>Find the same instructions in the app under <strong>Help → Ford Firmware…</strong> or <strong>Ford firmware…</strong> on the boot chooser and in Firmware Profile. These Mustang FR33 IDs are for offline emulation only. Ford controls availability and access.</p>
+<section><div>
+<ol><li>Open <a href="https://www.motorcraftservice.com/Calibration">Ford Calibration Files</a>. If asked, select your country and language, then Submit. If you arrive at Home, choose <strong>Site Features → Calibration Files</strong> or open the link again.</li>
+<li>Sign in directly on Ford’s website if requested. Look up each ID separately with its hyphens, without .ZIP or .VBF. Use <strong>Copy ID</strong> in the app.</li>
+<li>Save both available packages. You can select the ZIPs directly. If your browser expanded one, use the matching VBF. If Ford does not offer a file, use an authorized local set or the LCD self-test.</li></ol>
+</div><figure><img src="Screenshots/ford-firmware.png" alt="The emulator’s Ford firmware guide with two Copy ID buttons and the link to Ford"></figure></section>
+<table><thead><tr><th>Profile slot</th><th>Ford file ID</th></tr></thead><tbody>
+<tr><td>Application (EXE)</td><td><code>FR33-14C026-AK</code></td></tr>
+<tr><td>Graphics (DATA)</td><td><code>FR33-14C088-RJ</code></td></tr>
+</tbody></table>
+<p>In <strong>File → Firmware Profile</strong>, select <strong>Application only</strong> and load each file in the row shown. Leave <strong>Data flash</strong> and <strong>EEPROM</strong> empty for this test. Select the experimental <strong>Unused slots</strong> model, then <strong>Review inputs → Apply</strong>. Press the ignition button. If the start prompt shows <strong>OK</strong>, press Return. Our two-file test reached the Main Menu.</p>
+<h2>Use your own firmware</h2>
 <p>Open <strong>File → Firmware Profile</strong> (⌘O). Use files you are authorized to use. Inputs remain read-only.</p>
 <dl><dt>Application only</dt><dd>Select EXE and graphics DATA in BIN, VBF or supported ZIP format. This route leaves out the primary loader. Our AK/RJ reference files reached a menu with the experimental <strong>Unused slots</strong> model.</dd>
 <dt>PBL reset</dt><dd>Supply a primary loader to run it from reset. Add EXE and graphics if available. With the tested AJ/RH set, Strict reset repeatedly and Unused slots reached a menu. The reference PBL with the AK/RJ distribution pair did not start the application during the test.</dd>

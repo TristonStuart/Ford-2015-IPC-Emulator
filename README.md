@@ -4,13 +4,32 @@
 
 A Rust emulator for the 2015 Mustang FR33 cluster with a native Mac desktop and a portable command-line bench. Both run the same PowerPC VLE core, virtual peripherals and vehicle. The display comes from the firmware’s own display layers.
 
-## First run
+## Mac download and first launch
 
-Start with the **LCD self-test**. To try the tested AK/RJ distribution files, use **Application only** and explicitly choose **Unused slots**. To observe the primary loader, choose **PBL reset** and supply the PBL. Strict is the default. A file can load successfully yet never reach a menu. Read the [accuracy summary](docs/compatibility.md#what-confidence-to-place-in-a-run) before interpreting a reset.
+Use the **mac-arm64 ZIP** from [this project's Releases](https://github.com/TristonStuart/Ford-2015-IPC-Emulator/releases) on **Apple Silicon, macOS 14 or later**. It includes the app, worker and illustrated **Quick Start.html**. No Rust or Xcode installation is needed for that ZIP.
 
-Install [stable Rust](https://rust-lang.org/tools/install/) and the normal platform linker. On macOS, install Xcode Command Line Tools if missing.
+**This beta is ad-hoc signed and has no Apple notarization.** Before opening, verify the ZIP against the matching `SHA256SUMS` entry. Move the whole app to Applications. If macOS only reports that it cannot verify the developer or check for malware, and you trust the verified download, follow [Apple’s instructions](https://support.apple.com/en-us/102445) in **System Settings → Privacy & Security → Open Anyway** for this app. Stop if the checksum differs or macOS reports damage or malware. See [step-by-step Mac installation](docs/first_run.md#install-the-mac-zip).
 
-**Mac desktop** · On Apple Silicon with macOS 14 or newer, double-click [build-mac.command](build-mac.command). Choose LCD self-test or select your files in Firmware Profile. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [key-off, standby and CAN wake](docs/power.md) for a complete ignition cycle.
+Choose **LCD self-test → Apply**, then press the ignition button to see color bars. No vehicle files are needed.
+
+## Get the two Ford files
+
+Use **Ford firmware…** in the boot chooser or **Help → Ford Firmware…**. Open [Ford’s Calibration Files](https://www.motorcraftservice.com/Calibration) in your browser. Choose your region and language and sign in if asked. Look up the IDs separately without extensions.
+
+| Firmware Profile slot | Ford file ID | Example download |
+| --- | --- | --- |
+| Application (EXE) | `FR33-14C026-AK` | `FR33-14C026-AK.ZIP` |
+| Graphics (DATA) | `FR33-14C088-RJ` | `FR33-14C088-RJ.ZIP` |
+
+Choose **Application only**, select both ZIPs or VBFs in the indicated slots, then explicitly choose **Unused slots → Review inputs → Apply**. Press the ignition button. Return acknowledges an OK prompt. The tested pair reached the main menu without a PBL, EEPROM or data flash dump. **Strict** remains the default. Unused slots is an experimental register assumption.
+
+These are examples for the offline FR33 emulator. Ford controls access and file availability. [Ford download steps and troubleshooting](docs/first_run.md#get-firmware-from-ford) · [Compatibility and limits](docs/compatibility.md)
+
+## Build from source
+
+Install [stable Rust](https://rust-lang.org/tools/install/) and the platform linker. On macOS, install Xcode Command Line Tools if missing.
+
+**Mac desktop** · Run `./build-mac.command` from the source directory. The [desktop guide](docs/desktop.md) covers ignition, the wheel, checkpoints and the hardware monitor. See [power and wake](docs/power.md) for a complete ignition cycle.
 
 **Portable bench** · Run from the workspace root
 
