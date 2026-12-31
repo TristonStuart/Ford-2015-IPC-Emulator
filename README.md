@@ -17,6 +17,9 @@
 </p>
 
 An open-source, accuracy-forward Ford IPC emulator designed off of real IPC firmware to aid in testing and development on Ford’s IPC modules.
+<p align="center">
+  View IPC PBL, EXE + DATA, and OBD2 Flashing: <a href="https://github.com/TristonStuart/Ford-2015-IPC-FlashingResources"><strong>IPC Flashing Resources</strong></a>
+</p>
 
 ![Mustang GT cluster running in the Mac app at 5,400 RPM and 58 mph with purple MyColor lighting and Gauge Detail on the LCD](https://github.com/user-attachments/assets/6743128c-41ab-466b-8831-64720b3ffba2)
 
